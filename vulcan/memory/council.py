@@ -41,6 +41,7 @@ class MemoryCouncil:
         self.extractor = MemoryExtractor(inference_provider, model_name, disable_thinking)
         self.classifier = MemoryClassifier()
         self.validator = MemoryValidator()
+        self.obsidian_vault = obsidian_vault
         self.consolidator = MemoryConsolidator(obsidian_vault)
 
         # Optional references injected by MemoryManager to prevent circular dependencies
@@ -76,6 +77,18 @@ class MemoryCouncil:
             self.logger.warning(f"Memory extraction failed ({e}). Queueing for retry.")
             self._queue(session_id, user_input, assistant_response, correlation_id)
             return []
+
+    def _saved_content(self, catalog_item: dict[str, Any]) -> str:
+        """Reads a memory's saved text from its vault note (the catalog only stores metadata)."""
+        try:
+            _, body = self.obsidian_vault.read_markdown(catalog_item["vault_path"])
+        except OSError:
+            return ""
+        # Notes are written as "# Title\n\ncontent".
+        lines = body.strip().splitlines()
+        if lines and lines[0].startswith("# "):
+            lines = lines[1:]
+        return "\n".join(lines).strip()
 
     def _queue(
         self,
@@ -164,7 +177,7 @@ class MemoryCouncil:
                         memory_type=item["memory_type"],
                         category=item["category"],
                         title=item["title"],
-                        content="",  # Minimal content
+                        content=self._saved_content(item),
                         importance=item["importance"],
                         confidence=item["confidence"],
                         version=item["version"],

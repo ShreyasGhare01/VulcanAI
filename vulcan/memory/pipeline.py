@@ -9,6 +9,52 @@ from vulcan.memory.models import MemoryCandidate, MemoryProvenance
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
 
+# Titles that name a kind of memory rather than its subject. Two memories titled "Preference"
+# are not the same memory, so these are never used as titles or matched on.
+CATEGORY_NAMES = {"fact", "preference", "goal", "project", "relationship", "skill", "schedule"}
+GENERIC_TITLES = CATEGORY_NAMES | {
+    "factual memory",
+    "memory",
+    "user preference",
+    "user fact",
+    "user info",
+    "user information",
+    "information",
+    "personal information",
+    "personal detail",
+    "detail",
+    "note",
+}
+
+
+def normalize_text(text: str) -> str:
+    """Lowercase, collapse whitespace and drop trailing punctuation, for comparisons."""
+    return " ".join(text.lower().split()).rstrip(" .!")
+
+
+def is_generic_title(title: str) -> bool:
+    t = normalize_text(title)
+    return not t or t in GENERIC_TITLES or t.rstrip("s") in GENERIC_TITLES
+
+
+def specific_title(title: str, content: str) -> str:
+    """Returns title, or one derived from content when the model gave a generic one.
+
+    "The user's favorite code editor is VS Code" -> "Favorite code editor".
+    """
+    if not is_generic_title(title):
+        return title.strip()
+    subject = re.sub(r"^\s*the user(?:'s|\u2019s)?\s+", "", content.strip(), flags=re.IGNORECASE)
+    for verb in (" is ", " are ", " was ", " were ", " has ", " have "):
+        if verb in subject:
+            subject = subject.split(verb, 1)[0]
+            break
+    words = subject.rstrip(" .!").split()[:6]
+    if not words:
+        return title.strip() or "Memory"
+    derived = " ".join(words)
+    return derived[0].upper() + derived[1:]
+
 
 class MemoryExtractor:
     """Uses LLM to evaluate conversation turns and extract structured facts/candidates."""
@@ -47,12 +93,13 @@ class MemoryExtractor:
         Return ONLY a JSON list of objects conforming to this schema:
         [
           {{
-            "title": "Category/Subject name (e.g. 'Favorite IDE', 'Education')",
+            "title": "The specific subject, 2-6 words (e.g. 'Favorite IDE', 'University major'). Never just a category like 'Preference' or 'Fact'.",
             "content": "The fact in the third person, starting with 'The user' (e.g. 'The user's favorite IDE is VS Code')",
             "category": "One of: fact, preference, goal, project, relationship, skill, schedule"
           }}
         ]
-        Only extract what the user said about themselves. Never extract claims the assistant made.
+        Only extract facts the user states about themselves in their own message. A question
+        ("What's my favorite...?") states no new facts. Never extract what the assistant said.
         If nothing worth remembering was shared, return an empty list: []
         Do not include any Markdown wrapper, preamble or explanation. Output strict raw JSON.
         """
@@ -89,11 +136,12 @@ class MemoryExtractor:
                     conversation_session_id=session_id,
                     correlation_id=correlation_id,
                 )
+                content = item.get("content", "")
                 cand = MemoryCandidate(
                     memory_type="knowledge",
                     category=item.get("category", "fact"),
-                    title=item.get("title", "Factual Memory"),
-                    content=item.get("content", ""),
+                    title=specific_title(item.get("title", ""), content),
+                    content=content,
                     provenance=prov,
                 )
                 candidates.append(cand)
@@ -182,10 +230,13 @@ class MemoryConsolidator:
         self, candidate: MemoryCandidate, existing_entries: list[MemoryCandidate]
     ) -> MemoryCandidate:
         """Merges duplicate facts, incrementing version numbers if content has changed."""
+        # A generic title says nothing about the subject, so it can't identify the same memory.
+        if is_generic_title(candidate.title):
+            return candidate
         for existing in existing_entries:
-            # Check semantic match or title match
-            if existing.title.lower().strip() == candidate.title.lower().strip():
-                if existing.content.lower().strip() == candidate.content.lower().strip():
+            # Same specific subject -> same memory (an update if the content changed)
+            if normalize_text(existing.title) == normalize_text(candidate.title):
+                if normalize_text(existing.content) == normalize_text(candidate.content):
                     # Exact duplicate, mark to ignore or copy metadata
                     candidate.uuid = existing.uuid
                     candidate.version = existing.version

@@ -342,3 +342,93 @@ def test_identity_rules_forbid_claiming_saves() -> None:
     assert "Life Log" not in rules
     assert "Never claim" in rules
     assert "describe the user, not you" in rules
+
+
+# --- Second live run: a generic title made a new preference overwrite the old one ---
+
+
+class ScriptedExtraction(RecordingInference):
+    """Returns the next scripted reply on each call."""
+
+    def __init__(self, replies: list[str]) -> None:
+        super().__init__()
+        self.replies = list(replies)
+
+    def generate(self, request: InferenceRequest) -> InferenceResponse:
+        self.requests.append(request)
+        return InferenceResponse(assistant_message=self.replies.pop(0))
+
+
+def _fact(title: str, content: str) -> str:
+    return f'[{{"title": "{title}", "content": "{content}", "category": "preference"}}]'
+
+
+def test_two_preferences_with_generic_titles_are_both_kept(workspace: str) -> None:
+    inference = ScriptedExtraction(
+        [
+            _fact("Preference", "The user's favorite programming language is Python"),
+            _fact("Preference", "The user's favorite code editor is VS Code"),
+        ]
+    )
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+
+    manager.council.evaluate_and_process("s1", "My favorite programming language is Python", "")
+    manager.council.evaluate_and_process("s1", "My favorite code editor is VS Code", "")
+
+    catalog = manager.sqlite_repo.list_catalog({})
+    assert sorted(c["title"] for c in catalog) == [
+        "Favorite code editor",
+        "Favorite programming language",
+    ]
+    recalled = [
+        r.candidate.content for r in manager.get_knowledge_memory().search("favorite", limit=5)
+    ]
+    assert "The user's favorite programming language is Python" in recalled
+    assert "The user's favorite code editor is VS Code" in recalled
+
+
+def test_repeating_a_fact_does_not_create_a_new_version(workspace: str) -> None:
+    fact = _fact(
+        "Favorite programming language", "The user's favorite programming language is Python"
+    )
+    inference = ScriptedExtraction([fact, fact.replace("Python", "Python.")])
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+
+    manager.council.evaluate_and_process("s1", "My favorite programming language is Python", "")
+    manager.council.evaluate_and_process(
+        "s2", "What's my favorite programming language?", "Python."
+    )
+
+    catalog = manager.sqlite_repo.list_catalog({})
+    assert len(catalog) == 1
+    assert catalog[0]["version"] == 1
+
+
+def test_changed_fact_with_same_title_is_an_update(workspace: str) -> None:
+    inference = ScriptedExtraction(
+        [
+            _fact("Favorite code editor", "The user's favorite code editor is VS Code"),
+            _fact("Favorite code editor", "The user's favorite code editor is Neovim"),
+        ]
+    )
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+
+    manager.council.evaluate_and_process("s1", "My favorite code editor is VS Code", "")
+    manager.council.evaluate_and_process("s1", "Actually, I switched to Neovim", "")
+
+    catalog = manager.sqlite_repo.list_catalog({})
+    assert len(catalog) == 1
+    assert catalog[0]["version"] == 2
+    recalled = [
+        r.candidate.content for r in manager.get_knowledge_memory().search("editor", limit=5)
+    ]
+    assert recalled == ["The user's favorite code editor is Neovim"]
+
+
+def test_extraction_prompt_excludes_questions() -> None:
+    inference = RecordingInference()
+    from vulcan.memory.pipeline import MemoryExtractor
+
+    MemoryExtractor(inference, "m").extract_candidates("s1", "What's my favorite language?", "")
+    prompt = inference.requests[0].messages[0]["content"]
+    assert "A question" in prompt and "states no new facts" in prompt

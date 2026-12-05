@@ -12,7 +12,7 @@ Vulcan is a personal Jarvis-style assistant. It has a Python core (cognitive loo
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e .[dev]
-ollama pull qwen3:4b
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 
 # tests (headless Qt)
 $env:QT_QPA_PLATFORM="offscreen"; pytest tests/
@@ -49,6 +49,7 @@ Run the tests and ruff before saying a change is done.
   - Run memory extraction in the background after the reply.
   - Turn Qwen3's thinking mode off for chat.
 - **Never hard-code a model name.** Read it from `VulcanConfig`.
+- **Local models must be instruct (non-thinking) builds.** `qwen3:4b` is thinking-only and times out on CPU.
 - **Respect the layers:** UI → cognition → memory/services → core. Memory must never import UI code.
 - **Consequential actions need user approval**, enforced in the backend. Tools declare a permission category, and nothing is enabled by default.
 - **Obsidian vault:** read freely, ask before editing, never delete.
@@ -62,7 +63,8 @@ Step 2: the Python bridge, a FastAPI + WebSocket server between the browser HUD 
 
 Known leftovers from Phase 2, not urgent:
 - Replies don't stream to the UI yet. That comes with the bridge.
-- `memory/manager.py` reaches into `sqlite_repo._get_connection()` directly.
-- Failed pending extractions retry on every startup, with no attempt limit.
-- `memory/council.py` isn't black-formatted.
+- Conversations aren't persisted: `ConversationMemory` exists but the router never writes to it, so the `conversations` tables stay empty.
+- The Life Log isn't written by the cognitive loop yet.
+- `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly.
+- `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
 - Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).

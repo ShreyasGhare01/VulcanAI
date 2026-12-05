@@ -34,7 +34,9 @@ class ModelConfig:
     def __init__(self) -> None:
         self.ollama_url: str = "http://localhost:11434"
         # Small enough to run on CPU-only hardware. Override with VULCAN_MODEL_DEFAULT_MODEL.
-        self.default_model: str = "qwen3:4b"
+        # Must be a non-thinking (instruct) model: the plain "qwen3:4b" tag pulls a thinking-only
+        # build that ignores think=false and reasons for minutes before answering on CPU.
+        self.default_model: str = "qwen3:4b-instruct-2507-q4_K_M"
         self.temperature: float = 0.7
         # Timeout for quick status calls (health checks, model lists).
         self.timeout_seconds: int = 10

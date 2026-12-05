@@ -306,7 +306,7 @@ class MemoryContextProvider(IContextProvider):
         results = knowledge_memory.search(query, limit=5)
         pieces = []
         for result in results:
-            content_desc = f"Fact: {result.candidate.title} - {result.candidate.content}"
+            content_desc = f"About the user ({result.candidate.title}): {result.candidate.content}"
             # Select priority based on importance tier
             importance = result.candidate.importance.lower().strip()
             priority_map = {

@@ -20,6 +20,9 @@ from vulcan.utils.logging import get_logger
 class MemoryCouncil:
     """The central coordinator evaluating if candidates are worthy of permanent memory."""
 
+    # A queued turn is dropped after this many failed extraction attempts.
+    MAX_EXTRACTION_ATTEMPTS = 3
+
     def __init__(
         self,
         inference_provider: IInferenceProvider,
@@ -241,13 +244,27 @@ class MemoryCouncil:
                     assistant_response=record["assistant_response"],
                 )
             except Exception as e:
-                # Leave the record queued; it will be retried on the next drain.
-                self.logger.warning(f"Pending extraction {record['id']} failed: {e}. Keeping it.")
+                attempts = self.sqlite_repo.record_failed_extraction(record["id"])
+                if attempts >= self.MAX_EXTRACTION_ATTEMPTS:
+                    # Give up so one bad turn can't cost model time on every startup forever.
+                    self.logger.error(
+                        f"Pending extraction {record['id']} failed {attempts} times ({e}). "
+                        "Dropping it."
+                    )
+                    self.sqlite_repo.remove_pending_extraction(record["id"])
+                    event_name = "Memory.ExtractionAbandoned"
+                else:
+                    # Leave the record queued; it will be retried on the next drain.
+                    self.logger.warning(
+                        f"Pending extraction {record['id']} failed ({e}). "
+                        f"Attempt {attempts} of {self.MAX_EXTRACTION_ATTEMPTS}; keeping it."
+                    )
+                    event_name = "Memory.ExtractionFailed"
                 self.event_bus.publish(
                     Event(
-                        name="Memory.ExtractionFailed",
+                        name=event_name,
                         subsystem="memory",
-                        data={"pending_id": record["id"], "error": str(e)},
+                        data={"pending_id": record["id"], "attempts": attempts, "error": str(e)},
                     )
                 )
                 continue

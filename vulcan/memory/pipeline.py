@@ -1,8 +1,10 @@
 """Extractive memory pipeline stages: Extractor, Classifier, Validator, and Consolidator."""
 
 import json
+import re
 from typing import Any
 
+from vulcan.core.exceptions import ModelError
 from vulcan.memory.models import MemoryCandidate, MemoryProvenance
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
@@ -31,9 +33,8 @@ class MemoryExtractor:
     ) -> list[MemoryCandidate]:
         """Identifies if dialogue contains structured knowledge worth remembering.
 
-        Raises ModelError when the model can't be reached, so the caller can keep the turn
-        queued and retry later. A reply that isn't valid JSON is logged and treated as
-        "nothing to remember", since retrying would most likely produce the same output.
+        Raises ModelError when the model can't be reached or returns output that isn't the
+        expected JSON, so the caller can keep the turn queued and retry later.
         """
 
         prompt = f"""
@@ -47,10 +48,11 @@ class MemoryExtractor:
         [
           {{
             "title": "Category/Subject name (e.g. 'Favorite IDE', 'Education')",
-            "content": "The extracted factual statement(s)",
+            "content": "The fact in the third person, starting with 'The user' (e.g. 'The user's favorite IDE is VS Code')",
             "category": "One of: fact, preference, goal, project, relationship, skill, schedule"
           }}
         ]
+        Only extract what the user said about themselves. Never extract claims the assistant made.
         If nothing worth remembering was shared, return an empty list: []
         Do not include any Markdown wrapper, preamble or explanation. Output strict raw JSON.
         """
@@ -65,9 +67,11 @@ class MemoryExtractor:
         # Let ModelError propagate: the turn must stay queued rather than be lost.
         response = self.inference_provider.generate(req)
 
-        try:
-            raw_text = response.assistant_message.strip()
+        raw_text = response.assistant_message.strip()
+        # Reasoning models may prepend a <think>...</think> block; it isn't part of the answer.
+        raw_text = re.sub(r"<think>.*?</think>", "", raw_text, flags=re.DOTALL).strip()
 
+        try:
             # Clean JSON markdown wrapper if LLM returned it
             if raw_text.startswith("```json"):
                 raw_text = raw_text.split("```json", 1)[1].rsplit("```", 1)[0].strip()
@@ -94,9 +98,11 @@ class MemoryExtractor:
                 )
                 candidates.append(cand)
             return candidates
-        except Exception as e:
-            self.logger.error(f"Error during memory extraction: {e}")
-            return []
+        except (json.JSONDecodeError, TypeError, AttributeError) as e:
+            # Unusable output (e.g. prose or reasoning instead of JSON). Raise so the turn is
+            # queued for retry instead of silently lost; the queue gives up after a few attempts.
+            self.logger.error(f"Memory extractor returned unusable output: {e}")
+            raise ModelError(f"Memory extractor returned unusable output: {e}") from e
 
 
 class MemoryClassifier:

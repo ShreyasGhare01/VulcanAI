@@ -129,6 +129,8 @@ class CognitiveRouter:
 
         # 6. Execute Router Decision
         final_assistant_text = ""
+        # True only when the model actually produced the reply (not an error or status message).
+        reply_generated = False
         prompt_tokens = 0
         completion_tokens = 0
         latency_ms = 0.0
@@ -181,6 +183,7 @@ class CognitiveRouter:
 
                 response = self.inference_provider.generate(req)
                 final_assistant_text = response.assistant_message
+                reply_generated = True
 
                 prompt_tokens = response.metrics.prompt_tokens
                 completion_tokens = response.metrics.completion_tokens
@@ -245,7 +248,8 @@ class CognitiveRouter:
                     self._extract_memories,
                     session_id,
                     user_input,
-                    final_assistant_text,
+                    # Status and error text isn't something Vulcan said; don't extract from it.
+                    final_assistant_text if reply_generated else "",
                     correlation_id,
                 )
             )

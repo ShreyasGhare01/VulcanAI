@@ -1,11 +1,13 @@
 """Regression tests for the Phase 2 hardening fixes.
 
 Covers: memory query reaching the context pipeline, no hard-coded model names, the pending
-memory queue keeping failed work, and a single blocking model call per user message.
+memory queue keeping failed work, a single blocking model call per user message, and the
+issues found in the first live run on Windows.
 """
 
 import os
 import shutil
+import sqlite3
 import tempfile
 from collections.abc import Iterator
 from typing import Any
@@ -14,6 +16,7 @@ import httpx
 import pytest
 
 from vulcan.cognition.context import ContextAssemblyPipeline, ContextPiece, IContextProvider
+from vulcan.cognition.identity import IdentityProvider
 from vulcan.cognition.models import DecisionType
 from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
@@ -24,6 +27,7 @@ from vulcan.core.command_bus import CommandBus
 from vulcan.core.event_bus import EventBus
 from vulcan.core.exceptions import ModelError
 from vulcan.memory.manager import MemoryManager
+from vulcan.memory.sqlite_store import SQLiteRepository
 from vulcan.services.inference import (
     IInferenceProvider,
     InferenceRequest,
@@ -36,9 +40,10 @@ from vulcan.services.inference import (
 class RecordingInference(IInferenceProvider):
     """Records every generate() call; optionally fails them all."""
 
-    def __init__(self, online: bool = True, fail: bool = False) -> None:
+    def __init__(self, online: bool = True, fail: bool = False, reply: str = "[]") -> None:
         self.online = online
         self.fail = fail
+        self.reply = reply
         self.requests: list[InferenceRequest] = []
 
     def is_online(self) -> bool:
@@ -57,7 +62,7 @@ class RecordingInference(IInferenceProvider):
         self.requests.append(request)
         if self.fail:
             raise ModelError("model went away")
-        return InferenceResponse(assistant_message="[]")
+        return InferenceResponse(assistant_message=self.reply)
 
     def stream(self, request: InferenceRequest) -> Iterator[Any]:
         _ = request
@@ -139,7 +144,7 @@ def test_router_passes_user_input_to_context_pipeline() -> None:
 def test_default_model_is_qwen3_and_configurable(monkeypatch: pytest.MonkeyPatch) -> None:
     from vulcan.config import load_config
 
-    assert ModelConfig().default_model == "qwen3:4b"
+    assert ModelConfig().default_model == "qwen3:4b-instruct-2507-q4_K_M"
     monkeypatch.setenv("VULCAN_MODEL_DEFAULT_MODEL", "qwen3:1.7b")
     assert load_config().model.default_model == "qwen3:1.7b"
 
@@ -240,3 +245,100 @@ def test_ollama_generation_uses_long_timeout() -> None:
     provider = OllamaProvider(ModelConfig())
     assert isinstance(provider.generation_timeout, httpx.Timeout)
     assert provider.generation_timeout.read == 300
+
+
+# --- Issues found in the first live run (Windows, real Ollama) ---
+
+
+def test_default_model_is_an_instruct_build() -> None:
+    # The plain qwen3:4b tag is thinking-only and times out on CPU.
+    assert "instruct" in ModelConfig().default_model
+
+
+def test_sqlite_connections_are_closed(workspace: str) -> None:
+    repo = SQLiteRepository(os.path.join(workspace, "closed.db"))
+    with repo._get_connection() as conn:
+        conn.execute("SELECT 1")
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")  # closed connections refuse further use
+    # On Windows an open connection would make this fail with WinError 32.
+    os.remove(os.path.join(workspace, "closed.db"))
+
+
+def test_pending_queue_migrates_old_databases(workspace: str) -> None:
+    db = os.path.join(workspace, "old.db")
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "CREATE TABLE pending_extractions (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "session_id TEXT NOT NULL, user_input TEXT NOT NULL, "
+        "assistant_response TEXT NOT NULL, timestamp REAL NOT NULL)"
+    )
+    conn.commit()
+    conn.close()
+
+    repo = SQLiteRepository(db)
+    repo.queue_extraction("s1", "hi", "hello")
+    record = repo.get_pending_extractions()[0]
+    assert record["attempts"] == 0
+    assert repo.record_failed_extraction(record["id"]) == 1
+
+
+def test_unparseable_extraction_is_queued_not_dropped(workspace: str) -> None:
+    inference = RecordingInference(reply="Let me think about this step by step...")
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+
+    manager.council.evaluate_and_process("s1", "My cat is named Ember", "Nice name.")
+
+    assert len(manager.sqlite_repo.get_pending_extractions()) == 1
+
+
+def test_think_block_is_stripped_before_parsing(workspace: str) -> None:
+    reply = '<think>The user named a cat.</think>[{"title": "Cat", "content": "The user has a cat named Ember", "category": "fact"}]'
+    inference = RecordingInference(reply=reply)
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+
+    candidates = manager.council.extractor.extract_candidates("s1", "My cat is named Ember", "")
+
+    assert [c.content for c in candidates] == ["The user has a cat named Ember"]
+
+
+def test_queue_gives_up_after_max_attempts(workspace: str) -> None:
+    inference = RecordingInference(fail=True)
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+    manager.sqlite_repo.queue_extraction("s1", "My birthday is June 3", "Got it.")
+
+    for _ in range(manager.council.MAX_EXTRACTION_ATTEMPTS - 1):
+        manager.council.process_pending_queue()
+        assert len(manager.sqlite_repo.get_pending_extractions()) == 1
+
+    manager.council.process_pending_queue()
+    assert manager.sqlite_repo.get_pending_extractions() == []
+
+
+def test_error_text_is_not_sent_to_memory_as_a_reply(workspace: str) -> None:
+    class ReplyFailsThenExtractionWorks(RecordingInference):
+        def generate(self, request: InferenceRequest) -> InferenceResponse:
+            if "Memory Extractor" not in (request.system_prompt or ""):
+                self.requests.append(request)
+                raise ModelError("timed out")
+            return super().generate(request)
+
+    inference = ReplyFailsThenExtractionWorks()
+    manager = MemoryManager(_config(workspace), inference, EventBus(), EmptyChroma())  # type: ignore[arg-type]
+    router = _router(inference, memory_manager=manager)
+
+    reply = router.process_input("I live in Louisville")
+    router.wait_for_background_tasks(timeout=30)
+    router.shutdown()
+
+    assert reply.startswith("Error generating response")
+    extraction_prompt = inference.requests[-1].messages[0]["content"]
+    assert "I live in Louisville" in extraction_prompt
+    assert "Error generating response" not in extraction_prompt
+
+
+def test_identity_rules_forbid_claiming_saves() -> None:
+    rules = " ".join(IdentityProvider(VulcanConfig()).assemble_identity().operating_rules)
+    assert "Life Log" not in rules
+    assert "Never claim" in rules
+    assert "describe the user, not you" in rules

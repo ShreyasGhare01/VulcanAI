@@ -259,3 +259,37 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
             assert _read_until(ws, "reply_end", "m2")[-1]["type"] == "reply_end"
     finally:
         core.shutdown()
+
+
+# --- Shutdown ---
+
+
+def test_app_shutdown_finishes_memory_work_when_it_owns_the_core(temp_memory: Path) -> None:
+    """Regression: uvicorn re-raises Ctrl+Break after shutting down, which ends the process on
+    Windows, so the core must be shut down inside the app's own shutdown, not after it."""
+    _ = temp_memory
+    core = build_core(inference_provider=FakeInference(), chroma_service=EmptyChroma())
+    finished = threading.Event()
+
+    def slow_memory_work() -> None:
+        time.sleep(0.3)
+        finished.set()
+
+    with TestClient(create_app(core, shut_down_core=True), base_url="http://localhost") as client:
+        assert client.get("/health").status_code == 200
+        core.router.run_in_background(slow_memory_work)
+    # Leaving the block ran the app's shutdown, which waited for the memory worker.
+    assert finished.is_set()
+    with pytest.raises(RuntimeError):
+        core.router.run_in_background(lambda: None)
+
+
+def test_app_leaves_the_core_running_by_default(temp_memory: Path) -> None:
+    _ = temp_memory
+    core = build_core(inference_provider=FakeInference(), chroma_service=EmptyChroma())
+    try:
+        with TestClient(create_app(core), base_url="http://localhost") as client:
+            client.get("/health")
+        core.router.run_in_background(lambda: None)  # still accepts work
+    finally:
+        core.shutdown()

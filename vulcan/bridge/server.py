@@ -6,6 +6,8 @@ Protocol and security rules: docs/architecture/bridge_protocol.md.
 import asyncio
 import json
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -57,9 +59,26 @@ def get_status(core: Core) -> dict[str, Any]:
     }
 
 
-def create_app(core: Core) -> FastAPI:
-    """Builds the bridge app around an already-built core (the caller owns its shutdown)."""
-    app = FastAPI(title="Vulcan Bridge", docs_url=None, redoc_url=None, openapi_url=None)
+def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
+    """Builds the bridge app around an already-built core.
+
+    With shut_down_core, the app shuts the core down (letting memory extraction finish) as
+    part of its own shutdown. That must happen there: after a signal-triggered shutdown,
+    uvicorn re-raises the signal, and on Windows Ctrl+Break (or SIGTERM elsewhere) then ends
+    the process before any code after uvicorn.run() would run.
+    """
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if shut_down_core:
+            logger.info("Waiting for background memory work to finish...")
+            await asyncio.to_thread(core.shutdown)
+            logger.info("Memory work finished.")
+
+    app = FastAPI(
+        title="Vulcan Bridge", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
     # Ollama serves one request at a time, so the whole server handles one message at a time,

@@ -72,6 +72,7 @@ function setMode(mode, label) {
 }
 
 function refreshMode() {
+  updateTelemetry();
   if (!state.connected) return setMode("offline", "OFFLINE");
   if (state.current !== null) {
     const r = state.replies.get(state.current);
@@ -120,6 +121,7 @@ function connect() {
     state.retryDelayMs = 1000;
     setLink("online", "LINKED");
     refreshMode();
+    startStatusPolling();
   };
 
   ws.onmessage = (event) => {
@@ -136,6 +138,7 @@ function connect() {
     if (state.ws !== ws) return;
     const wasConnected = state.connected;
     state.connected = false;
+    clearInterval(statusTimer);
     interruptInFlight();
     refreshMode();
     // Count down to the next attempt so the user can see the HUD is still trying.
@@ -239,15 +242,77 @@ function fmtMs(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
-// Hooks filled in by later sections.
-function onStatus(_m) {}
+// ---------- telemetry ----------
+
+const STATUS_POLL_MS = 15000;
+const startedAt = Date.now();
+let sentCount = 0;
+let statusTimer = null;
+
+function setT(id, text, tone = "") {
+  const el = $(id);
+  el.textContent = text;
+  el.title = text;
+  el.className = tone;
+}
+
+function onStatus(m) {
+  setT("t-ollama", m.ollama_online ? "online" : "offline", m.ollama_online ? "" : "bad");
+  setT("t-model", m.model || "-");
+  const pending = m.pending_memory;
+  setT("t-pending", pending === undefined ? "-" : String(pending), pending > 0 ? "hot" : "");
+}
+
+// The WebSocket only sends status on connect; poll /status for changes while linked.
+async function pollStatus() {
+  if (!state.connected) return;
+  try {
+    const res = await fetch("/status", { cache: "no-store" });
+    if (res.ok) onStatus(await res.json());
+  } catch {
+    // The link's own close handler reports the outage.
+  }
+}
+
+function startStatusPolling() {
+  clearInterval(statusTimer);
+  statusTimer = setInterval(pollStatus, STATUS_POLL_MS);
+}
+
+function updateTelemetry() {
+  setT("t-link", state.connected ? "linked" : "offline", state.connected ? "" : "bad");
+  setT("t-waiting", String(state.waiting.length), state.waiting.length ? "hot" : "");
+  setT("t-messages", String(sentCount));
+}
+
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+
+function tickClock() {
+  const now = new Date();
+  $("clock").textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const up = Math.floor((Date.now() - startedAt) / 1000);
+  const h = Math.floor(up / 3600);
+  const mmss = `${pad(Math.floor(up / 60) % 60)}:${pad(up % 60)}`;
+  $("t-uptime").textContent = h ? `${h}:${mmss}` : mmss;
+}
 // Each token makes the forge core flare once (restart the CSS animation).
 function onToken(_r) {
   ui.core.classList.remove("tick");
   void ui.core.getBoundingClientRect();
   ui.core.classList.add("tick");
 }
-function onReplyEnd(_r, _m) {}
+function onReplyEnd(r, m) {
+  const t = m.metrics || {};
+  setT("t-ttft", fmtMs(t.time_to_first_token_ms));
+  setT("t-total", fmtMs(t.total_ms));
+  setT("t-chunks", String(r.chunks));
+  const hits = t.memory_hits;
+  setT("t-recall", hits === undefined || hits === null ? "-" : String(hits), hits > 0 ? "hot" : "");
+  // Memory extraction for this reply has just been queued.
+  setTimeout(pollStatus, 1500);
+}
 
 // ---------- sending ----------
 
@@ -255,6 +320,7 @@ function sendMessage(text) {
   if (!state.connected || !text.trim()) return false;
   const id = String(state.nextId++);
   const userLine = addLine("user", "YOU", text);
+  sentCount += 1;
   state.replies.set(id, { userLine, sentAt: performance.now(), chunks: 0, text: "" });
   state.waiting.push(id);
   state.ws.send(JSON.stringify({ type: "user_message", id, text }));
@@ -284,4 +350,6 @@ ui.input.addEventListener("keydown", (event) => {
 });
 ui.input.addEventListener("input", autoGrow);
 
+tickClock();
+setInterval(tickClock, 1000);
 connect();

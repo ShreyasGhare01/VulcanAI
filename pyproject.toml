@@ -17,6 +17,8 @@ dependencies = [
     "loguru>=0.7.0",
     "rich>=13.7.0",
     "GitPython>=3.1.40",
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.29.0",
 ]
 
 [project.optional-dependencies]
@@ -72,3 +74,7 @@ filterwarnings = [
 [tool.setuptools.packages.find]
 # Explicit, so runtime folders like logs/ at the repo root aren't mistaken for packages.
 include = ["vulcan*"]
+
+[tool.setuptools.package-data]
+# The bridge serves its test page from inside the package.
+"vulcan.bridge" = ["static/*.html"]

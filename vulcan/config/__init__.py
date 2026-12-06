@@ -89,6 +89,16 @@ class MemoryRetrievalConfig:
         self.confidence_weight: float = 0.2
 
 
+class BridgeConfig:
+    """Bridge server (browser HUD <-> cognitive loop) settings.
+
+    The server always binds to 127.0.0.1; only the port is configurable (VULCAN_BRIDGE_PORT).
+    """
+
+    def __init__(self) -> None:
+        self.port: int = 8765
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -101,6 +111,7 @@ class VulcanConfig:
         self.chroma = ChromaConfig()
         self.obsidian = ObsidianConfig()
         self.retrieval = MemoryRetrievalConfig()
+        self.bridge = BridgeConfig()
 
 
 def load_config(

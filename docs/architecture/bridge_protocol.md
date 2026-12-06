@@ -1,0 +1,103 @@
+# Bridge Protocol
+
+The bridge is a small FastAPI + WebSocket server between a browser front end (the HUD) and
+Vulcan's cognitive loop. Code: `vulcan/bridge/server.py`. Entry point: `python -m vulcan.server`.
+
+It uses the same core as the PySide6 app (`vulcan/app.py: build_core`), so memory, the model and
+the cognitive-loop rules are identical in both.
+
+## Running it
+
+```powershell
+ollama serve                      # if Ollama isn't already running
+python -m vulcan.server           # http://127.0.0.1:8765
+```
+
+Open http://127.0.0.1:8765 for the placeholder test page (a chat log with streamed tokens and a
+time-to-first-token readout). It will be replaced by the real HUD.
+
+Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
+memory extraction for the last reply finish before exiting.
+
+## HTTP endpoints
+
+| Method and path | Response |
+|---|---|
+| `GET /` | The placeholder test page (`vulcan/bridge/static/index.html`). |
+| `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
+| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` |
+
+`pending_memory` is the number of turns waiting in the offline memory queue (turns whose memory
+extraction failed and will be retried, at most 3 times).
+
+## WebSocket `/ws`
+
+All messages are JSON objects with a `type`.
+
+### Client → server
+
+```json
+{"type": "user_message", "id": "42", "text": "What's my favorite editor?"}
+```
+
+- `id` is chosen by the client and echoed on every message about that reply. Any JSON value works;
+  strings are recommended.
+- `text` must be a non-empty string.
+
+### Server → client
+
+| Message | When |
+|---|---|
+| `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
+| `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
+| `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
+| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9}}` | The reply is complete. |
+| `{"type": "error", "id": "42", "message": "..."}` | The reply failed (e.g. Ollama went away mid-reply). No `reply_end` follows. Tokens already sent stay valid but the reply is incomplete. |
+
+Notes:
+
+- Metrics are measured on the server from `reply_start`, so they exclude time spent waiting in the
+  queue. `time_to_first_token_ms` is `null` if the reply had no text.
+- Replies that don't come from the model arrive as ordinary tokens followed by `reply_end`. The
+  main one is `"Local model unavailable. Please verify Ollama is running."` when Ollama is down
+  before the reply starts; check `status.ollama_online` to tell the two apart.
+- A malformed message (not JSON, unknown `type`, empty `text`) gets an `error` with the message's
+  `id` (or `null` if it had none). The connection stays open.
+
+### Ordering and concurrency
+
+- The server handles **one message at a time**, across all connections, because Ollama serves one
+  request at a time on CPU. A message sent while a reply is streaming waits and is answered next,
+  in the order received. Messages are never dropped.
+- Each message gets exactly one model call, with Qwen3's thinking pass turned off.
+- Memory extraction for a reply runs on a background worker after `reply_end`, so it never delays
+  that reply. It is a model call too, though: if the next message arrives while extraction is still
+  running, Ollama answers the extraction first and the next reply's time to first token includes
+  that wait.
+
+### Disconnects
+
+If a client disconnects mid-reply, the server keeps reading the model's reply to the end. The turn
+is recorded and memory extraction runs on the complete reply. Messages the client had already sent
+are still processed (so they reach memory); their replies are discarded. The server keeps serving
+other connections.
+
+## Security rules
+
+The bridge exposes a local model and personal memory, so it only talks to this machine:
+
+1. **Loopback only.** The server binds to `127.0.0.1`. The host is not configurable; only the port
+   is (`VULCAN_BRIDGE_PORT`, default `8765`).
+2. **Origin check on the WebSocket (DNS-rebinding protection).** A connection whose `Origin`
+   header isn't `http(s)://localhost`, `127.0.0.1` or `[::1]` (any port) is refused before it's
+   accepted: the client sees the handshake fail with HTTP 403 (the server closes with code 1008). A missing `Origin` is allowed: browsers always send one, so a
+   missing header means a local script, not a web page.
+3. **Host header check.** Every request (HTTP and WebSocket) must use `localhost`, `127.0.0.1` or
+   `[::1]` as its host, or it gets HTTP 400. A page on an attacker's domain that has been
+   rebound to 127.0.0.1 still sends its own domain as the Host, so it can't read `/status` either.
+
+The idea of refusing non-local origins comes from adewaskar/jarvis; no code was copied.
+
+There is no authentication: any local process can connect. That matches the current single-user,
+single-machine setup. Consequential actions still need approval in the backend (CLAUDE.md), and the
+bridge exposes none yet.

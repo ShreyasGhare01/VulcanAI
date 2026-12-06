@@ -39,7 +39,7 @@ Current AI assistants suffer from fundamental architectural limitations:
 ### The Vulcan Solution
 
 Vulcan addresses these problems directly by introducing a formal **Cognitive Architecture**:
-*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and permission-gated capability routing.
+*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and capability routing. (Skills declare the permissions they need in their manifests; enforcing them, with user approval for consequential actions, isn't implemented yet.)
 *   A **Multi-Domain Memory Manager** that separates short-term working state from permanent knowledge, historical logs, and the user’s personal Obsidian-backed notebook.
 *   A **Decoupled Messaging Infrastructure** using an asynchronous Event Bus for system-wide notifications and a synchronous Command Bus for strict instruction-handler routing.
 *   A **Local-First Ecosystem** built on open technologies like Ollama and PySide6, ensuring complete offline availability, deterministic latency, and rock-solid privacy.
@@ -50,7 +50,7 @@ Vulcan addresses these problems directly by introducing a formal **Cognitive Arc
 
 Vulcan is engineered for longevity. The codebase is guided by a core set of design principles:
 
-*   **Local-First AI:** Privacy is non-negotiable. Personal files, system contexts, and conversation histories are processed and stored locally. Cloud-based model providers are treated strictly as secondary, optional integrations.
+*   **Local-First AI:** Privacy is non-negotiable. Personal files, system contexts, and memories are processed and stored locally. (Saving full conversation history isn't implemented yet: memories survive a restart, the chat transcript doesn't.) Cloud-based model providers are treated strictly as secondary, optional integrations.
 *   **User Ownership of Data:** The user's external data is sacred. Vulcan treats personal knowledge repositories (such as Obsidian vaults) with absolute care, reading context defensively and never overwriting or restructuring personal files without explicit authorization.
 *   **Interface-Driven Contractualism:** Implementations must depend strictly on stable abstract contracts prefixed with `I` (e.g., `IEventBus`, `IInferenceProvider`, `IMemoryManager`). Direct concrete imports across structural boundaries are strictly forbidden, ensuring any component can be completely swapped without side effects.
 *   **Strong Separation of Concerns:** The application enforces an inward-flowing layer rule: `Presentation Layer → Orchestration Layer → Domain Layer → Infrastructure Layer`. Presentation components contain zero business, planning, or inference rules, and core domain modules have absolutely zero dependencies on GUI or database libraries.
@@ -81,13 +81,13 @@ At a high level, Vulcan is organized into clean, vertical layers that govern how
 graph TD
     %% Define presentation layer
     subgraph Presentation Layer
-        UI[PySide6 Desktop UI / CLI]
+        UI[PySide6 Desktop UI / Bridge server for the browser HUD]
     end
 
     %% Define Orchestration layer
     subgraph Orchestration Layer
         Router[Cognitive Core Router]
-        Planner[Deterministic & LLM Planners]
+        Planner[Rule-based Planner]
         CBus[Command Bus]
     end
 
@@ -122,7 +122,7 @@ graph TD
 
 1.  **Presentation Layer:** Coordinates window management, desktop layouts, and PySide6 visual components. It remains extremely thin, dispatching intents through the Command Bus and subscribing to system-wide events via the Event Bus.
 2.  **Cognitive Core:** Houses the central reasoning pipeline. It manages active sessions, coordinates pluggable context providers, builds safe prompt documents, and routes intermediate actions.
-3.  **Planner:** Evaluates requests against a deterministic rule engine first (to instantly catch diagnostics, empty strings, and shutdown commands), falling back to structured LLM classification when necessary.
+3.  **Planner:** Evaluates requests against a deterministic rule engine (to instantly catch diagnostics, empty strings, and shutdown commands). Everything else is answered directly; there is no LLM planning call, so each message costs exactly one model call.
 4.  **Command Bus:** Decoupled execution router that maps specific instructions (like executing a filesystem read or checking capability availability) to a single registered executor.
 5.  **Capabilities / Skills:** Independent functional packages (e.g., Git, Terminal, Browser, Calendar) declaring strict schemas, required permissions, and manifest files.
 6.  **Infrastructure:** Low-level adapters wrapping database file systems (SQLite), vector-embedding indexes (ChromaDB), and local LLM runtime interfaces (Ollama provider).
@@ -154,7 +154,9 @@ The Vulcan codebase is contained under a single, unified root namespace, with ea
 
 ```
 vulcan/
+├── app.py         # build_core(): the composition shared by the desktop app and the bridge
 ├── agents/        # Abstract agent models, lifecycle controllers, and tool specifications
+├── bridge/        # FastAPI + WebSocket bridge for the browser HUD (run: python -m vulcan.server)
 ├── cognition/     # Cognitive Core: session manager, prompt builders, planners, and cognitive routers
 ├── config/        # Layered configuration loaders with environment overrides and validation
 ├── core/          # Composition root: service container, command bus, event bus, registry loaders
@@ -162,7 +164,7 @@ vulcan/
 ├── memory/        # Multi-domain memory contracts, SQLite relational stores, and Vector wrappers
 ├── services/      # Concrete infrastructure providers (e.g., local Ollama httpx adapters, ChromaDB clients)
 ├── skills/        # First-party capability modules (e.g., local filesystem access)
-├── ui/            # Presentation Layer: PySide6 windows, custom dockable panels, layout controllers
+├── ui/            # Presentation Layer: PySide6 window (being retired in favour of the browser HUD)
 └── utils/         # Structured Loguru utility loggers and helper functions
 ```
 
@@ -183,10 +185,10 @@ Vulcan enforces a rigorous documentation hierarchy located in `docs/architecture
 
 Our engineering stack is chosen strictly for local performance, extreme reliability, and structural type-safety:
 
-*   **Core Language:** Python (3.10+) for rapid system-level integration, robust asynchronous handling, and standard library interfaces.
-*   **Desktop Interface:** PySide6 (Qt for Python) to construct fluid, 60 FPS visual environments utilizing dockable panels and native layout persistence.
-*   **Local LLM Orchestration:** Ollama using non-blocking, asynchronous HTTP clients for robust, local inference.
-*   **Relational Storage:** SQLite (accessed via the standard library `sqlite3` directly to ensure zero dependency overhead and strict query control) for historical timelines, sessions, and logs.
+*   **Core Language:** Python (3.12+) for rapid system-level integration, robust asynchronous handling, and standard library interfaces.
+*   **Interface:** A PySide6 (Qt for Python) desktop window, being retired in favour of a browser HUD. The HUD talks to Vulcan through a local FastAPI + WebSocket bridge (`python -m vulcan.server`, see [bridge_protocol.md](docs/architecture/bridge_protocol.md)) that streams replies token by token.
+*   **Local LLM Orchestration:** Ollama over its HTTP API (synchronous `httpx`; streaming replies are read chunk by chunk). The default model is a CPU-friendly Qwen3 4B instruct build.
+*   **Relational Storage:** SQLite (accessed via the standard library `sqlite3` directly to ensure zero dependency overhead and strict query control) for the memory catalog and the retry queue for memory extraction. Tables for conversations and the Life Log exist but the cognitive loop doesn't write to them yet.
 *   **Vector Database:** ChromaDB to store and retrieve semantic knowledge representations and contextual embeddings locally.
 *   **Data Validation:** Pydantic for strong typing, compile-time and runtime model checking, and declarative schemas.
 *   **Static Quality & Linting:** Ruff, Black, and MyPy to guarantee consistent styling, eliminate dead code, and enforce comprehensive static typing across all modules.

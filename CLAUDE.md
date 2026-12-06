@@ -57,6 +57,18 @@ Run the tests and ruff before saying a change is done.
 - Keep docs honest: README and ROADMAP must describe what actually works.
 - Write a new ADR only for a significant architectural decision.
 
+## Vault
+
+Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, backlog, session logs):
+`C:\Users\Shreyas Ghare\Vault\10 Projects\VulcanAI`. Its own `CLAUDE.md` has the folder rules.
+
+- **Start of a session:** read every file in `Memory/` (`context.md`, `decisions.md`, `preferences.md`, and the README) and `Tasks.md`.
+- **End of a session:** write a log in `Logs/` named `YYYY-MM-DD <topic>.md` (append if it exists), and update `Tasks.md` (tick what's done, add new tasks, never delete).
+- Record real decisions as short ADRs in `Decisions/`, and durable facts in `Memory/`. Memory notes are append-or-edit, never wiped.
+- The repo wins when it and a note disagree: fix the note. Subagents in `.claude/agents/` read the vault and never write it.
+- Vault rules: never delete notes, use `[[wikilinks]]`, frontmatter on new notes, tasks as `- [ ]`, don't touch `.obsidian/` or `.git/`, and don't commit or push the vault (Obsidian Git syncs it). No secrets in the vault.
+- This is separate from Vulcan's own memory folder (`VULCAN_OBSIDIAN_VAULT_PATH`, default `~/.vulcan/obsidian_vault/`). Never point that setting at this vault.
+
 ## Current focus
 
 Step 2: the Python bridge, a FastAPI + WebSocket server between the browser HUD and the cognitive loop. Step 1 (Phase 2 fixes) is done.

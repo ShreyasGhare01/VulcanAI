@@ -56,11 +56,22 @@
 
   <main class="stage">
     <div class="core-wrap" aria-hidden="true">
-      <svg class="core" viewBox="0 0 200 200">
-        <circle class="ring ring-outer" cx="100" cy="100" r="92"/>
-        <circle class="ring ring-mid" cx="100" cy="100" r="74"/>
-        <circle class="ring ring-inner" cx="100" cy="100" r="56"/>
-        <circle class="ember" cx="100" cy="100" r="30"/>
+      <svg class="core" id="core" viewBox="0 0 200 200">
+        <defs>
+          <radialGradient id="ember-heat" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff3d6"/>
+            <stop offset="22%" stop-color="#ffb347"/>
+            <stop offset="55%" stop-color="#ff5a1f"/>
+            <stop offset="85%" stop-color="#b3121b"/>
+            <stop offset="100%" stop-color="#b3121b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle class="halo" cx="100" cy="100" r="98"/>
+        <g class="spin spin-slow"><circle class="ring ring-dash" cx="100" cy="100" r="92"/></g>
+        <g class="spin spin-rev"><circle class="ring ring-arcs" cx="100" cy="100" r="78"/></g>
+        <g class="spin spin-mid"><circle class="ring ring-ticks" cx="100" cy="100" r="66"/></g>
+        <circle class="ring ring-inner" cx="100" cy="100" r="52"/>
+        <circle class="ember" cx="100" cy="100" r="40"/>
       </svg>
       <div class="core-label" id="core-label">OFFLINE</div>
     </div>

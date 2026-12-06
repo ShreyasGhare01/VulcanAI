@@ -11,6 +11,7 @@ const ui = {
   composer: $("composer"),
   linkText: $("link-text"),
   coreLabel: $("core-label"),
+  core: $("core"),
 };
 
 const state = {
@@ -240,7 +241,12 @@ function fmtMs(ms) {
 
 // Hooks filled in by later sections.
 function onStatus(_m) {}
-function onToken(_r) {}
+// Each token makes the forge core flare once (restart the CSS animation).
+function onToken(_r) {
+  ui.core.classList.remove("tick");
+  void ui.core.getBoundingClientRect();
+  ui.core.classList.add("tick");
+}
 function onReplyEnd(_r, _m) {}
 
 // ---------- sending ----------

@@ -322,6 +322,16 @@ body::after {
 }
 .composer button:hover:not(:disabled) { background: #ff3b44; box-shadow: 0 0 14px rgba(224, 36, 47, 0.5); }
 .composer button:disabled { background: #3a1416; color: #7a5a57; cursor: default; }
+.composer button.tool {
+  padding: 0 12px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.composer button.tool:hover:not(:disabled) { background: rgba(224, 36, 47, 0.12); box-shadow: none; color: var(--text); }
+.composer button.tool[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); }
+.composer button.tool.listening { color: #120303; background: var(--ember); border-color: var(--ember); animation: blink 1s ease-in-out infinite; }
+.composer button.tool:disabled { background: transparent; color: #4a3a38; border-color: #2a1414; }
 :focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
 
 /* ---------- responsive ---------- */

@@ -12,6 +12,8 @@ const ui = {
   linkText: $("link-text"),
   coreLabel: $("core-label"),
   core: $("core"),
+  mic: $("mic"),
+  speak: $("speak"),
 };
 
 const state = {
@@ -310,6 +312,7 @@ function onReplyEnd(r, m) {
   setT("t-chunks", String(r.chunks));
   const hits = t.memory_hits;
   setT("t-recall", hits === undefined || hits === null ? "-" : String(hits), hits > 0 ? "hot" : "");
+  speak(r.text);
   // Memory extraction for this reply has just been queued.
   setTimeout(pollStatus, 1500);
 }
@@ -319,6 +322,7 @@ function onReplyEnd(r, m) {
 function sendMessage(text) {
   if (!state.connected || !text.trim()) return false;
   const id = String(state.nextId++);
+  stopSpeaking();
   const userLine = addLine("user", "YOU", text);
   sentCount += 1;
   state.replies.set(id, { userLine, sentAt: performance.now(), chunks: 0, text: "" });
@@ -349,6 +353,118 @@ ui.input.addEventListener("keydown", (event) => {
   }
 });
 ui.input.addEventListener("input", autoGrow);
+
+// ---------- voice ----------
+// Both are optional browser features: the buttons stay hidden where unsupported.
+
+const voice = {
+  synth: "speechSynthesis" in window ? window.speechSynthesis : null,
+  speakOn: false,
+  Recognition: window.SpeechRecognition || window.webkitSpeechRecognition || null,
+  rec: null,
+};
+
+function pickVoice() {
+  const voices = voice.synth.getVoices();
+  const lang = navigator.language || "en";
+  const base = lang.split("-")[0];
+  const fits = (v) => v.lang && v.lang.toLowerCase().startsWith(base.toLowerCase());
+  // On-device voices first: they don't send the reply text anywhere.
+  return voices.find((v) => v.localService && fits(v)) || voices.find(fits) || null;
+}
+
+function speak(text) {
+  if (!voice.synth || !voice.speakOn || !text.trim()) return;
+  const u = new SpeechSynthesisUtterance(text);
+  const v = pickVoice();
+  if (v) u.voice = v;
+  u.rate = 1.05;
+  voice.synth.speak(u);
+}
+
+function stopSpeaking() {
+  if (voice.synth) voice.synth.cancel();
+}
+
+function setSpeakOn(on) {
+  voice.speakOn = on;
+  ui.speak.setAttribute("aria-pressed", String(on));
+  try {
+    localStorage.setItem("vulcan.speak", on ? "1" : "0");
+  } catch {
+    // Storage may be blocked; the toggle still works for this page.
+  }
+  if (!on) stopSpeaking();
+}
+
+if (voice.synth) {
+  ui.speak.hidden = false;
+  let saved = null;
+  try {
+    saved = localStorage.getItem("vulcan.speak");
+  } catch {
+    saved = null;
+  }
+  setSpeakOn(saved === "1");
+  ui.speak.addEventListener("click", () => setSpeakOn(!voice.speakOn));
+}
+
+function stopListening() {
+  if (voice.rec) voice.rec.abort();
+}
+
+function startListening() {
+  if (voice.rec) return stopListening();
+  const rec = new voice.Recognition();
+  rec.lang = navigator.language || "en-US";
+  rec.interimResults = true;
+  rec.continuous = false;
+  const before = ui.input.value;
+  let finalText = "";
+  rec.onresult = (event) => {
+    let interim = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const piece = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += piece;
+      else interim += piece;
+    }
+    ui.input.value = (before ? before + " " : "") + finalText + interim;
+    autoGrow();
+  };
+  rec.onerror = (event) => {
+    if (event.error !== "aborted" && event.error !== "no-speech") {
+      ui.mic.title = `Mic unavailable: ${event.error}`;
+    }
+  };
+  rec.onend = () => {
+    voice.rec = null;
+    ui.mic.classList.remove("listening");
+    ui.mic.setAttribute("aria-pressed", "false");
+    // A finished utterance is sent straight away, like talking to the assistant.
+    if (finalText.trim() && state.connected) ui.composer.requestSubmit();
+  };
+  voice.rec = rec;
+  ui.mic.classList.add("listening");
+  ui.mic.setAttribute("aria-pressed", "true");
+  stopSpeaking();
+  try {
+    rec.start();
+  } catch {
+    rec.onend();
+  }
+}
+
+if (voice.Recognition) {
+  ui.mic.hidden = false;
+  ui.mic.addEventListener("click", startListening);
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    stopSpeaking();
+    stopListening();
+  }
+});
 
 tickClock();
 setInterval(tickClock, 1000);

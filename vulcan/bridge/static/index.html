@@ -81,6 +81,10 @@
 
     <form class="composer" id="composer" autocomplete="off">
       <textarea id="input" rows="1" placeholder="Speak to the forge..." aria-label="Message"></textarea>
+      <button type="button" class="tool" id="mic" aria-pressed="false" hidden
+        title="Speak a message. Your browser's speech service may send audio to the cloud.">Mic</button>
+      <button type="button" class="tool" id="speak" aria-pressed="false" hidden
+        title="Read replies aloud (Esc stops)">Voice</button>
       <button type="submit" id="send" disabled>Send</button>
     </form>
   </main>

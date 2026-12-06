@@ -326,9 +326,10 @@ function sendMessage(text) {
   const userLine = addLine("user", "YOU", text);
   sentCount += 1;
   state.replies.set(id, { userLine, sentAt: performance.now(), chunks: 0, text: "" });
+  // Anything already ahead in line means this one waits its turn.
+  if (state.current !== null || state.waiting.length) setMeta(userLine, "queued");
   state.waiting.push(id);
   state.ws.send(JSON.stringify({ type: "user_message", id, text }));
-  if (state.current !== null) setMeta(userLine, "queued");
   refreshMode();
   return true;
 }
@@ -468,4 +469,5 @@ document.addEventListener("keydown", (event) => {
 
 tickClock();
 setInterval(tickClock, 1000);
+ui.input.focus();
 connect();

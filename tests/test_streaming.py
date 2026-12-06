@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from tests.fakes import FakeInference
+from tests.fakes import FakeInference, RecalledMemories
 from vulcan.cognition.context import ContextAssemblyPipeline
 from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
@@ -66,6 +66,17 @@ def test_stream_yields_tokens_in_order_with_one_model_call() -> None:
     session = router.session_manager.get_active_session()
     assert session is not None
     assert session.history[-1].content == "Your favorite is Python."
+
+
+def test_turn_metrics_count_the_memories_recalled_into_the_prompt() -> None:
+    router = _router(FakeInference(tokens=["Hi."]))
+    router.context_pipeline.register_provider(RecalledMemories(2))
+
+    list(router.process_input_stream("Hello"))
+
+    session = router.session_manager.get_active_session()
+    assert session is not None
+    assert session.turns[-1].metrics["memory_hits"] == 2
 
 
 def test_memory_gets_the_full_reply_only_after_streaming_finishes() -> None:

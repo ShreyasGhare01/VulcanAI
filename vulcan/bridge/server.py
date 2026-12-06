@@ -180,6 +180,16 @@ async def _process_messages(
             await _reply(core, client, message["id"], message["text"])
 
 
+def _last_turn_memory_hits(core: Core) -> int | None:
+    """Memories recalled for the turn that just finished. Turns run one at a time, so the
+    session's last turn is the one this reply belongs to."""
+    session = core.router.session_manager.get_active_session()
+    if session is None or not session.turns:
+        return None
+    hits = session.turns[-1].metrics.get("memory_hits")
+    return hits if isinstance(hits, int) else None
+
+
 async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
     """Streams one reply. The stream is always read to the end, even if the client is gone,
     so the turn is recorded and memory extraction runs on the complete reply."""
@@ -211,6 +221,7 @@ async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
                     round(first_token_ms, 1) if first_token_ms is not None else None
                 ),
                 "total_ms": round((time.perf_counter() - start) * 1000.0, 1),
+                "memory_hits": _last_turn_memory_hits(core),
             },
         }
     )

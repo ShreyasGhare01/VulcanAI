@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from tests.fakes import EmptyChroma, FakeInference
+from tests.fakes import EmptyChroma, FakeInference, RecalledMemories
 from vulcan.app import Core, build_core
 from vulcan.bridge import create_app
 from vulcan.bridge.server import is_local_origin
@@ -140,6 +140,18 @@ def test_tokens_arrive_in_order_then_reply_end_with_metrics(
     assert metrics["total_ms"] >= metrics["time_to_first_token_ms"]
     assert len(fake.chat_requests) == 1
     assert fake.chat_requests[0].think is False
+
+
+def test_reply_end_reports_memory_hits(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        _send(ws, "m1", "Hello")
+        assert _read_until(ws, "reply_end", "m1")[-1]["metrics"]["memory_hits"] == 0
+
+        core.router.context_pipeline.register_provider(RecalledMemories(3))
+        _send(ws, "m2", "What do you remember?")
+        assert _read_until(ws, "reply_end", "m2")[-1]["metrics"]["memory_hits"] == 3
 
 
 def test_model_error_is_reported_with_the_message_id(temp_memory: Path) -> None:

@@ -1,11 +1,13 @@
 """Cognitive Router (traffic controller) managing cognitive loop orchestration and state transitions."""
 
 import time
+from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from vulcan.cognition.context import ContextAssemblyPipeline
+from vulcan.cognition.context import ContextAssemblyPipeline, ContextPiece
 from vulcan.cognition.models import (
     AssistantMessage,
     CognitiveState,
@@ -20,9 +22,25 @@ from vulcan.cognition.session import SessionManager
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.exceptions import ModelError
 from vulcan.events import Event
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
+
+
+@dataclass
+class _Turn:
+    """Everything one cycle of the loop carries between planning and completion."""
+
+    session: Any
+    session_id: str
+    correlation_id: str
+    user_input: str
+    user_msg: UserMessage
+    start_time: float
+    context_pieces: list[ContextPiece]
+    system_instructions: str
+    decision: PlannerDecision
 
 
 class CognitiveRouter:
@@ -70,7 +88,98 @@ class CognitiveRouter:
         )
 
     def process_input(self, user_input: str) -> str:
-        """Executes a single cycle of the cognitive loop."""
+        """Executes a single cycle of the cognitive loop and returns the whole reply."""
+        turn = self._begin_turn(user_input)
+
+        text = self._non_model_reply(turn)
+        reply_generated = False
+        prompt_tokens = 0
+        completion_tokens = 0
+        latency_ms = 0.0
+
+        if text is None:
+            # DIRECT_RESPONSE or similar -> generate response from LLM
+            try:
+                req = self._build_request(turn)
+                response = self.inference_provider.generate(req)
+                text = response.assistant_message
+                reply_generated = True
+
+                prompt_tokens = response.metrics.prompt_tokens
+                completion_tokens = response.metrics.completion_tokens
+                latency_ms = response.metrics.latency_ms
+
+                # Transition: UPDATING_SESSION
+                self._transition_state(
+                    CognitiveState.UPDATING_SESSION, turn.session_id, turn.correlation_id
+                )
+                turn.session.update_metrics(prompt_tokens, completion_tokens, latency_ms)
+
+            except Exception as e:
+                self.logger.error(f"Inference execution failed: {e}")
+                text = f"Error generating response: {e}"
+
+        self._finish_turn(turn, text, reply_generated, prompt_tokens, completion_tokens)
+        return text
+
+    def process_input_stream(self, user_input: str) -> Iterator[str]:
+        """Runs one cycle of the cognitive loop, yielding the reply as text chunks.
+
+        Same rules as process_input: one model call, thinking off, memory extraction in the
+        background once the reply is complete, and error/status text never sent to memory.
+        Replies that don't come from the model (e.g. "Local model unavailable") are yielded
+        as a single chunk. If the model fails, the turn is recorded and ModelError is raised
+        after any chunks already yielded. If the caller stops early (closes the generator),
+        the turn is still recorded and the user's message still goes to memory.
+        """
+        turn = self._begin_turn(user_input)
+
+        text = self._non_model_reply(turn)
+        if text is not None:
+            self._finish_turn(turn, text, reply_generated=False)
+            yield text
+            return
+
+        parts: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        completed = False
+        error: Exception | None = None
+        try:
+            req = self._build_request(turn)
+            for chunk in self.inference_provider.stream(req):
+                if chunk.metrics is not None:
+                    prompt_tokens = chunk.metrics.prompt_tokens
+                    completion_tokens = chunk.metrics.completion_tokens
+                if chunk.content:
+                    parts.append(chunk.content)
+                    yield chunk.content
+            completed = True
+        except Exception as e:
+            self.logger.error(f"Streaming inference failed: {e}")
+            error = e
+        finally:
+            # Runs on success, on error and when the consumer closes the generator early.
+            reply = "".join(parts)
+            if completed:
+                latency_ms = (time.perf_counter() - turn.start_time) * 1000.0
+                self._transition_state(
+                    CognitiveState.UPDATING_SESSION, turn.session_id, turn.correlation_id
+                )
+                turn.session.update_metrics(prompt_tokens, completion_tokens, latency_ms)
+                self._finish_turn(turn, reply, True, prompt_tokens, completion_tokens)
+            elif error is not None:
+                self._finish_turn(turn, f"Error generating response: {error}", False)
+            else:
+                # Stopped early: keep the partial reply in the session, but don't extract
+                # memories from a reply that was cut off.
+                self._finish_turn(turn, reply, False)
+
+        if error is not None:
+            raise ModelError(f"Error generating response: {error}") from error
+
+    def _begin_turn(self, user_input: str) -> "_Turn":
+        """Records the user message, builds context and the prompt, and plans the turn."""
         session = self.session_manager.get_active_session()
         assert session is not None
         session_id = session.session_id
@@ -127,26 +236,35 @@ class CognitiveRouter:
             )
         )
 
-        # 6. Execute Router Decision
-        final_assistant_text = ""
-        # True only when the model actually produced the reply (not an error or status message).
-        reply_generated = False
-        prompt_tokens = 0
-        completion_tokens = 0
-        latency_ms = 0.0
+        return _Turn(
+            session=session,
+            session_id=session_id,
+            correlation_id=correlation_id,
+            user_input=user_input,
+            user_msg=user_msg,
+            start_time=start_time,
+            context_pieces=context_pieces,
+            system_instructions=system_instructions,
+            decision=decision,
+        )
 
+    def _non_model_reply(self, turn: "_Turn") -> str | None:
+        """Returns the reply for decisions answered without the model, or None."""
+        decision = turn.decision
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
-            final_assistant_text = "Local model unavailable. Please verify Ollama is running."
-        elif decision.decision_type == DecisionType.REJECT_REQUEST:
-            final_assistant_text = f"Request Rejected: {decision.reasoning}"
-        elif decision.decision_type == DecisionType.EXECUTE_CAPABILITY:
+            return "Local model unavailable. Please verify Ollama is running."
+        if decision.decision_type == DecisionType.REJECT_REQUEST:
+            return f"Request Rejected: {decision.reasoning}"
+        if decision.decision_type == DecisionType.EXECUTE_CAPABILITY:
             # Transition: DISPATCHING_COMMAND
-            self._transition_state(CognitiveState.DISPATCHING_COMMAND, session_id, correlation_id)
+            self._transition_state(
+                CognitiveState.DISPATCHING_COMMAND, turn.session_id, turn.correlation_id
+            )
 
             # Construct a domain-oriented command to route via the Command Bus
             cmd_name = decision.capability_name or "ExecuteCapability"
             cmd_payload = decision.arguments
-            cmd_payload["session_id"] = session_id
+            cmd_payload["session_id"] = turn.session_id
 
             try:
                 cmd = Command(name=cmd_name, payload=cmd_payload)
@@ -156,53 +274,60 @@ class CognitiveRouter:
                 self.command_bus.execute(cmd)
 
                 # Report action feedback directly
-                final_assistant_text = f"Executing action: {decision.reasoning}"
+                return f"Executing action: {decision.reasoning}"
             except Exception as e:
-                final_assistant_text = f"Failed to execute command '{cmd_name}': {e}"
-        else:
-            # DIRECT_RESPONSE or similar -> generate response from LLM
-            # Transition: GENERATING_RESPONSE
-            self._transition_state(CognitiveState.GENERATING_RESPONSE, session_id, correlation_id)
-            try:
-                formatted_messages = self.prompt_builder.format_messages_for_provider(
-                    system_prompt=system_instructions,
-                    conversation_history=session.history[:-1],
-                    current_user_input=user_input,
-                )
+                return f"Failed to execute command '{cmd_name}': {e}"
+        return None
 
-                # Transition: INFERENCE_RUNNING
-                self._transition_state(CognitiveState.INFERENCE_RUNNING, session_id, correlation_id)
+    def _build_request(self, turn: "_Turn") -> InferenceRequest:
+        """Builds the single chat request for this turn."""
+        # Transition: GENERATING_RESPONSE
+        self._transition_state(
+            CognitiveState.GENERATING_RESPONSE, turn.session_id, turn.correlation_id
+        )
+        formatted_messages = self.prompt_builder.format_messages_for_provider(
+            system_prompt=turn.system_instructions,
+            conversation_history=turn.session.history[:-1],
+            current_user_input=turn.user_input,
+        )
 
-                req = InferenceRequest(
-                    model=session.active_model,
-                    system_prompt=system_instructions,
-                    messages=formatted_messages,
-                    temperature=0.7,
-                    think=False if self.disable_thinking else None,
-                )
+        # Transition: INFERENCE_RUNNING
+        self._transition_state(
+            CognitiveState.INFERENCE_RUNNING, turn.session_id, turn.correlation_id
+        )
 
-                response = self.inference_provider.generate(req)
-                final_assistant_text = response.assistant_message
-                reply_generated = True
+        return InferenceRequest(
+            model=turn.session.active_model,
+            system_prompt=turn.system_instructions,
+            messages=formatted_messages,
+            temperature=0.7,
+            think=False if self.disable_thinking else None,
+        )
 
-                prompt_tokens = response.metrics.prompt_tokens
-                completion_tokens = response.metrics.completion_tokens
-                latency_ms = response.metrics.latency_ms
+    def _finish_turn(
+        self,
+        turn: "_Turn",
+        final_assistant_text: str,
+        reply_generated: bool,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+    ) -> None:
+        """Records the turn, publishes completion events and queues memory extraction.
 
-                # Transition: UPDATING_SESSION
-                self._transition_state(CognitiveState.UPDATING_SESSION, session_id, correlation_id)
-                session.update_metrics(prompt_tokens, completion_tokens, latency_ms)
-
-            except Exception as e:
-                self.logger.error(f"Inference execution failed: {e}")
-                final_assistant_text = f"Error generating response: {e}"
+        reply_generated is True only when the model actually produced the reply (not an
+        error or status message).
+        """
+        session = turn.session
+        session_id = turn.session_id
+        correlation_id = turn.correlation_id
+        start_time = turn.start_time
 
         # Complete turn tracking
         assistant_msg = AssistantMessage(content=final_assistant_text)
         session.add_message(assistant_msg)
 
-        turn = ConversationTurn(
-            user_message=user_msg,
+        conv_turn = ConversationTurn(
+            user_message=turn.user_msg,
             assistant_message=assistant_msg,
             metrics={
                 "prompt_tokens": prompt_tokens,
@@ -210,13 +335,13 @@ class CognitiveRouter:
                 "latency_ms": (time.perf_counter() - start_time) * 1000.0,
             },
             latency_ms=(time.perf_counter() - start_time) * 1000.0,
-            planner_decision=decision.decision_type.value,
-            context_provider_count=len(context_pieces),
+            planner_decision=turn.decision.decision_type.value,
+            context_provider_count=len(turn.context_pieces),
             token_usage=prompt_tokens + completion_tokens,
             model_name=session.active_model,
             execution_duration_ms=(time.perf_counter() - start_time) * 1000.0,
         )
-        session.add_turn(turn)
+        session.add_turn(conv_turn)
 
         # 7. Fire response generation complete events
         self.event_bus.publish(
@@ -247,7 +372,7 @@ class CognitiveRouter:
                 self._memory_executor.submit(
                     self._extract_memories,
                     session_id,
-                    user_input,
+                    turn.user_input,
                     # Status and error text isn't something Vulcan said; don't extract from it.
                     final_assistant_text if reply_generated else "",
                     correlation_id,
@@ -259,8 +384,6 @@ class CognitiveRouter:
 
         # Transition: IDLE
         self._transition_state(CognitiveState.IDLE, session_id, correlation_id)
-
-        return final_assistant_text
 
     def _extract_memories(
         self,

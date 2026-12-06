@@ -342,3 +342,13 @@ def test_static_files_also_require_a_local_host_header(bridge: tuple[Core, TestC
     _, client = bridge
     response = client.get("/static/hud.js", headers={"host": "attacker.example"})
     assert response.status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/", "/static/hud.css", "/static/hud.js"])
+def test_hud_files_are_revalidated_so_updates_are_not_served_stale(
+    bridge: tuple[Core, TestClient], path: str
+) -> None:
+    _, client = bridge
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"

@@ -16,9 +16,14 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import Response
 
 from vulcan.app import Core
 from vulcan.utils.logging import get_logger
+
+# The HUD's files are small and local: make the browser check for a newer copy on each load
+# (a cheap 304 when unchanged) so an updated HUD is never served stale from cache.
+NO_CACHE = {"Cache-Control": "no-cache"}
 
 # The server only ever listens on the loopback interface.
 BIND_HOST = "127.0.0.1"
@@ -49,6 +54,13 @@ def is_local_origin(origin: str | None) -> bool:
     except ValueError:
         return False
     return parts.scheme in ("http", "https") and (parts.hostname or "") in LOCAL_HOSTNAMES
+
+
+class _RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
 
 
 def get_status(core: Core) -> dict[str, Any]:
@@ -88,10 +100,10 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
 
     @app.get("/")
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
 
     # The HUD's CSS and JS. Same origin as the WebSocket, so the Origin check passes.
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", _RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/health")
     async def health() -> dict[str, str]:

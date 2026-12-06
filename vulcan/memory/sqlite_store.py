@@ -2,6 +2,8 @@
 
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 
@@ -13,10 +15,20 @@ class SQLiteRepository:
         self.timeout_seconds = timeout_seconds
         self._initialize_db()
 
-    def _get_connection(self) -> sqlite3.Connection:
+    @contextmanager
+    def _get_connection(self) -> Iterator[sqlite3.Connection]:
+        """Opens a connection, commits on success (rolls back on error), and always closes it.
+
+        sqlite3's own `with conn:` only commits; it never closes. Leaked connections keep the
+        file locked on Windows.
+        """
         conn = sqlite3.connect(self.db_path, timeout=self.timeout_seconds)
         conn.row_factory = sqlite3.Row
-        return conn
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _initialize_db(self) -> None:
         """Initializes tables using light-weight embedded DDL."""
@@ -73,9 +85,16 @@ class SQLiteRepository:
                     session_id TEXT NOT NULL,
                     user_input TEXT NOT NULL,
                     assistant_response TEXT NOT NULL,
-                    timestamp REAL NOT NULL
+                    timestamp REAL NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0
                 )
                 """)
+            # Migration: databases created before the attempts column existed.
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(pending_extractions)")}
+            if "attempts" not in columns:
+                conn.execute(
+                    "ALTER TABLE pending_extractions ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0"
+                )
 
             # 5. Conversations & Turns (Staging areas)
             conn.execute("""
@@ -238,6 +257,18 @@ class SQLiteRepository:
                 "SELECT * FROM pending_extractions ORDER BY timestamp ASC"
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def record_failed_extraction(self, record_id: int) -> int:
+        """Increments a pending record's attempt count and returns the new count."""
+        with self._get_connection() as conn:
+            conn.execute(
+                "UPDATE pending_extractions SET attempts = attempts + 1 WHERE id = ?",
+                (record_id,),
+            )
+            row = conn.execute(
+                "SELECT attempts FROM pending_extractions WHERE id = ?", (record_id,)
+            ).fetchone()
+            return int(row["attempts"]) if row else 0
 
     def remove_pending_extraction(self, record_id: int) -> None:
         with self._get_connection() as conn:

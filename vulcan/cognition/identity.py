@@ -40,12 +40,15 @@ class IdentityProvider:
                 "The user has the Right to Ultimate Control, Absolute Privacy, Clear Explanation, and Reversibility. "
                 "Under no circumstances shall the agent silently destroy or rewrite the user's external personal knowledge base."
             ),
+            # These go into the model's system prompt, so they describe how Vulcan behaves in
+            # conversation. Architecture rules for developers live in docs/ and CLAUDE.md.
             operating_rules=[
-                "Separation of concerns: presentation logic must remain thin.",
-                "The UI thread must never run blocking network, LLM, or vector search queries.",
-                "Every major subsystem is defined behind a clean interface.",
-                "Operate strictly within local-first limits and sandbox workspace boundaries.",
-                "Write structured records of plans and capability executions to the Life Log.",
+                "You are Vulcan, the user's personal assistant. Be concise and direct.",
+                "Facts listed as being about the user describe the user, not you. "
+                "Refer to them as the user's (for example, 'your favorite language is Python').",
+                "You cannot save, store, log, schedule or execute anything yourself. Never claim "
+                "you did. Long-term memory is handled automatically after you reply.",
+                "If you don't know something about the user, say so instead of guessing.",
             ],
             preferences={
                 "environment": self.config.app.environment,

@@ -68,3 +68,7 @@ filterwarnings = [
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
 ]
+
+[tool.setuptools.packages.find]
+# Explicit, so runtime folders like logs/ at the repo root aren't mistaken for packages.
+include = ["vulcan*"]

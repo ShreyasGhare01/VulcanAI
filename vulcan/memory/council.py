@@ -3,6 +3,7 @@
 from typing import Any
 
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.exceptions import ModelError
 from vulcan.events import Event
 from vulcan.memory.models import MemoryCandidate
 from vulcan.memory.pipeline import (
@@ -19,12 +20,17 @@ from vulcan.utils.logging import get_logger
 class MemoryCouncil:
     """The central coordinator evaluating if candidates are worthy of permanent memory."""
 
+    # A queued turn is dropped after this many failed extraction attempts.
+    MAX_EXTRACTION_ATTEMPTS = 3
+
     def __init__(
         self,
         inference_provider: IInferenceProvider,
         sqlite_repo: SQLiteRepository,
         event_bus: IEventBus,
         obsidian_vault: Any,
+        model_name: str,
+        disable_thinking: bool = True,
     ):
         self.inference_provider = inference_provider
         self.sqlite_repo = sqlite_repo
@@ -32,9 +38,10 @@ class MemoryCouncil:
         self.logger = get_logger("memory_council")
 
         # Core Pipeline Stages
-        self.extractor = MemoryExtractor(inference_provider)
+        self.extractor = MemoryExtractor(inference_provider, model_name, disable_thinking)
         self.classifier = MemoryClassifier()
-        self.validator = MemoryValidator(inference_provider)
+        self.validator = MemoryValidator()
+        self.obsidian_vault = obsidian_vault
         self.consolidator = MemoryConsolidator(obsidian_vault)
 
         # Optional references injected by MemoryManager to prevent circular dependencies
@@ -60,17 +67,54 @@ class MemoryCouncil:
         # Graceful degradation if model is down: Queue extraction in SQLite
         if not self.inference_provider.is_online():
             self.logger.info("Ollama is offline. Queueing interaction for offline extraction.")
-            self.sqlite_repo.queue_extraction(session_id, user_input, assistant_response)
-            self.event_bus.publish(
-                Event(
-                    name="Memory.ExtractionQueued",
-                    subsystem="memory",
-                    data={"session_id": session_id, "user_input": user_input},
-                    correlation_id=correlation_id,
-                )
-            )
+            self._queue(session_id, user_input, assistant_response, correlation_id)
             return []
 
+        try:
+            return self._process_turn(session_id, user_input, assistant_response, correlation_id)
+        except ModelError as e:
+            # The model went away mid-extraction: keep the turn so it can be retried later.
+            self.logger.warning(f"Memory extraction failed ({e}). Queueing for retry.")
+            self._queue(session_id, user_input, assistant_response, correlation_id)
+            return []
+
+    def _saved_content(self, catalog_item: dict[str, Any]) -> str:
+        """Reads a memory's saved text from its vault note (the catalog only stores metadata)."""
+        try:
+            _, body = self.obsidian_vault.read_markdown(catalog_item["vault_path"])
+        except OSError:
+            return ""
+        # Notes are written as "# Title\n\ncontent".
+        lines = body.strip().splitlines()
+        if lines and lines[0].startswith("# "):
+            lines = lines[1:]
+        return "\n".join(lines).strip()
+
+    def _queue(
+        self,
+        session_id: str,
+        user_input: str,
+        assistant_response: str,
+        correlation_id: str | None,
+    ) -> None:
+        self.sqlite_repo.queue_extraction(session_id, user_input, assistant_response)
+        self.event_bus.publish(
+            Event(
+                name="Memory.ExtractionQueued",
+                subsystem="memory",
+                data={"session_id": session_id, "user_input": user_input},
+                correlation_id=correlation_id,
+            )
+        )
+
+    def _process_turn(
+        self,
+        session_id: str,
+        user_input: str,
+        assistant_response: str,
+        correlation_id: str | None = None,
+    ) -> list[MemoryCandidate]:
+        """Runs the full pipeline for one turn. Raises ModelError if extraction can't run."""
         # 1. Extractor
         candidates = self.extractor.extract_candidates(
             session_id, user_input, assistant_response, correlation_id
@@ -133,7 +177,7 @@ class MemoryCouncil:
                         memory_type=item["memory_type"],
                         category=item["category"],
                         title=item["title"],
-                        content="",  # Minimal content
+                        content=self._saved_content(item),
                         importance=item["importance"],
                         confidence=item["confidence"],
                         version=item["version"],
@@ -206,11 +250,37 @@ class MemoryCouncil:
         extracted_total = []
 
         for record in pending:
-            memories = self.evaluate_and_process(
-                session_id=record["session_id"],
-                user_input=record["user_input"],
-                assistant_response=record["assistant_response"],
-            )
+            try:
+                memories = self._process_turn(
+                    session_id=record["session_id"],
+                    user_input=record["user_input"],
+                    assistant_response=record["assistant_response"],
+                )
+            except Exception as e:
+                attempts = self.sqlite_repo.record_failed_extraction(record["id"])
+                if attempts >= self.MAX_EXTRACTION_ATTEMPTS:
+                    # Give up so one bad turn can't cost model time on every startup forever.
+                    self.logger.error(
+                        f"Pending extraction {record['id']} failed {attempts} times ({e}). "
+                        "Dropping it."
+                    )
+                    self.sqlite_repo.remove_pending_extraction(record["id"])
+                    event_name = "Memory.ExtractionAbandoned"
+                else:
+                    # Leave the record queued; it will be retried on the next drain.
+                    self.logger.warning(
+                        f"Pending extraction {record['id']} failed ({e}). "
+                        f"Attempt {attempts} of {self.MAX_EXTRACTION_ATTEMPTS}; keeping it."
+                    )
+                    event_name = "Memory.ExtractionFailed"
+                self.event_bus.publish(
+                    Event(
+                        name=event_name,
+                        subsystem="memory",
+                        data={"pending_id": record["id"], "attempts": attempts, "error": str(e)},
+                    )
+                )
+                continue
             extracted_total.extend(memories)
             self.sqlite_repo.remove_pending_extraction(record["id"])
 

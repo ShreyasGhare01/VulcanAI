@@ -293,3 +293,40 @@ def test_app_leaves_the_core_running_by_default(temp_memory: Path) -> None:
         core.router.run_in_background(lambda: None)  # still accepts work
     finally:
         core.shutdown()
+
+
+# --- HUD static files ---
+
+
+def test_hud_page_links_its_css_and_js(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    page = client.get("/").text
+    assert '<link rel="stylesheet" href="/static/hud.css">' in page
+    assert '<script src="/static/hud.js" defer></script>' in page
+
+
+@pytest.mark.parametrize(
+    ("path", "content_type"),
+    [("/static/hud.css", "text/css"), ("/static/hud.js", "javascript")],
+)
+def test_hud_assets_are_served(
+    bridge: tuple[Core, TestClient], path: str, content_type: str
+) -> None:
+    _, client = bridge
+    response = client.get(path)
+    assert response.status_code == 200
+    assert content_type in response.headers["content-type"]
+
+
+def test_static_route_does_not_serve_files_outside_the_static_folder(
+    bridge: tuple[Core, TestClient],
+) -> None:
+    _, client = bridge
+    assert client.get("/static/../server.py").status_code == 404
+    assert client.get("/static/%2e%2e/server.py").status_code == 404
+
+
+def test_static_files_also_require_a_local_host_header(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    response = client.get("/static/hud.js", headers={"host": "attacker.example"})
+    assert response.status_code == 400

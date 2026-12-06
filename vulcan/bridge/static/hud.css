@@ -1,0 +1,20 @@
+/* Vulcan HUD: layout scaffold. Visual styling comes in a later milestone. */
+:root {
+  --bg: #050303;
+  --text: #e9e2df;
+  --muted: #8b7d79;
+  --red: #e0242f;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text);
+       font: 14px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.hud { display: grid; grid-template-columns: 240px 1fr; grid-template-rows: auto 1fr;
+       height: 100vh; }
+.topbar { grid-column: 1 / -1; display: flex; justify-content: space-between; padding: 12px 20px; }
+.telemetry { padding: 12px 20px; }
+.stage { display: flex; flex-direction: column; min-height: 0; padding: 12px 20px; }
+.core-wrap { width: 160px; margin: 0 auto; }
+.transcript { flex: 1; overflow-y: auto; }
+.composer { display: flex; gap: 8px; }
+.composer textarea { flex: 1; }

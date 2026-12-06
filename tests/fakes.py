@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from vulcan.core.exceptions import ModelError
+from vulcan.services.chroma import IChromaService
 from vulcan.services.inference import (
     IInferenceProvider,
     InferenceMetrics,
@@ -83,11 +84,16 @@ class FakeInference(IInferenceProvider):
         return ProviderCapabilities()
 
 
-class EmptyChroma:
+class EmptyChroma(IChromaService):
     """A Chroma service that is never available (memory search falls back to SQLite)."""
 
     def is_available(self) -> bool:
         return False
 
-    def get_collection(self, _name: str) -> Any:
+    def get_collection(self, name: str) -> Any | None:
+        _ = name
         return None
+
+    def delete_collection(self, name: str) -> bool:
+        _ = name
+        return False

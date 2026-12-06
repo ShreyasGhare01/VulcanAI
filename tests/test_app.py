@@ -3,9 +3,10 @@
 from pathlib import Path
 
 import pytest
+from PySide6.QtWidgets import QApplication
 
 from tests.fakes import EmptyChroma, FakeInference
-from vulcan.app import build_core
+from vulcan.app import Core, build_core
 
 
 @pytest.fixture
@@ -36,16 +37,16 @@ def test_main_boots_through_build_core(temp_memory: Path, monkeypatch: pytest.Mo
     _ = temp_memory
     import vulcan.main as main_module
 
-    built: list = []
+    built: list[Core] = []
 
-    def fake_build_core() -> object:
+    def fake_build_core() -> Core:
         core = build_core(inference_provider=FakeInference(), chroma_service=EmptyChroma())
         built.append(core)
         return core
 
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     # Qt allows one QApplication per process; reuse pytest-qt's if it already made one.
-    qt_app = main_module.QApplication.instance() or main_module.QApplication([])
+    qt_app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(main_module, "QApplication", lambda *_args: qt_app)
     monkeypatch.setattr(type(qt_app), "exec", lambda *_args: 0)
     monkeypatch.setattr(main_module, "build_core", fake_build_core)

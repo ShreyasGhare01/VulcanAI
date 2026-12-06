@@ -1,7 +1,7 @@
 """Cognitive Router (traffic controller) managing cognitive loop orchestration and state transitions."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
@@ -122,7 +122,7 @@ class CognitiveRouter:
         self._finish_turn(turn, text, reply_generated, prompt_tokens, completion_tokens)
         return text
 
-    def process_input_stream(self, user_input: str) -> Iterator[str]:
+    def process_input_stream(self, user_input: str) -> Generator[str, None, None]:
         """Runs one cycle of the cognitive loop, yielding the reply as text chunks.
 
         Same rules as process_input: one model call, thinking off, memory extraction in the

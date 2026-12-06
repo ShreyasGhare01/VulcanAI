@@ -18,3 +18,11 @@ body { background: var(--bg); color: var(--text);
 .transcript { flex: 1; overflow-y: auto; }
 .composer { display: flex; gap: 8px; }
 .composer textarea { flex: 1; }
+.msg { margin: 0 0 14px; }
+.msg .who { font-size: 11px; color: var(--muted); }
+.msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .body[data-thinking]::before { content: attr(data-thinking); color: var(--muted); }
+.msg .meta { font-size: 11px; color: var(--muted); }
+.msg.interrupted .meta, .msg.failed .meta { color: var(--red); }
+.link[data-state="online"] { color: #6fd08c; }
+.link[data-state="offline"] { color: var(--red); }

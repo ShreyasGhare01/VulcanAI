@@ -74,7 +74,7 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 - The repo wins when it and a note disagree: fix the note. Subagents in `.claude/agents/` read the vault and never write it.
 - Vault rules: never delete notes, use `[[wikilinks]]`, frontmatter on new notes, tasks as `- [ ]`, don't touch `.obsidian/` or `.git/`, and don't commit or push the vault (Obsidian Git syncs it). No secrets in the vault.
 - This is separate from Vulcan's own memory folder (`VULCAN_OBSIDIAN_VAULT_PATH`, default `~/.vulcan/obsidian_vault/`). Never point that setting at this vault.
-- Vulcan can use this vault read-only as a knowledge source for replies: set `VULCAN_KNOWLEDGE_VAULT_PATH` (off when unset). `vulcan/memory/knowledge_vault.py` indexes it in Chroma on a background thread at startup and `VaultKnowledgeProvider` adds up to 3 relevant snippets per reply; `reply_end.metrics.vault_notes` counts the notes used. That code must only ever read the vault, and `build_core()` refuses a vault that Vulcan's memory vault or Chroma folder sits in. Tests clear the variable (`tests/conftest.py`).
+- Vulcan can use this vault read-only as a knowledge source for replies: set `VULCAN_KNOWLEDGE_VAULT_PATH` (off when unset). `vulcan/memory/knowledge_vault.py` indexes it in Chroma on a background thread at startup, rechecks it every 60 s for changed notes, and `VaultKnowledgeProvider` adds up to 3 relevant snippets per reply; `reply_end.metrics.vault_notes` counts the notes used. That code must only ever read the vault, and `build_core()` refuses a vault that Vulcan's memory vault or Chroma folder sits in. Tests clear the variable (`tests/conftest.py`).
 
 ## Current focus
 
@@ -88,9 +88,7 @@ Known leftovers, not urgent:
 - Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
 - The Life Log isn't written by the cognitive loop yet.
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
-- `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
-- Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).
+- mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
 - The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
 - No skill uses the approval flow yet: `filesystem` only reads.
-- The prompt's capability list (`AvailableCapabilitiesProvider`) still lists disabled skills' capabilities.
 - The PySide6 UI still uses the non-streaming `process_input`.

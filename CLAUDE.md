@@ -73,12 +73,15 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 
 ## Current focus
 
-Step 3: the browser HUD (red and black) ported from adewaskar/jarvis, talking to the bridge.
+Saving conversations (the HUD shows the chat again after a reload or restart).
+Next, in parallel: Claude for harder tasks (a HUD switch, a spend cap), the Obsidian vault as a
+read-only knowledge base, and backend permission enforcement with a HUD toolbox of skills.
+Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
 `docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.
 
 Known leftovers, not urgent:
-- Conversations aren't persisted: `ConversationMemory` exists but the router never writes to it, so the `conversations` tables stay empty. A restart keeps memories but not the chat history.
+- Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
 - The Life Log isn't written by the cognitive loop yet.
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.

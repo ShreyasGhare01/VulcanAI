@@ -127,6 +127,7 @@ def test_tokens_arrive_in_order_then_reply_end_with_metrics(
     _, client = bridge
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
+        ws.receive_json()  # history
         _send(ws, "m1", "What's my favorite language?")
         received = _read_until(ws, "reply_end", "m1")
 
@@ -142,10 +143,65 @@ def test_tokens_arrive_in_order_then_reply_end_with_metrics(
     assert fake.chat_requests[0].think is False
 
 
+def test_history_is_empty_on_a_fresh_install(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        assert ws.receive_json() == {"type": "history", "turns": []}
+
+
+def test_chat_survives_a_reload_and_a_server_restart(temp_memory: Path) -> None:
+    _ = temp_memory
+    core, client = _start(FakeInference(tokens=["Hi", " there."]))
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        ws.receive_json()  # history
+        _send(ws, "m1", "Hello")
+        _read_until(ws, "reply_end", "m1")
+
+    # A reload: a new connection to the same server.
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        turns = ws.receive_json()["turns"]
+    assert [(t["user"], t["assistant"]) for t in turns] == [("Hello", "Hi there.")]
+    core.shutdown()
+
+    # A restart: a new core over the same memory folder.
+    core, client = _start(FakeInference(tokens=["Again."]))
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        turns = ws.receive_json()["turns"]
+        _send(ws, "m1", "Second")
+        _read_until(ws, "reply_end", "m1")
+    assert [(t["user"], t["assistant"]) for t in turns] == [("Hello", "Hi there.")]
+    assert isinstance(turns[0]["timestamp"], float)
+
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        turns = ws.receive_json()["turns"]
+    assert [t["user"] for t in turns] == ["Hello", "Second"]
+    core.shutdown()
+
+
+def test_history_is_capped_to_the_latest_turns(
+    bridge: tuple[Core, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, client = bridge
+    monkeypatch.setattr("vulcan.bridge.server.HISTORY_TURNS", 2)
+    conversations = core.memory_manager.get_conversation_memory()
+    for i in range(3):
+        conversations.record_turn("s1", "model", f"q{i}", f"a{i}")
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        turns = ws.receive_json()["turns"]
+    assert [t["user"] for t in turns] == ["q1", "q2"]
+
+
 def test_reply_end_reports_memory_hits(bridge: tuple[Core, TestClient]) -> None:
     core, client = bridge
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
+        ws.receive_json()  # history
         _send(ws, "m1", "Hello")
         assert _read_until(ws, "reply_end", "m1")[-1]["metrics"]["memory_hits"] == 0
 
@@ -160,6 +216,7 @@ def test_model_error_is_reported_with_the_message_id(temp_memory: Path) -> None:
     try:
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
+            ws.receive_json()  # history
             _send(ws, "m1", "Hello")
             received = _read_until(ws, "error", "m1")
     finally:
@@ -176,6 +233,7 @@ def test_invalid_messages_get_an_error_and_the_connection_stays_open(
     _, client = bridge
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
+        ws.receive_json()  # history
         ws.send_text("not json")
         assert ws.receive_json()["type"] == "error"
         ws.send_json({"type": "user_message", "id": "m0", "text": "   "})
@@ -227,6 +285,7 @@ def test_two_messages_are_answered_in_order(
     _, client = bridge
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
+        ws.receive_json()  # history
         _send(ws, "first", "One")
         _send(ws, "second", "Two")  # sent mid-reply: waits, isn't dropped
         received = _read_until(ws, "reply_end", "second")
@@ -249,6 +308,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
     try:
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
+            ws.receive_json()  # history
             _send(ws, "m1", "My favorite color is red")
             gate.release()  # let one token through
             assert ws.receive_json()["type"] == "reply_start"
@@ -267,6 +327,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
         fake.gate = None
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
+            ws.receive_json()  # history
             _send(ws, "m2", "Hello again")
             assert _read_until(ws, "reply_end", "m2")[-1]["type"] == "reply_end"
     finally:

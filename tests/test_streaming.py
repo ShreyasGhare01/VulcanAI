@@ -29,9 +29,28 @@ class RecordingCouncil:
         return []
 
 
+class RecordingConversations:
+    """Stands in for ConversationMemory; records the saved transcript."""
+
+    def __init__(self, fail: bool = False) -> None:
+        self.saved: list[tuple[str, str]] = []
+        self.fail = fail
+
+    def record_turn(
+        self, _session_id: str, _active_model: str, user_message: str, assistant_message: str
+    ) -> None:
+        if self.fail:
+            raise OSError("disk full")
+        self.saved.append((user_message, assistant_message))
+
+
 class RecordingMemory:
-    def __init__(self) -> None:
+    def __init__(self, conversations: RecordingConversations | None = None) -> None:
         self.council = RecordingCouncil()
+        self.conversations = conversations or RecordingConversations()
+
+    def get_conversation_memory(self) -> RecordingConversations:
+        return self.conversations
 
 
 def _router(inference: FakeInference, memory: RecordingMemory | None = None) -> CognitiveRouter:
@@ -146,3 +165,35 @@ def test_process_input_still_returns_the_whole_reply() -> None:
 
     assert router.process_input("hello") == "Hi there"
     assert len(fake.chat_requests) == 1
+
+
+def test_each_exchange_is_saved_to_the_transcript() -> None:
+    memory = RecordingMemory()
+    router = _router(FakeInference(tokens=["Hi", " there."]), memory)
+
+    list(router.process_input_stream("Hello"))
+    router.process_input("Again")
+
+    assert memory.conversations.saved == [("Hello", "Hi there."), ("Again", "Hi there.")]
+
+
+def test_status_and_error_text_are_saved_as_shown() -> None:
+    memory = RecordingMemory()
+    router = _router(FakeInference(online=False), memory)
+    list(router.process_input_stream("Hello?"))
+    assert memory.conversations.saved == [
+        ("Hello?", "Local model unavailable. Please verify Ollama is running.")
+    ]
+
+    memory = RecordingMemory()
+    router = _router(FakeInference(tokens=["Par", "tial"], fail_after=1), memory)
+    with pytest.raises(ModelError):
+        list(router.process_input_stream("Tell me"))
+    assert memory.conversations.saved[0][1].startswith("Error generating response:")
+
+
+def test_a_failed_save_does_not_cost_the_reply() -> None:
+    memory = RecordingMemory(RecordingConversations(fail=True))
+    router = _router(FakeInference(tokens=["Still", " here."]), memory)
+
+    assert list(router.process_input_stream("Hello")) == ["Still", " here."]

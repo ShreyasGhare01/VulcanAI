@@ -265,6 +265,7 @@ body::after {
 }
 .msg.interrupted { border-left-style: dashed; opacity: 0.75; }
 .msg.interrupted .meta, .msg.failed .meta { color: var(--red); }
+.msg.history { opacity: 0.65; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { 50% { opacity: 0.45; } }

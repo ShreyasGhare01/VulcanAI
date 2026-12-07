@@ -47,3 +47,45 @@ def test_skills_loader_isolation_and_validation(tmp_path: Any) -> None:
     assert discovered[0].name == "filesystem"
     assert registry.has_capability("filesystem.read")
     assert not registry.has_capability("legacy.run")
+
+
+def _write_manifest(skills_dir: Any, folder: str, **fields: Any) -> None:
+    manifest = {
+        "manifest_version": 1,
+        "name": folder,
+        "version": "1.0.0",
+        "author": "Test",
+        "description": "test",
+        "required_permissions": ["notes.read"],
+        "exposed_capabilities": ["notes.read"],
+    }
+    manifest.update(fields)
+    (skills_dir / folder).mkdir()
+    with open(skills_dir / folder / "manifest.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f)
+
+
+def test_manifests_that_break_the_rules_are_skipped(tmp_path: Any) -> None:
+    skills_dir = tmp_path / "skills"
+    skills_dir.mkdir()
+    _write_manifest(skills_dir, "good")
+    _write_manifest(skills_dir, "future", manifest_version=2)
+    _write_manifest(skills_dir, "badperm", required_permissions=["read everything"])
+    _write_manifest(skills_dir, "badcap", exposed_capabilities=["NotDotted"])
+    _write_manifest(skills_dir, "nocaps", exposed_capabilities=[])
+    _write_manifest(skills_dir, "repeats", required_permissions=["a.read", "a.read"])
+    _write_manifest(skills_dir, "folder", name="othername")
+    _write_manifest(skills_dir, "Upper", name="Upper")
+
+    registry = CapabilityRegistry()
+    discovered = SkillLoader(
+        registry=registry, skills_dir=str(skills_dir)
+    ).discover_and_register_all()
+    assert [m.name for m in discovered] == ["good"]
+
+
+def test_the_shipped_skills_have_valid_manifests() -> None:
+    registry = CapabilityRegistry()
+    discovered = SkillLoader(registry=registry).discover_and_register_all()
+    assert {m.name for m in discovered} >= {"filesystem", "filewriter"}
+    assert registry.has_capability("filesystem.write")

@@ -49,6 +49,30 @@ class Planner:
                 reasoning="Heuristic mapped user intent directly to filesystem.read.",
             )
 
+        # Writing: "write file <path>: <text>" creates a file, "append to file <path>: <text>"
+        # adds to one. The capability handler asks the user to approve each write.
+        for prefix, mode in (("write file ", "create"), ("append to file ", "append")):
+            if cleaned.lower().startswith(prefix):
+                path, sep, text = cleaned[len(prefix) :].partition(": ")
+                if not sep:
+                    path, sep, text = cleaned[len(prefix) :].partition("\n")
+                if not sep or not path.strip() or not text.strip():
+                    return PlannerDecision(
+                        decision_type=DecisionType.REJECT_REQUEST,
+                        reasoning=f"Say it as '{prefix.strip()} <path>: <text>'.",
+                    )
+                return PlannerDecision(
+                    decision_type=DecisionType.EXECUTE_CAPABILITY,
+                    capability_name="ExecuteCapability",
+                    arguments={
+                        "capability": "filesystem.write",
+                        "path": path.strip(),
+                        "text": text,
+                        "mode": mode,
+                    },
+                    reasoning=f"Heuristic mapped user intent directly to filesystem.write ({mode}).",
+                )
+
         # --- 2. Default: answer directly ---
         # There is no LLM planning call: on CPU-only hardware every model call costs seconds,
         # so each message gets exactly one (the reply). Tool selection will move into that same

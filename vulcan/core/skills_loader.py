@@ -25,24 +25,36 @@ class SkillLoader:
             self.logger.warning(f"Skills directory '{self.skills_dir}' does not exist.")
             return discovered
 
-        for entry in os.listdir(self.skills_dir):
+        names: set[str] = set()
+        for entry in sorted(os.listdir(self.skills_dir)):
             subpath = os.path.join(self.skills_dir, entry)
             if os.path.isdir(subpath):
                 manifest_path = os.path.join(subpath, "manifest.json")
                 if os.path.exists(manifest_path):
                     try:
-                        with open(manifest_path) as f:
+                        with open(manifest_path, encoding="utf-8") as f:
                             raw_data = json.load(f)
 
                         # Validate manifest schema cleanly using Pydantic
                         manifest = SkillManifest.model_validate(raw_data)
 
-                        # Isolate failure if manifest version is invalid/unsupported
-                        if manifest.manifest_version < 1:
+                        # The toolbox and toolbox.json identify a skill by name, so it must
+                        # be unique and match its folder.
+                        if manifest.name != entry:
                             self.logger.error(
-                                f"Skill '{manifest.name}' has invalid manifest_version: {manifest.manifest_version}"
+                                f"Skill manifest at {manifest_path} is named '{manifest.name}' "
+                                f"but its folder is '{entry}'. Skipped."
                             )
                             continue
+                        if manifest.name in names:
+                            self.logger.error(f"Duplicate skill name '{manifest.name}'. Skipped.")
+                            continue
+                        if not manifest.exposed_capabilities:
+                            self.logger.error(
+                                f"Skill '{manifest.name}' exposes no capabilities. Skipped."
+                            )
+                            continue
+                        names.add(manifest.name)
 
                         self.logger.info(
                             f"Discovered skill pack '{manifest.name}' (v{manifest.version})"

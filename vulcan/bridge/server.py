@@ -85,12 +85,13 @@ def load_or_create_token(path: Path) -> str:
     token = secrets.token_urlsafe(32)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(token, encoding="utf-8")
+    tmp.unlink(missing_ok=True)
+    # Owner-only from the moment it exists, where the OS supports it (no effect on Windows,
+    # where the workspace folder's own permissions apply).
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token)
     os.replace(tmp, path)
-    try:
-        path.chmod(0o600)  # Owner only where the OS supports it (no effect on Windows).
-    except OSError:
-        pass
     return token
 
 

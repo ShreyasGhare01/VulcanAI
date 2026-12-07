@@ -1,11 +1,10 @@
 """Memory Governance layer regulating retention, duplicates, conflicts, and privacy."""
 
+from enum import StrEnum
+
 from vulcan.memory.models import MemoryCandidate
 from vulcan.memory.sqlite_store import SQLiteRepository
 from vulcan.utils.logging import get_logger
-
-
-from enum import StrEnum
 
 
 class PrivacyCategory(StrEnum):

@@ -141,7 +141,11 @@ class MemoryCouncil:
                 Event(
                     name="MemoryValidated",
                     subsystem="memory",
-                    data={"uuid": str(cand.uuid), "importance": cand.importance, "confidence": cand.confidence},
+                    data={
+                        "uuid": str(cand.uuid),
+                        "importance": cand.importance,
+                        "confidence": cand.confidence,
+                    },
                     correlation_id=correlation_id,
                 )
             )
@@ -197,14 +201,19 @@ class MemoryCouncil:
                         Event(
                             name="MemoryCandidateRejected",
                             subsystem="memory",
-                            data={"uuid": str(cand.uuid), "reason": "Governance policy check failed"},
+                            data={
+                                "uuid": str(cand.uuid),
+                                "reason": "Governance policy check failed",
+                            },
                             correlation_id=correlation_id,
                         )
                     )
                     continue
 
                 if self.governance.detect_duplicates(cand):
-                    self.logger.info(f"Duplicate candidate '{cand.title}' detected by Governance. Skipping.")
+                    self.logger.info(
+                        f"Duplicate candidate '{cand.title}' detected by Governance. Skipping."
+                    )
                     continue
 
                 old_version = cand.version
@@ -214,7 +223,11 @@ class MemoryCouncil:
                         Event(
                             name="MemoryConflictDetected",
                             subsystem="memory",
-                            data={"uuid": str(cand.uuid), "old_version": old_version, "new_version": cand.version},
+                            data={
+                                "uuid": str(cand.uuid),
+                                "old_version": old_version,
+                                "new_version": cand.version,
+                            },
                             correlation_id=correlation_id,
                         )
                     )

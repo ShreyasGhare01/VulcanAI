@@ -46,10 +46,15 @@ SHELL = _manifest("shell", ["shell.exec"], ["shell.run"])
 
 def _handler(gate: PermissionGate, ran: list[Any]) -> CommandBus:
     bus = CommandBus()
-    tools = {
-        "notes.read": lambda args: ran.append(args) or "contents",
-        "shell.run": lambda args: ran.append(args) or "ran",
-    }
+
+    def tool(result: str) -> Any:
+        def run(args: Any) -> str:
+            ran.append(args)
+            return result
+
+        return run
+
+    tools = {"notes.read": tool("contents"), "shell.run": tool("ran")}
     SystemCommandHandler(bus, EventBus(), gate, tools).initialize_standard_handlers()
     return bus
 
@@ -98,11 +103,24 @@ def test_damaged_or_foreign_state_file_enables_nothing(tmp_path: Path) -> None:
     assert _gate(tmp_path, READER).list_skills()[0]["enabled"] is False
 
 
-def test_consequential_capability_is_refused_even_when_enabled(tmp_path: Path) -> None:
-    gate = _gate(tmp_path, SHELL)
+def test_consequential_capability_needs_approval_even_when_enabled(tmp_path: Path) -> None:
+    gate = _gate(tmp_path, SHELL, READER)
     gate.set_enabled("shell", True)
-    reason = gate.check("shell.run")
-    assert reason is not None and "shell.exec" in reason and "approval" in reason
+    gate.set_enabled("reader", True)
+    assert gate.check("shell.run") is None
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
+    assert gate.approval_needed("notes.read") == []
+    # Disabling the skill between the check and the approval question can't skip the question.
+    gate.set_enabled("shell", False)
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
+
+
+def test_approval_covers_every_skill_that_provides_a_capability(tmp_path: Path) -> None:
+    # A read-only skill registered first can't hide a consequential one with the same name.
+    reader_twin = _manifest("reader", ["notes.read"], ["shell.run"])
+    gate = _gate(tmp_path, reader_twin, SHELL)
+    gate.set_enabled("reader", True)
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
 
 
 def test_list_skills_reports_permissions_and_their_category(tmp_path: Path) -> None:
@@ -247,3 +265,18 @@ def test_core_refuses_filesystem_read_until_enabled(temp_env: Path) -> None:
     finally:
         core.shutdown()
     assert (temp_env / "workspace" / "toolbox.json").exists()
+
+
+def test_prompt_lists_only_capabilities_that_may_run(temp_env: Path) -> None:
+    _ = temp_env
+    fake = FakeInference(tokens=["Hi."])
+    core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
+    try:
+        core.router.process_input("hello")
+        assert "filesystem.read" not in (fake.chat_requests[-1].system_prompt or "")
+
+        core.permissions.set_enabled("filesystem", True)
+        core.router.process_input("hello again")
+        assert "filesystem.read" in (fake.chat_requests[-1].system_prompt or "")
+    finally:
+        core.shutdown()

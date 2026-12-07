@@ -23,6 +23,10 @@ MAX_SNIPPETS = 3
 # Measured on a real vault: small talk and general questions scored 0.33 or less, questions
 # about the notes 0.36 and up.
 MIN_SIMILARITY = 0.35
+# How often a running server looks for notes edited, added or deleted since the last pass.
+# A pass with nothing changed only lists the vault's files (milliseconds); changed notes are
+# re-embedded, which costs some CPU.
+REFRESH_SECONDS = 60.0
 
 
 @dataclass
@@ -77,6 +81,7 @@ class KnowledgeVault:
         self.chroma_service = chroma_service
         self.logger = get_logger("knowledge_vault")
         self._stop = threading.Event()
+        self._first_pass_done = threading.Event()
         self._thread: threading.Thread | None = None
 
     def _notes(self) -> dict[str, tuple[str, int]]:
@@ -140,28 +145,39 @@ class KnowledgeVault:
             count += 1
         return count
 
-    def start_indexing(self) -> None:
-        """Updates the index on a background thread, so startup isn't blocked."""
+    def start_indexing(self, refresh_seconds: float = REFRESH_SECONDS) -> None:
+        """Updates the index on a background thread, so startup isn't blocked, then keeps it
+        up to date every refresh_seconds until stop()."""
 
         def run() -> None:
-            try:
-                count = self.build_index()
-                self.logger.info(f"Knowledge vault index up to date ({count} notes re-indexed).")
-            except Exception as e:
-                self.logger.error(f"Indexing the knowledge vault failed: {e}")
+            first = True
+            while not self._stop.is_set():
+                try:
+                    count = self.build_index()
+                    if first or count:
+                        self.logger.info(
+                            f"Knowledge vault index up to date ({count} notes re-indexed)."
+                        )
+                except Exception as e:
+                    self.logger.error(f"Indexing the knowledge vault failed: {e}")
+                if first:
+                    self._first_pass_done.set()
+                    first = False
+                self._stop.wait(refresh_seconds)
 
         self._thread = threading.Thread(target=run, name="knowledge-vault-index", daemon=True)
         self._thread.start()
 
     def wait_for_index(self, timeout: float | None = None) -> None:
-        """Blocks until background indexing has finished (used by tests)."""
+        """Blocks until the first indexing pass has finished (used by tests)."""
         if self._thread is not None:
-            self._thread.join(timeout)
+            self._first_pass_done.wait(timeout)
 
     def stop(self) -> None:
-        """Asks background indexing to stop after the current note."""
+        """Stops background indexing after the current note."""
         self._stop.set()
-        self.wait_for_index(timeout=10)
+        if self._thread is not None:
+            self._thread.join(timeout=10)
 
     def search(
         self,

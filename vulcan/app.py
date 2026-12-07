@@ -19,6 +19,7 @@ from vulcan.cognition.prompt_builder import PromptBuilder
 from vulcan.cognition.router import CognitiveRouter
 from vulcan.cognition.session import SessionManager
 from vulcan.config import VulcanConfig
+from vulcan.core.approvals import ApprovalBroker
 from vulcan.core.bootstrap import Bootstrapper
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.command_handlers import SystemCommandHandler
@@ -49,11 +50,14 @@ class Core:
     router: CognitiveRouter
     permissions: PermissionGate
     life_log: LifeLogRecorder
+    # Consequential actions wait here for the user's approval; the bridge asks the user.
+    approvals: ApprovalBroker
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
 
     def shutdown(self) -> None:
         """Lets in-flight memory extraction finish, then stops the background workers."""
+        self.approvals.close()  # Anything still waiting for approval is denied.
         if self.knowledge_vault is not None:
             self.knowledge_vault.stop()
         self.router.shutdown()
@@ -150,7 +154,9 @@ def build_core(
     # ApplicationStatusProvider is left out: host diagnostics don't help a chat reply and cost
     # prompt tokens on CPU. (Its import always failed before, so prompts never included it.)
     context_pipeline.register_provider(CurrentConfigurationProvider(config))
-    context_pipeline.register_provider(AvailableCapabilitiesProvider(registry))
+    context_pipeline.register_provider(
+        AvailableCapabilitiesProvider(registry, lambda cap: permissions.check(cap) is None)
+    )
     context_pipeline.register_provider(ActiveTaskProvider(session_manager))
     context_pipeline.register_provider(IdentityContextProvider(identity_provider))
     context_pipeline.register_provider(MemoryContextProvider(memory_manager))
@@ -182,7 +188,10 @@ def build_core(
     router.run_in_background(memory_manager.council.process_pending_queue)
 
     # Setup core system command handlers
-    command_handler = SystemCommandHandler(command_bus, event_bus, permissions, tools)
+    approvals = ApprovalBroker()
+    command_handler = SystemCommandHandler(
+        command_bus, event_bus, permissions, tools, approver=approvals.request
+    )
     command_handler.initialize_standard_handlers()
 
     return Core(
@@ -194,5 +203,6 @@ def build_core(
         router=router,
         permissions=permissions,
         life_log=life_log,
+        approvals=approvals,
         knowledge_vault=knowledge_vault,
     )

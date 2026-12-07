@@ -1,6 +1,7 @@
 """Structured context representation and composable context assembly pipeline."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
@@ -212,10 +213,16 @@ class CurrentConfigurationProvider(IContextProvider):
 
 
 class AvailableCapabilitiesProvider(IContextProvider):
-    """Contributes currently registered capabilities from the CapabilityRegistry."""
+    """Contributes the capabilities Vulcan may use right now.
 
-    def __init__(self, registry: Any):
+    With is_allowed (e.g. the permission gate), capabilities it refuses, such as those of a
+    disabled skill, are left out: the model shouldn't offer what would be refused, and every
+    line costs prompt tokens on CPU.
+    """
+
+    def __init__(self, registry: Any, is_allowed: Callable[[str], bool] | None = None):
         self.registry = registry
+        self.is_allowed = is_allowed
 
     @property
     def name(self) -> str:
@@ -225,6 +232,10 @@ class AvailableCapabilitiesProvider(IContextProvider):
         _ = session_id
         _ = kwargs
         caps = self.registry.list_all_capabilities()
+        if self.is_allowed is not None:
+            caps = {name: providers for name, providers in caps.items() if self.is_allowed(name)}
+        if not caps:
+            return []
         return [
             ContextPiece(
                 source=self.name,
@@ -296,6 +307,7 @@ class MemoryContextProvider(IContextProvider):
         return "memory_context"
 
     def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
+        _ = session_id
         # Extract user input query from kwargs if provided
         query = kwargs.get("user_input", "")
         if not query:

@@ -296,6 +296,52 @@ body::after {
 .msg.interrupted .meta, .msg.failed .meta { color: var(--red); }
 .msg.history { opacity: 0.65; }
 .msg-claude { border-left: 2px solid var(--gold); }
+.msg-approval .who { color: var(--gold); }
+.msg-approval.denied .body { color: var(--muted); }
+
+.approval {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.72);
+}
+.approval[hidden] { display: none; }
+.approval-card {
+  width: min(460px, calc(100vw - 32px));
+  padding: 20px 22px;
+  background: #0d0404;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 0 40px rgba(224, 36, 47, 0.25);
+}
+.approval-card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--red); }
+.approval-cap { margin: 0 0 8px; font-size: 16px; color: var(--text); }
+.approval-args {
+  max-height: 180px;
+  overflow: auto;
+  margin: 10px 0;
+  padding: 8px 10px;
+  background: rgba(224, 36, 47, 0.06);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: 12px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-timer { margin: 0 0 14px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.approval-buttons { display: flex; justify-content: flex-end; gap: 10px; }
+.approval-buttons button {
+  height: 34px;
+  padding: 0 16px;
+  font: 600 12px var(--mono);
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#approval-deny { background: var(--red); color: #120303; border: 0; }
+#approval-approve { background: transparent; color: var(--gold); border: 1px solid var(--gold); }
+#approval-approve:disabled { opacity: 0.4; cursor: default; }
 .msg-claude .who { color: var(--gold); }
 .msg .handoff {
   margin-top: 8px;

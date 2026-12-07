@@ -100,9 +100,10 @@ class ObsidianVault:
                 try:
                     os.rename(full_path, history_full_path)
                 except Exception:
-                    with open(full_path, "r", encoding="utf-8") as src, open(
-                        history_full_path, "w", encoding="utf-8"
-                    ) as dest:
+                    with (
+                        open(full_path, encoding="utf-8") as src,
+                        open(history_full_path, "w", encoding="utf-8") as dest,
+                    ):
                         dest.write(src.read())
                     os.remove(full_path)
             else:

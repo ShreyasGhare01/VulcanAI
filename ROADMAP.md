@@ -175,9 +175,14 @@ approve/deny pop-up in the HUD for any consequential permission (denied on timeo
 and at shutdown); four first-party skills, triggered by fixed phrases: `filesystem` ("read file
 …"), `filewriter` ("write file …: …", "append to file …: …", workspace only, asks each time),
 `git` (read-only "git status/log/branches" for repositories listed in `VULCAN_GIT_REPOS`) and
-`terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit). Not done: the
-model choosing tools itself (native tool calling) and a browser search skill (it would send your
-queries to a search service, so it needs a decision on which one).
+`terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit) and `websearch`
+("search the web for …" opens a Google search in Chrome, asks each time; no search API, so
+Vulcan doesn't read the results). The model can also pick a tool itself (Ollama native tool
+calling, in the same single model call): tools declare their inputs as JSON Schema, only enabled
+skills' tools are offered, and the tool's output becomes the reply. A per-workspace "Let Vulcan
+pick tools" switch (off by default) decides whether the model's read-only picks ask first;
+consequential ones always ask. Not done: feeding a tool's output back to the model for a written
+answer (that would be a second model call per message), and chaining several tools.
 
 ### Objective
 Transition Vulcan from a conversational system into an actionable desktop tool. Allow the Cognitive Router and Planner to select, permission-gate, and invoke local system capabilities through the unified Command Bus.

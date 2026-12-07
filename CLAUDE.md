@@ -80,8 +80,9 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 
 Done since the HUD: saved conversations, the Obsidian vault as a read-only knowledge source,
 backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button, per-use
-approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git` and `terminal`
-skills, manifest validation, Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
+approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `terminal` and
+`websearch` skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
+switch, off by default), manifest validation, Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
 are in progress; the ROADMAP lists what is and isn't done).
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
@@ -90,7 +91,7 @@ Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protoc
 Known leftovers, not urgent:
 - Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
 - The bridge's `/status` reads memory stats and the Life Log through `memory_manager.sqlite_repo`.
-- Tools are triggered by fixed phrases in `cognition/planner.py`; the model can't choose tools yet.
+- A tool the model picks runs once and its output is the reply; the model doesn't see the output (that would be a second model call). Only the first tool call of a reply runs.
 - mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
 - The bridge's access token (`<workspace>/bridge_token`) keeps out other programs and users that can't read your files, not programs running as you.
 - The PySide6 UI still uses the non-streaming `process_input`.

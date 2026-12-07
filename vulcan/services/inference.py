@@ -1,5 +1,6 @@
 """Inference provider abstract interface and concrete OllamaProvider implementation."""
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from typing import Any
@@ -35,6 +36,13 @@ class InferenceMetrics(BaseModel):
     inference_duration_ms: float = 0.0
 
 
+class ToolCall(BaseModel):
+    """A tool the model asked to run, with its arguments."""
+
+    name: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
 class InferenceRequest(BaseModel):
     """A strongly typed inference request package."""
 
@@ -49,6 +57,8 @@ class InferenceRequest(BaseModel):
     stream: bool = False
     # None leaves the model's default. False asks thinking models to skip their reasoning pass.
     think: bool | None = None
+    # Tools the model may call, in Ollama's format ({"type": "function", "function": {...}}).
+    tools: list[dict[str, Any]] | None = None
 
 
 class InferenceResponse(BaseModel):
@@ -56,6 +66,7 @@ class InferenceResponse(BaseModel):
 
     assistant_message: str
     finish_reason: str = "stop"
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     metrics: InferenceMetrics = Field(default_factory=InferenceMetrics)
     raw_provider_metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -65,6 +76,7 @@ class InferenceStreamChunk(BaseModel):
 
     content: str
     finish_reason: str | None = None
+    tool_calls: list[ToolCall] = Field(default_factory=list)
     metrics: InferenceMetrics | None = None
     raw_provider_metadata: dict[str, Any] = Field(default_factory=dict)
 
@@ -207,10 +219,10 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         return ProviderCapabilities(
             streaming=True,
             json_mode=True,
-            tool_calling=False,
+            tool_calling=True,
             vision=False,
             embeddings=True,
-            function_calling=False,
+            function_calling=True,
             reasoning_tokens=False,
         )
 
@@ -239,12 +251,42 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         }
         if request.think is not None:
             payload["think"] = request.think
+        if request.tools:
+            payload["tools"] = request.tools
         return payload
 
     @staticmethod
-    def _rejected_think(status_code: int, body: str) -> bool:
-        """True when Ollama refused the request only because the model has no thinking mode."""
-        return status_code == 400 and "think" in body.lower()
+    def _drop_rejected_option(payload: dict[str, Any], status_code: int, body: str) -> bool:
+        """When Ollama refused the request only because the model has no thinking mode or no
+        tool support, removes that option from payload and returns True (try again)."""
+        if status_code != 400:
+            return False
+        for option in ("think", "tools"):
+            if option in payload and option in body.lower():
+                payload.pop(option)
+                return True
+        return False
+
+    @staticmethod
+    def _tool_calls(data: dict[str, Any]) -> list[ToolCall]:
+        """The tool calls in one /api/chat response or stream chunk."""
+        calls: list[ToolCall] = []
+        for call in data.get("message", {}).get("tool_calls") or []:
+            function = call.get("function", {}) if isinstance(call, dict) else {}
+            arguments = function.get("arguments", {})
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError:
+                    arguments = {}
+            if isinstance(function.get("name"), str):
+                calls.append(
+                    ToolCall(
+                        name=function["name"],
+                        arguments=arguments if isinstance(arguments, dict) else {},
+                    )
+                )
+        return calls
 
     def generate(self, request: InferenceRequest) -> InferenceResponse:
         """Executes a non-streaming chat request against Ollama's /api/chat."""
@@ -264,8 +306,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         try:
             with httpx.Client(timeout=self.generation_timeout) as client:
                 resp = client.post(url, json=payload)
-                if "think" in payload and self._rejected_think(resp.status_code, resp.text):
-                    payload.pop("think")
+                while self._drop_rejected_option(payload, resp.status_code, resp.text):
                     resp = client.post(url, json=payload)
                 if resp.status_code != 200:
                     from vulcan.core.exceptions import ModelError
@@ -296,6 +337,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
                 return InferenceResponse(
                     assistant_message=assistant_content,
                     finish_reason="stop",
+                    tool_calls=self._tool_calls(data),
                     metrics=metrics,
                     raw_provider_metadata=data,
                 )
@@ -322,20 +364,16 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
 
         try:
             with httpx.Client(timeout=self.generation_timeout) as client:
-                with client.stream("POST", url, json=payload) as r:
-                    if r.status_code == 200:
-                        yield from self._iter_stream_chunks(r, start_time)
-                        return
-                    r.read()
-                    if not ("think" in payload and self._rejected_think(r.status_code, r.text)):
-                        raise ModelError(f"Ollama stream returned status code {r.status_code}")
-
-                # The model has no thinking mode; Ollama rejected the flag before generating.
-                payload.pop("think")
-                with client.stream("POST", url, json=payload) as r:
-                    if r.status_code != 200:
-                        raise ModelError(f"Ollama stream returned status code {r.status_code}")
-                    yield from self._iter_stream_chunks(r, start_time)
+                while True:
+                    with client.stream("POST", url, json=payload) as r:
+                        if r.status_code == 200:
+                            yield from self._iter_stream_chunks(r, start_time)
+                            return
+                        r.read()
+                        # Rejected before generating because the model has no thinking mode
+                        # or no tool support: try again without that option.
+                        if not self._drop_rejected_option(payload, r.status_code, r.text):
+                            raise ModelError(f"Ollama stream returned status code {r.status_code}")
         except Exception as e:
             self.logger.error(f"Ollama stream generation failed: {e}")
             raise ModelError(f"Ollama stream inference failure: {e}") from e
@@ -344,7 +382,6 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         self, response: httpx.Response, start_time: float
     ) -> Iterator[InferenceStreamChunk]:
         """Parses Ollama's newline-delimited JSON stream into typed chunks."""
-        import json
         import time
 
         for line in response.iter_lines():
@@ -376,6 +413,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
             yield InferenceStreamChunk(
                 content=content,
                 finish_reason="stop" if done else None,
+                tool_calls=self._tool_calls(data),
                 metrics=metrics,
                 raw_provider_metadata=data,
             )

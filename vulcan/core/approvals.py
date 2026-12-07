@@ -44,9 +44,14 @@ class ApprovalBroker:
         self._listener = listener
 
     def request(
-        self, capability: str, permissions: list[str], arguments: dict[str, Any]
+        self,
+        capability: str,
+        permissions: list[str],
+        arguments: dict[str, Any],
+        chosen_by_model: bool = False,
     ) -> tuple[bool, str]:
         """Asks the user and blocks until they answer, the timeout passes or shutdown.
+        chosen_by_model tells the user that Vulcan picked this tool itself.
         Returns (approved, reason)."""
         request_id = uuid4().hex
         request: dict[str, Any] = {
@@ -54,6 +59,7 @@ class ApprovalBroker:
             "capability": capability,
             "permissions": list(permissions),
             "arguments": arguments,
+            "chosen_by_model": chosen_by_model,
             "timeout_s": self.timeout_seconds,
             "expires_at": time.time() + self.timeout_seconds,
         }

@@ -49,6 +49,14 @@ class RunCommandTool(ITool):
     def description(self) -> str:
         return "Runs a shell command in Vulcan's workspace folder."
 
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        return {
+            "type": "object",
+            "properties": {"command": {"type": "string", "description": "The command to run."}},
+            "required": ["command"],
+        }
+
     def execute(self, arguments: dict[str, Any]) -> Any:
         command = str(arguments.get("command", "")).strip()
         if not command:

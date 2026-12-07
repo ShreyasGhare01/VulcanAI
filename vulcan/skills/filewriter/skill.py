@@ -29,6 +29,22 @@ class WriteFileTool(ITool):
     def description(self) -> str:
         return "Creates or appends to a text file inside Vulcan's workspace folder."
 
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        return {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path inside the workspace."},
+                "text": {"type": "string", "description": "The text to write."},
+                "mode": {
+                    "type": "string",
+                    "enum": ["create", "append"],
+                    "description": "create makes a new file; append adds to an existing one.",
+                },
+            },
+            "required": ["path", "text", "mode"],
+        }
+
     def _is_protected(self, target: Path) -> bool:
         return any(target == p or target.is_relative_to(p) for p in self.protected)
 

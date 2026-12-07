@@ -38,6 +38,7 @@ from vulcan.skills.filesystem import FilesystemSkill
 from vulcan.skills.filewriter import FileWriterSkill
 from vulcan.skills.git import GitSkill
 from vulcan.skills.terminal import TerminalSkill
+from vulcan.skills.websearch import WebSearchSkill
 from vulcan.utils.logging import get_logger
 
 
@@ -148,8 +149,10 @@ def build_core(
         FileWriterSkill(config.app.workspace_dir, protected=own_files),
         GitSkill(config.git.repos),
         TerminalSkill(config.app.workspace_dir),
+        WebSearchSkill(),
     ]
-    tools = {t.name: t.execute for s in skills for t in s.tools}
+    tool_list = [t for s in skills for t in s.tools]
+    tools = {t.name: t.execute for t in tool_list}
 
     # 5. Initialize Persistent Memory Manager & Context
     memory_manager = MemoryManager(
@@ -195,6 +198,8 @@ def build_core(
         event_bus=event_bus,
         memory_manager=memory_manager,
         disable_thinking=config.model.disable_thinking,
+        # The model may pick tools of enabled skills; running one still goes through the gate.
+        tools=lambda: [t for t in tool_list if permissions.check(t.name) is None],
     )
 
     # Milestones (capabilities run or refused, memories saved) go to the Life Log.

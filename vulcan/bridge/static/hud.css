@@ -163,6 +163,8 @@ body::after {
 .perms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .perm { padding: 0 5px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; }
 .perm.consequential { color: var(--red); border-color: var(--line-strong); }
+.auto-tools { margin: 0 0 12px; padding: 0 0 10px 8px; border-left: 2px solid var(--red-dim); border-bottom: 1px solid var(--line); font-size: 12px; }
+.auto-tools:has(.switch[aria-pressed="true"]) { border-left-color: var(--gold); }
 .toolbox-note { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
 
 /* ---------- life log ---------- */
@@ -326,6 +328,8 @@ body::after {
 }
 .approval-card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 0.25em; text-transform: uppercase; color: var(--red); }
 .approval-cap { margin: 0 0 8px; font-size: 16px; color: var(--text); }
+.approval-why { margin: 0 0 8px; font-size: 11px; color: var(--gold); }
+.approval-why[hidden] { display: none; }
 .approval-args {
   max-height: 180px;
   overflow: auto;

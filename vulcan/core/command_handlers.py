@@ -11,9 +11,12 @@ from vulcan.events import Event
 
 # A tool takes the command's arguments and returns its result.
 Tool = Callable[[dict[str, Any]], Any]
-# Asks the user to approve one use of a consequential capability; blocks until answered.
-# Takes (capability, consequential permissions, arguments); returns (approved, reason).
-Approver = Callable[[str, list[str], dict[str, Any]], tuple[bool, str]]
+# Asks the user to approve one use of a capability; blocks until answered. Takes (capability,
+# permissions to ask about, arguments, chosen_by_model); returns (approved, reason).
+Approver = Callable[[str, list[str], dict[str, Any], bool], tuple[bool, str]]
+
+# Payload keys that are not the capability's own arguments.
+INTERNAL_KEYS = ("capability", "session_id", "chosen_by_model")
 
 
 class SystemCommandHandler:
@@ -46,6 +49,9 @@ class SystemCommandHandler:
         """
         session_id = command.payload.get("session_id", "default")
         capability_name = command.payload.get("capability", "unknown")
+        # Set by the router when the model picked this tool rather than the user's own words.
+        chosen_by_model = command.payload.get("chosen_by_model") is True
+        arguments = {k: v for k, v in command.payload.items() if k not in INTERNAL_KEYS}
 
         reason: str | None = "No permission gate is configured."
         if self.gate is not None:
@@ -53,7 +59,7 @@ class SystemCommandHandler:
         if reason is None and capability_name not in self.tools:
             reason = "CapabilityNotImplemented"
         if reason is None and self.gate is not None:
-            reason = self._ask_approval(capability_name, dict(command.payload))
+            reason = self._ask_approval(capability_name, arguments, chosen_by_model)
 
         if reason is not None:
             self._publish_failed(session_id, capability_name, reason)
@@ -61,7 +67,7 @@ class SystemCommandHandler:
             return {"status": status, "capability": capability_name, "message": reason}
 
         try:
-            output = self.tools[capability_name](dict(command.payload))
+            output = self.tools[capability_name](dict(arguments))
         except Exception as e:
             self._publish_failed(session_id, capability_name, str(e))
             return {"status": "error", "capability": capability_name, "message": str(e)}
@@ -70,22 +76,27 @@ class SystemCommandHandler:
             Event(
                 name="Command.Executed",
                 subsystem="orchestrator",
-                data={"command": "ExecuteCapability", "capability": capability_name},
+                data={
+                    "command": "ExecuteCapability",
+                    "capability": capability_name,
+                    "chosen_by_model": chosen_by_model,
+                },
             )
         )
         return {"status": "ok", "capability": capability_name, "output": output}
 
-    def _ask_approval(self, capability_name: str, payload: dict[str, Any]) -> str | None:
+    def _ask_approval(
+        self, capability_name: str, arguments: dict[str, Any], chosen_by_model: bool
+    ) -> str | None:
         """None if the capability may run; otherwise why not. Nothing is approved
-        automatically: without an approver a consequential capability is refused."""
+        automatically: without an approver, anything that needs approval is refused."""
         assert self.gate is not None
-        consequential = self.gate.approval_needed(capability_name)
-        if not consequential:
+        to_ask = self.gate.approval_needed(capability_name, chosen_by_model)
+        if not to_ask:
             return None
         if self.approver is None:
             return f"'{capability_name}' needs your approval, and there's no way to ask for it."
-        arguments = {k: v for k, v in payload.items() if k not in ("capability", "session_id")}
-        approved, why = self.approver(capability_name, consequential, arguments)
+        approved, why = self.approver(capability_name, to_ask, arguments, chosen_by_model)
         return None if approved else f"'{capability_name}' was not run: {why}"
 
     def _publish_failed(self, session_id: str, capability_name: str, reason: str) -> None:

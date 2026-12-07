@@ -68,6 +68,13 @@
     </section>
     <section class="panel toolbox">
       <h2>Toolbox</h2>
+      <div class="auto-tools">
+        <div class="skill-head">
+          <span class="skill-name" id="auto-tools-label">Let Vulcan pick tools</span>
+          <button type="button" class="switch" id="auto-tools" aria-pressed="false" aria-labelledby="auto-tools-label" disabled>OFF</button>
+        </div>
+        <p class="skill-desc">Vulcan can choose a tool from the enabled skills on its own. Off: it asks you every time. On: reading runs without asking; anything else still asks.</p>
+      </div>
       <ul class="skills" id="skills"><li class="skills-empty">-</li></ul>
       <p class="toolbox-note">Off until you enable them. Anything beyond reading also asks for your approval each time it runs.</p>
     </section>
@@ -113,6 +120,7 @@
   <div class="approval-card">
     <h2 id="approval-title">Approve this action?</h2>
     <p class="approval-cap" id="approval-cap"></p>
+    <p class="approval-why" id="approval-why" hidden>Vulcan picked this tool itself.</p>
     <ul class="perms" id="approval-perms"></ul>
     <pre class="approval-args" id="approval-args"></pre>
     <p class="approval-timer" id="approval-timer"></p>

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "websearch",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Opens a Google search in Chrome after you approve it. Say \"search the web for <words>\". Vulcan doesn't read the results; they open in your browser.",
+  "required_permissions": [
+    "web.open"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "web.search"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

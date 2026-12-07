@@ -64,13 +64,14 @@ class LifeLogRecorder:
         capability = event.data.get("capability")
         if event.data.get("command") != "ExecuteCapability" or not capability:
             return
+        by_model = event.data.get("chosen_by_model") is True
         self.record(
             "capabilities",
             f"Ran {capability}",
             "ok",
-            f"The '{capability}' capability ran.",
+            f"The '{capability}' capability ran" + (", picked by Vulcan." if by_model else "."),
             event.correlation_id,
-            {"capability": capability},
+            {"capability": capability, "chosen_by_model": by_model},
         )
 
     def _on_capability_failed(self, event: Event) -> None:

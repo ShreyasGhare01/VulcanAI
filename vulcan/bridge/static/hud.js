@@ -29,6 +29,7 @@ const state = {
   current: null, // id of the reply being worked on
   thinkTimer: null,
   skills: [], // the toolbox as the server last sent it
+  autoTools: false, // "Let Vulcan pick tools", as the server last sent it
 };
 
 const RETRY_MAX_MS = 15000;
@@ -207,7 +208,7 @@ function handle(m) {
       showHistory(m.turns || []);
       break;
     case "toolbox":
-      showToolbox(m.skills || []);
+      showToolbox(m.skills || [], m.auto_tools === true);
       setTimeout(pollStatus, 500); // a switch flipped: show its Life Log entry
       break;
     case "claude_handoff":
@@ -310,8 +311,16 @@ function el(tag, className, text) {
   return node;
 }
 
-function showToolbox(skills) {
+function showToolbox(skills, autoTools = state.autoTools) {
   state.skills = skills;
+  state.autoTools = autoTools;
+  const auto = $("auto-tools");
+  auto.textContent = autoTools ? "ON" : "OFF";
+  auto.setAttribute("aria-pressed", String(autoTools));
+  auto.title = autoTools
+    ? "On: Vulcan runs the read-only tools it picks without asking"
+    : "Off: Vulcan asks before running any tool it picks";
+  auto.disabled = !state.connected;
   const list = $("skills");
   list.replaceChildren();
   if (!skills.length) {
@@ -346,6 +355,13 @@ function showToolbox(skills) {
     list.append(item);
   }
 }
+
+$("auto-tools").addEventListener("click", () => {
+  if (!state.connected) return;
+  $("auto-tools").disabled = true; // until the server confirms with a new toolbox
+  const id = `skill-auto-${++toggleSeq}`;
+  state.ws.send(JSON.stringify({ type: "auto_tools", id, enabled: !state.autoTools }));
+});
 
 // ---------- telemetry ----------
 
@@ -706,6 +722,7 @@ function showApproval() {
     return;
   }
   approval.cap.textContent = request.capability;
+  $("approval-why").hidden = request.chosen_by_model !== true;
   approval.perms.replaceChildren(
     ...request.permissions.map((p) => {
       const chip = document.createElement("li");

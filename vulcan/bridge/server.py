@@ -144,8 +144,13 @@ def get_history(core: Core) -> list[dict[str, Any]]:
 
 
 def get_toolbox(core: Core) -> dict[str, Any]:
-    """Every skill, its declared permissions and whether it's enabled."""
-    return {"type": "toolbox", "skills": core.permissions.list_skills()}
+    """Every skill, its declared permissions and whether it's enabled, plus whether Vulcan may
+    run the read-only tools it picks without asking (auto_tools)."""
+    return {
+        "type": "toolbox",
+        "skills": core.permissions.list_skills(),
+        "auto_tools": core.permissions.auto_tools,
+    }
 
 
 def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
@@ -155,6 +160,20 @@ def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
     logger.info(f"Skill {skill!r} {state} from the HUD")
     core.life_log.record(
         "toolbox", f"{state.capitalize()} skill {skill}", "ok", f"You {state} '{skill}' in the HUD."
+    )
+    return get_toolbox(core)
+
+
+def set_auto_tools(core: Core, enabled: bool) -> dict[str, Any]:
+    """Switches "Let Vulcan pick tools" (saved across restarts); returns the updated toolbox."""
+    core.permissions.set_auto_tools(enabled)
+    state = "on" if enabled else "off"
+    logger.info(f"'Let Vulcan pick tools' switched {state} from the HUD")
+    core.life_log.record(
+        "toolbox",
+        f"Switched 'Let Vulcan pick tools' {state}",
+        "ok",
+        f"You switched 'Let Vulcan pick tools' {state} in the HUD.",
     )
     return get_toolbox(core)
 
@@ -305,6 +324,12 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
                         continue
                     await client.send(toolbox)
                     continue
+                if message["type"] == "auto_tools":
+                    # Like skill_toggle: right away, and only from a client that passed the
+                    # Origin check.
+                    toolbox = await asyncio.to_thread(set_auto_tools, core, message["enabled"])
+                    await client.send(toolbox)
+                    continue
                 if message["type"] == "approval_response":
                     # Handled right away: the action it answers is holding up a reply.
                     resolved = await asyncio.to_thread(
@@ -374,6 +399,11 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "skill_toggle", "id": msg_id, "skill": skill, "enabled": enabled}
+    if data.get("type") == "auto_tools":
+        enabled = data.get("enabled")
+        if not isinstance(enabled, bool):
+            return {"error": {"id": msg_id, "message": "auto_tools needs a boolean 'enabled'."}}
+        return {"type": "auto_tools", "id": msg_id, "enabled": enabled}
     if data.get("type") == "approval_response":
         request_id = data.get("request_id")
         approved = data.get("approved")

@@ -3,10 +3,9 @@
   "name": "filesystem",
   "version": "0.1.0",
   "author": "Vulcan Core",
-  "description": "Essential skill pack containing core capabilities to browse and edit local workspace files securely.",
+  "description": "Reads text files in Vulcan's workspace folder.",
   "required_permissions": [
-    "filesystem.read",
-    "filesystem.write"
+    "filesystem.read"
   ],
   "dependencies": [],
   "exposed_capabilities": [

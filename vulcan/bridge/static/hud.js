@@ -27,6 +27,7 @@ const state = {
   replies: new Map(), // id -> { line, body, sentAt, startedAt, firstTokenAt, chunks, text }
   current: null, // id of the reply being worked on
   thinkTimer: null,
+  skills: [], // the toolbox as the server last sent it
 };
 
 const RETRY_MAX_MS = 15000;
@@ -142,6 +143,7 @@ function connect() {
     state.connected = false;
     clearInterval(statusTimer);
     interruptInFlight();
+    showToolbox(state.skills); // switches only work while linked
     refreshMode();
     // Count down to the next attempt so the user can see the HUD is still trying.
     const retryAt = performance.now() + state.retryDelayMs;
@@ -186,6 +188,9 @@ function handle(m) {
     case "history":
       showHistory(m.turns || []);
       break;
+    case "toolbox":
+      showToolbox(m.skills || []);
+      break;
     case "reply_start": {
       if (!r) return;
       state.waiting = state.waiting.filter((id) => id !== m.id);
@@ -228,6 +233,8 @@ function handle(m) {
       break;
     }
     case "error": {
+      // A refused toggle: redraw so its switch works again.
+      if (String(m.id).startsWith("skill-")) showToolbox(state.skills);
       stopThinking();
       const line = r && r.line ? r.line : addLine("error", "ERROR", "");
       if (r && r.body) delete r.body.dataset.thinking;
@@ -259,6 +266,56 @@ function showHistory(turns) {
 function fmtMs(ms) {
   if (ms === null || ms === undefined) return "-";
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
+// ---------- toolbox ----------
+// Skills and their declared permissions. The server enforces them; this only shows them and
+// sends the user's on/off choice.
+
+let toggleSeq = 0;
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function showToolbox(skills) {
+  state.skills = skills;
+  const list = $("skills");
+  list.replaceChildren();
+  if (!skills.length) {
+    list.append(el("li", "skills-empty", state.connected ? "no skills found" : "-"));
+    return;
+  }
+  for (const s of skills) {
+    const item = el("li", `skill${s.enabled ? " on" : ""}`);
+    const head = el("div", "skill-head");
+    const toggle = el("button", "switch", s.enabled ? "ON" : "OFF");
+    toggle.type = "button";
+    toggle.setAttribute("aria-pressed", String(s.enabled));
+    toggle.setAttribute("aria-label", `${s.name} skill`);
+    toggle.title = s.enabled ? `Disable ${s.name}` : `Enable ${s.name}`;
+    toggle.disabled = !state.connected;
+    toggle.addEventListener("click", () => {
+      if (!state.connected) return;
+      toggle.disabled = true; // until the server confirms with a new toolbox
+      const id = `skill-${++toggleSeq}`;
+      state.ws.send(JSON.stringify({ type: "skill_toggle", id, skill: s.name, enabled: !s.enabled }));
+    });
+    head.append(el("span", "skill-name", s.name), toggle);
+    const perms = el("ul", "perms");
+    for (const p of s.permissions || []) {
+      const chip = el("li", `perm${p.consequential ? " consequential" : ""}`, p.name);
+      chip.title = p.consequential
+        ? "Consequential: needs your approval, which isn't available yet, so it's refused"
+        : "Read-only";
+      perms.append(chip);
+    }
+    item.append(head, el("p", "skill-desc", s.description || ""), perms);
+    list.append(item);
+  }
 }
 
 // ---------- telemetry ----------

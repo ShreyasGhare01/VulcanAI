@@ -27,7 +27,7 @@ Run the tests and ruff before saying a change is done.
 ## Layout
 
 - `vulcan/app.py`: `build_core()`, the composition shared by the PySide6 app and the bridge
-- `vulcan/core/`: bootstrap, DI container, event bus, command bus, capability registry
+- `vulcan/core/`: bootstrap, DI container, event bus, command bus, capability registry, permission gate (`permissions.py`)
 - `vulcan/cognition/`: router (the cognitive loop), planner, context pipeline, prompt builder, sessions
 - `vulcan/memory/`: MemoryManager, Memory Council, SQLite store, Obsidian vault, Chroma
 - `vulcan/services/`: Ollama inference provider, Chroma client
@@ -54,6 +54,10 @@ Run the tests and ruff before saying a change is done.
 - **Local models must be instruct (non-thinking) builds.** `qwen3:4b` is thinking-only and times out on CPU.
 - **Respect the layers:** UI → cognition → memory/services → core. Memory must never import UI code.
 - **Consequential actions need user approval**, enforced in the backend. Tools declare a permission category, and nothing is enabled by default.
+  - `PermissionGate` (`vulcan/core/permissions.py`) is checked by the `ExecuteCapability` handler, the only place tools run. Don't add another way to run a tool.
+  - Only `<area>.read` permissions run on an enabled skill alone. Anything else is consequential and refused until a per-action approval flow exists.
+  - Skills are switched on in the HUD toolbox (WebSocket `skill_toggle`), saved to `<workspace>/toolbox.json`.
+  - A gate check is per skill: every capability of a skill needs all of the skill's permissions.
 - **Obsidian vault:** read freely, ask before editing, never delete.
 - **Code borrowed from adewaskar/jarvis:** keep its MIT notice and record the source file and commit in `THIRD_PARTY_NOTICES.md`. Don't copy Jarvis's audio files.
 - Keep docs honest: README and ROADMAP must describe what actually works.
@@ -86,5 +90,7 @@ Known leftovers, not urgent:
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
 - Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).
-- The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host).
+- The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
+- No per-action approval flow yet (server asks, HUD shows approve/deny), so consequential capabilities are always refused. No skill needs one today.
+- The prompt's capability list (`AvailableCapabilitiesProvider`) still lists disabled skills' capabilities.
 - The PySide6 UI still uses the non-streaming `process_input`.

@@ -31,10 +31,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local speech for the HUD: faster-whisper (speech-to-text) and Piper (text-to-speech), CPU only.
+# Local speech for the HUD: faster-whisper (speech-to-text), Piper (text-to-speech) and
+# openWakeWord (the wake word), CPU only.
 voice = [
     "faster-whisper>=1.0.0",
     "piper-tts>=1.3.0",
+    "openwakeword>=0.6.0",
 ]
 dev = [
     "pytest>=8.0.0",

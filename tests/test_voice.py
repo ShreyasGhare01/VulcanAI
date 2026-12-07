@@ -10,8 +10,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from tests.fakes import TEST_TOKEN, EmptyChroma, FakeInference, signed_in_client
 from vulcan.app import Core, build_core
@@ -23,7 +25,9 @@ from vulcan.services.voice import (
     MAX_SPEAK_CHARS,
     VoiceService,
     VoiceUnavailable,
+    WakeWordDetector,
     pcm16_to_float,
+    wake_phrase,
 )
 
 
@@ -168,7 +172,7 @@ def test_voice_downloads_go_to_the_piper_voices_repo(
         urls.append(url)
         return _Response()
 
-    monkeypatch.setattr(voice_mod.httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx, "stream", fake_stream)
     service = VoiceService(VoiceConfig(), str(tmp_path))
     service._download_voice()
     base = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/"
@@ -215,8 +219,19 @@ def test_status_reports_what_is_installed(
 ) -> None:
     _, _, client = voice_bridge
     body = client.get("/voice/status").json()
-    assert set(body) == {"stt", "tts", "stt_model", "tts_voice"}
+    assert set(body) == {
+        "stt",
+        "tts",
+        "stt_model",
+        "tts_voice",
+        "partials",
+        "wake",
+        "wake_enabled",
+        "wake_phrase",
+    }
     assert body["stt_model"] == "base.en"
+    assert body["wake_enabled"] is False  # off until switched on
+    assert body["wake_phrase"] == "hey jarvis"
 
 
 def test_transcribe_route_returns_text(
@@ -271,7 +286,12 @@ def test_missing_voice_packages_give_503(
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("get", "/voice/status"), ("post", "/voice/transcribe"), ("post", "/voice/speak")],
+    [
+        ("get", "/voice/status"),
+        ("post", "/voice/transcribe"),
+        ("post", "/voice/speak"),
+        ("post", "/voice/wake"),
+    ],
 )
 def test_voice_routes_need_the_access_cookie(
     voice_bridge: tuple[Core, VoiceService, TestClient], method: str, path: str
@@ -284,7 +304,12 @@ def test_voice_routes_need_the_access_cookie(
 
 @pytest.mark.parametrize(
     ("method", "path"),
-    [("get", "/voice/status"), ("post", "/voice/transcribe"), ("post", "/voice/speak")],
+    [
+        ("get", "/voice/status"),
+        ("post", "/voice/transcribe"),
+        ("post", "/voice/speak"),
+        ("post", "/voice/wake"),
+    ],
 )
 def test_voice_routes_refuse_a_foreign_origin(
     voice_bridge: tuple[Core, VoiceService, TestClient], method: str, path: str
@@ -293,3 +318,214 @@ def test_voice_routes_refuse_a_foreign_origin(
     res = getattr(client, method)(path, headers={"Origin": "http://evil.example"})
     assert res.status_code == 403
     assert service._stt.calls == [] and service._tts.spoken == []
+
+
+# ---------- live text (partial transcripts) ----------
+
+
+def test_partial_uses_the_small_model_without_vad(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service._partial_stt = FakeWhisper([" Hello"])
+    assert service.transcribe_partial(_pcm(1.0)) == "Hello"
+    assert service._partial_stt.calls[0]["vad_filter"] is False
+    assert service._stt.calls == []  # the main model is left free for the final transcript
+
+
+def test_partial_skips_while_the_last_one_is_running(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service._partial_stt = FakeWhisper([" Hello"])
+    with service._partial_lock:
+        assert service.transcribe_partial(_pcm(1.0)) is None
+    assert service._partial_stt.calls == []
+
+
+def test_partials_can_be_turned_off(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.config.stt_partial_model = ""
+    assert service.available()["partials"] is False
+    with pytest.raises(ValueError):
+        service.transcribe_partial(_pcm(1.0))
+
+
+def test_partial_route(voice_bridge: tuple[Core, VoiceService, TestClient]) -> None:
+    _, service, client = voice_bridge
+    service._partial_stt = FakeWhisper([" Hel"])
+    res = client.post("/voice/transcribe?partial=1", content=_pcm(1.0))
+    assert res.json() == {"text": "Hel"}
+    assert service._stt.calls == []
+
+
+def test_warm_up_runs_each_model_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(voice_mod, "_installed", lambda name: name != "openwakeword")
+    service = _service(tmp_path)
+    service._partial_stt = FakeWhisper([""])
+    service._prime_tts()
+    service._prime_stt()
+    service._prime_partial_stt()
+    assert service._tts.spoken == ["Ready."]
+    assert len(service._stt.calls) == 1 and len(service._partial_stt.calls) == 1
+
+
+# ---------- wake word ----------
+
+
+class FakeWakeModel:
+    def __init__(self, scores: list[float]) -> None:
+        self.scores = scores
+        self.resets = 0
+
+    def predict(self, _audio: Any) -> dict[str, float]:
+        return {"hey_jarvis_v0.1": self.scores.pop(0) if self.scores else 0.0}
+
+    def reset(self) -> None:
+        self.resets += 1
+
+
+CHUNK = b"\x00\x00" * 1280  # 80 ms
+
+
+def test_wake_phrase_comes_from_the_model_name() -> None:
+    assert wake_phrase("hey_jarvis_v0.1") == "hey jarvis"
+    assert wake_phrase("C:/models/hey_vulcan.onnx") == "hey vulcan"
+    assert wake_phrase("alexa_v0.1") == "alexa"
+
+
+def test_detector_reports_a_score_over_the_threshold_once() -> None:
+    model = FakeWakeModel([0.1, 0.9, 0.95, 0.9])
+    detector = WakeWordDetector(model, threshold=0.5)
+    results = [detector.feed(CHUNK) for _ in range(4)]
+    assert results == [0.0, 0.9, 0.0, 0.0]  # quiet for 1.5 s after a detection
+    assert model.resets == 1
+
+
+def test_detector_hears_again_after_the_quiet_period() -> None:
+    model = FakeWakeModel([0.9] + [0.0] * 19 + [0.9])
+    detector = WakeWordDetector(model, threshold=0.5)
+    results = [detector.feed(CHUNK) for _ in range(21)]
+    assert results[0] == 0.9 and results[-1] == 0.9
+
+
+def test_wake_word_is_off_by_default_and_the_choice_is_saved(tmp_path: Path) -> None:
+    service = VoiceService(VoiceConfig(), str(tmp_path))
+    assert service.wake_enabled() is False
+    service.set_wake_enabled(True)
+    assert VoiceService(VoiceConfig(), str(tmp_path)).wake_enabled() is True
+
+
+def test_a_corrupt_settings_file_means_off(tmp_path: Path) -> None:
+    (tmp_path / "voice_settings.json").write_text("{not json")
+    assert VoiceService(VoiceConfig(), str(tmp_path)).wake_enabled() is False
+
+
+def test_wake_models_download_from_openwakeword_releases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetched: list[str] = []
+
+    def fake_download(url: str, target: Path) -> None:
+        fetched.append(url)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"onnx")
+
+    monkeypatch.setattr(voice_mod, "_download", fake_download)
+    service = VoiceService(VoiceConfig(), str(tmp_path))
+    model, melspec, embedding = service._wake_files()
+    base = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/"
+    assert fetched == [
+        base + "melspectrogram.onnx",
+        base + "embedding_model.onnx",
+        base + "hey_jarvis_v0.1.onnx",
+    ]
+    assert model == tmp_path / "voices" / "openwakeword" / "hey_jarvis_v0.1.onnx"
+    service._wake_files()
+    assert len(fetched) == 3  # already there
+
+
+def test_a_missing_custom_wake_model_is_reported(tmp_path: Path) -> None:
+    config = VoiceConfig()
+    config.wake_model = str(tmp_path / "hey_vulcan.onnx")
+    with pytest.raises(VoiceUnavailable):
+        VoiceService(config, str(tmp_path))._wake_files()
+
+
+def test_wake_route_switches_and_saves(
+    voice_bridge: tuple[Core, VoiceService, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, service, client = voice_bridge
+    monkeypatch.setattr(voice_mod, "_installed", lambda _name: True)
+    assert client.post("/voice/wake", json={"enabled": True}).json() == {"wake_enabled": True}
+    assert service.wake_enabled() is True
+    assert client.get("/voice/status").json()["wake_enabled"] is True
+    client.post("/voice/wake", json={"enabled": False})
+    assert service.wake_enabled() is False
+
+
+@pytest.mark.parametrize("body", [{"enabled": "yes"}, {}, ["x"]])
+def test_wake_route_refuses_bad_bodies(
+    voice_bridge: tuple[Core, VoiceService, TestClient], body: Any
+) -> None:
+    _, _, client = voice_bridge
+    assert client.post("/voice/wake", json=body).status_code == 400
+
+
+def test_wake_route_needs_openwakeword(
+    voice_bridge: tuple[Core, VoiceService, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, service, client = voice_bridge
+    monkeypatch.setattr(voice_mod, "_installed", lambda _name: False)
+    assert client.post("/voice/wake", json={"enabled": True}).status_code == 503
+    assert service.wake_enabled() is False
+
+
+def test_wake_stream_answers_when_the_phrase_is_heard(
+    voice_bridge: tuple[Core, VoiceService, TestClient],
+) -> None:
+    _, service, client = voice_bridge
+    service.set_wake_enabled(True)
+    service.wake_detector = lambda: WakeWordDetector(  # type: ignore[method-assign]
+        FakeWakeModel([0.0, 0.8]), threshold=0.5
+    )
+    with client.websocket_connect("ws://localhost/voice/wake") as ws:
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_bytes(CHUNK)
+        ws.send_bytes(CHUNK)
+        assert ws.receive_json() == {"type": "wake", "score": 0.8}
+
+
+def test_wake_stream_is_refused_while_the_wake_word_is_off(
+    voice_bridge: tuple[Core, VoiceService, TestClient],
+) -> None:
+    _, _, client = voice_bridge
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect("ws://localhost/voice/wake") as ws:
+            ws.receive_json()
+    assert refused.value.code == 1008
+
+
+@pytest.mark.parametrize("problem", ["no cookie", "foreign origin"])
+def test_wake_stream_is_refused_to_strangers(
+    voice_bridge: tuple[Core, VoiceService, TestClient], problem: str
+) -> None:
+    _, service, client = voice_bridge
+    service.set_wake_enabled(True)
+    headers = {}
+    if problem == "no cookie":
+        client.cookies.clear()
+    else:
+        headers["Origin"] = "http://evil.example"
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect("ws://localhost/voice/wake", headers=headers) as ws:
+            ws.receive_json()
+    assert refused.value.code == 1008
+
+
+def test_new_voice_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VULCAN_VOICE_WAKE_MODEL", "alexa_v0.1")
+    monkeypatch.setenv("VULCAN_VOICE_WAKE_THRESHOLD", "0.7")
+    monkeypatch.setenv("VULCAN_VOICE_STT_PARTIAL_MODEL", "")
+    monkeypatch.setenv("VULCAN_VOICE_TTS_THREADS", "2")
+    voice = load_config().voice
+    assert voice.wake_model == "alexa_v0.1"
+    assert voice.wake_threshold == 0.7
+    assert voice.stt_partial_model == ""
+    assert voice.tts_threads == 2

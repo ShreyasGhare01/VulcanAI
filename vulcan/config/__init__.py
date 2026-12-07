@@ -129,7 +129,15 @@ class VoiceConfig:
     stt_language: spoken language code, or "" to detect it (VULCAN_VOICE_STT_LANGUAGE).
     stt_threads: CPU threads for Whisper, 0 for its default (VULCAN_VOICE_STT_THREADS).
     tts_voice: a Piper voice name (VULCAN_VOICE_TTS_VOICE), downloaded on first use.
+    tts_threads: CPU threads for Piper, 0 for onnxruntime's default (VULCAN_VOICE_TTS_THREADS).
+    The default, all cores, measured 2-3x slower per sentence on a 12-thread laptop CPU than 4.
     voices_dir: where Piper voices are kept; "" means <workspace>/voices (VULCAN_VOICE_VOICES_DIR).
+    stt_partial_model: a smaller faster-whisper model for the live text shown while you speak,
+    or "" for no live text (VULCAN_VOICE_STT_PARTIAL_MODEL).
+    wake_model: an openWakeWord model, either the name of a pretrained one (downloaded on first
+    use) or a path to an .onnx file (VULCAN_VOICE_WAKE_MODEL). The wake word itself is off until
+    switched on in the HUD.
+    wake_threshold: score (0-1) at which the wake word counts as heard (VULCAN_VOICE_WAKE_THRESHOLD).
     """
 
     def __init__(self) -> None:
@@ -137,7 +145,11 @@ class VoiceConfig:
         self.stt_language: str = "en"
         self.stt_threads: int = 0
         self.tts_voice: str = "en_GB-alan-medium"
+        self.tts_threads: int = 4
         self.voices_dir: str = ""
+        self.stt_partial_model: str = "tiny.en"
+        self.wake_model: str = "hey_jarvis_v0.1"
+        self.wake_threshold: float = 0.5
 
 
 class VulcanConfig:

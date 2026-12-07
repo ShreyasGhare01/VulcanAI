@@ -66,6 +66,25 @@
       <h2>Life Log</h2>
       <ol class="lifelog-list" id="lifelog"><li class="lifelog-empty">-</li></ol>
     </section>
+    <section class="panel voice-panel" id="voice-panel" hidden>
+      <h2>Voice</h2>
+      <div class="voice-state" id="voice-state" data-state="off" role="status">MIC OFF</div>
+      <div class="meter" id="mic-meter" role="meter" aria-label="Mic level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="meter-fill" id="mic-level"></div>
+        <div class="meter-mark" id="mic-threshold" title="Speech starts above this line"></div>
+      </div>
+      <div class="auto-tools wake-row" id="wake-row" hidden>
+        <div class="skill-head">
+          <span class="skill-name" id="wake-label">Wake word</span>
+          <button type="button" class="switch" id="wake" aria-pressed="false" aria-labelledby="wake-label">OFF</button>
+        </div>
+        <p class="skill-desc" id="wake-desc">Keeps the mic open and waits for the phrase. Its audio is checked on this computer and never kept; nothing before the phrase becomes text.</p>
+      </div>
+      <dl>
+        <dt>Speech to text</dt><dd id="t-stt">-</dd>
+        <dt>Speech start</dt><dd id="t-voice-lag" title="From a reply's text being ready to its voice starting">-</dd>
+      </dl>
+    </section>
     <section class="panel toolbox">
       <h2>Toolbox</h2>
       <div class="auto-tools">
@@ -103,6 +122,8 @@
     </div>
 
     <section class="transcript" id="log" aria-live="polite" aria-label="Conversation"></section>
+
+    <p class="partial" id="partial" hidden></p>
 
     <form class="composer" id="composer" autocomplete="off">
       <textarea id="input" rows="1" placeholder="Speak to the forge..." aria-label="Message"></textarea>

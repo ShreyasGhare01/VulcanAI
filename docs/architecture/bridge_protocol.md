@@ -32,12 +32,14 @@ memory extraction for the last reply finish before exiting.
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
 | `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
 
-| `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str}`: whether speech-to-text and speech are installed. Also starts loading both models in the background. |
-| `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). |
+| `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str, "partials": bool, "wake": bool, "wake_enabled": bool, "wake_phrase": str}`: what is installed, whether live text is on, and whether the wake word is installed and switched on. Also starts loading (and running once) the models in the background. |
+| `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). With `?partial=1`: live text for speech still going on, from the smaller model; `{"text": null}` means the previous live-text request is still running. |
 | `POST /voice/speak` | Body: `{"text": str}` (at most 1000 characters). Returns `audio/wav`. |
+| `POST /voice/wake` | Body: `{"enabled": bool}`. Switches the wake word on or off and saves the choice in `<workspace>/voice_settings.json`. Returns `{"wake_enabled": bool}`; 503 if openwakeword isn't installed. |
+| `WS /voice/wake` | While the wake word is on: binary messages of 16 kHz mono 16-bit PCM in (the HUD sends 80 ms at a time); `{"type": "ready"}` once the model is loaded and `{"type": "wake", "score": float}` each time the phrase is heard, out. Closed with 1008 while the wake word is off. |
 
 The `/voice/*` endpoints need the access cookie (401 without it) and refuse a request whose
-`Origin` isn't local (403). A bad body gets 400 and audio over the limit 413, both with
+`Origin` isn't local (403; the wake word socket refuses the handshake). A bad body gets 400 and audio over the limit 413, both with
 `{"error": str}`; 503 means the voice packages aren't installed (or a voice couldn't be
 downloaded).
 
@@ -152,8 +154,9 @@ other connections.
 
 ## Local voice
 
-Install with `pip install -e .[voice]` (faster-whisper and piper-tts). Without it, `/voice/status`
-reports both as missing and the HUD hides its Mic and Voice buttons.
+Install with `pip install -e .[voice]` (faster-whisper, piper-tts and openwakeword). Without it,
+`/voice/status` reports them as missing and the HUD hides its Mic and Voice buttons and its Voice
+panel.
 
 - **Mic** (hands-free): the HUD captures the microphone with the browser's echo cancellation and
   noise suppression on, and detects speech itself (an energy threshold that follows the room's
@@ -161,9 +164,35 @@ reports both as missing and the HUD hides its Mic and Voice buttons.
   the clip to `/voice/transcribe`, where faster-whisper (CPU, int8, greedy decoding, its own VAD
   filter on) turns it into text, and the text is sent like a typed message. Clips under 0.25 s
   are dropped; one is cut off at 20 s.
+- **Live text:** while you speak, the HUD shows a rough transcript under the conversation. It
+  comes from a smaller model (`tiny.en`) via `/voice/transcribe?partial=1`: one request at a
+  time, the first after 0.7 s of speech, and none started once you've been quiet for 0.2 s, so it
+  is finished before the 0.8 s pause that ends the utterance. Measured on this project's laptop
+  CPU (i5-12450H) with generated speech: the final transcript took a median of 1.3 s after you
+  stop talking both with and without live text (16 runs, outliers to 3 s either way when the CPU
+  was busy), and each live-text request takes about 0.4-0.6 s of CPU.
+- **Wake word** (off by default; the switch is in the HUD's Voice panel): openWakeWord with its
+  pretrained "hey jarvis" model. While it's on, the mic stays open and its audio streams over
+  the loopback to `WS /voice/wake`, checked 80 ms at a time (about 3 ms of CPU each) and thrown
+  away. Speech without the phrase is dropped in the browser and never transcribed. "Hey Jarvis,
+  what's the time?" sends "what's the time?"; the phrase alone opens an 8 s window for the
+  request. The phrase also interrupts Vulcan while it speaks (other talking doesn't, with the
+  wake word on). There is no "hey Vulcan" model: training one needs openWakeWord's training
+  pipeline, thousands of synthetic clips and a large negative dataset, which isn't practical on
+  this CPU. `VULCAN_VOICE_WAKE_MODEL` takes the path of a custom `.onnx` model if one is made.
+  The pretrained models are licensed CC BY-NC-SA 4.0 (non-commercial use).
+- **Voice panel:** the mic state (off or muted, waiting for the wake word, listening, hearing
+  you, transcribing, or "click to start mic" when the browser needs a click before audio can
+  start), a mic level meter with a mark where speech starts counting, the wake word switch, the
+  last speech-to-text time and the last speech start (from a reply's text being ready to its
+  voice starting).
 - **Voice** (read-aloud): as a reply streams in, each finished sentence goes to `/voice/speak`,
   where Piper reads it, so speech starts after the first sentence rather than the whole reply.
-  Sentences play in order.
+  The first chunk of a reply may end at its first comma, colon or semicolon (after 30
+  characters), because the model writes only a few words a second on this CPU. Sentences play in
+  order. Piper runs on 4 threads (`VULCAN_VOICE_TTS_THREADS`): onnxruntime's default of all cores
+  measured about 500 ms per short sentence after a pause, 4 threads about 210 ms. Speech started
+  365 ms after the model finished a one-sentence reply in an end-to-end run (goal: under 500 ms).
 - **Barge-in:** talking while Vulcan speaks stops it straight away. While it's speaking, the
   speech threshold is higher, so its own voice leaking into the mic doesn't count, and a
   transcript made then that is mostly words Vulcan just said is dropped. Headphones avoid the
@@ -172,11 +201,15 @@ reports both as missing and the HUD hides its Mic and Voice buttons.
   send audio or text to the cloud.
 
 Audio and text are handled in memory and never saved. The only network use is downloading the
-models once: faster-whisper's model from Hugging Face on first use, and the Piper voice from the
-`rhasspy/piper-voices` repository on Hugging Face into `<workspace>/voices`. Settings:
+models once: faster-whisper's models from Hugging Face on first use, the Piper voice from the
+`rhasspy/piper-voices` repository on Hugging Face into `<workspace>/voices`, and the wake word
+models from the openWakeWord releases on GitHub into `<workspace>/voices/openwakeword`. Settings:
 `VULCAN_VOICE_STT_MODEL` (default `base.en`; `small.en` is more accurate and about three times
 slower), `VULCAN_VOICE_STT_LANGUAGE` (default `en`, empty to detect), `VULCAN_VOICE_STT_THREADS`,
-`VULCAN_VOICE_TTS_VOICE` (default `en_GB-alan-medium`) and `VULCAN_VOICE_VOICES_DIR`.
+`VULCAN_VOICE_TTS_VOICE` (default `en_GB-alan-medium`), `VULCAN_VOICE_TTS_THREADS` (default 4),
+`VULCAN_VOICE_VOICES_DIR`, `VULCAN_VOICE_STT_PARTIAL_MODEL` (default `tiny.en`, empty for no live
+text), `VULCAN_VOICE_WAKE_MODEL` (default `hey_jarvis_v0.1`) and `VULCAN_VOICE_WAKE_THRESHOLD`
+(default 0.5).
 
 ## Security rules
 

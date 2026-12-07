@@ -13,8 +13,9 @@ ollama serve                      # if Ollama isn't already running
 python -m vulcan.server           # http://127.0.0.1:8765
 ```
 
-Open http://127.0.0.1:8765 for the placeholder test page (a chat log with streamed tokens and a
-time-to-first-token readout). It will be replaced by the real HUD.
+Open http://127.0.0.1:8765 for the browser HUD: streamed chat, a live "forging" timer while the
+model works on its first token, telemetry (model, latency, recalled memories, queue) and optional
+voice input and read-aloud where the browser supports them.
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -23,7 +24,8 @@ memory extraction for the last reply finish before exiting.
 
 | Method and path | Response |
 |---|---|
-| `GET /` | The placeholder test page (`vulcan/bridge/static/index.html`). |
+| `GET /` | The HUD (`vulcan/bridge/static/index.html`). |
+| `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
 | `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` |
 

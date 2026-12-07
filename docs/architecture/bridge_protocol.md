@@ -17,7 +17,7 @@ The server prints a link like `http://127.0.0.1:8765/?token=...` and opens it in
 That link signs the browser in (see "Access token" below); after that, http://127.0.0.1:8765 opens
 the browser HUD: streamed chat, a live "forging" timer while the
 model works on its first token, telemetry (model, latency, recalled memories, queue), a toolbox of skills you can switch on and
-off, a "Claude" button that prepares a question for you to paste into claude.ai, and optional voice input and read-aloud where the browser supports them.
+off, a "Claude" button that prepares a question for you to paste into claude.ai, and optional hands-free voice (see "Local voice" below).
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -31,6 +31,15 @@ memory extraction for the last reply finish before exiting.
 | `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
 | `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "memory_vectors": int \| null, "vault_chunks": int \| null, "summary_updated": float \| null, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
+
+| `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str}`: whether speech-to-text and speech are installed. Also starts loading both models in the background. |
+| `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). |
+| `POST /voice/speak` | Body: `{"text": str}` (at most 1000 characters). Returns `audio/wav`. |
+
+The `/voice/*` endpoints need the access cookie (401 without it) and refuse a request whose
+`Origin` isn't local (403). A bad body gets 400 and audio over the limit 413, both with
+`{"error": str}`; 503 means the voice packages aren't installed (or a voice couldn't be
+downloaded).
 
 `pending_memory` is the number of turns waiting in the offline memory queue (turns whose memory
 extraction failed and will be retried, at most 3 times). `memories` counts long-term memories,
@@ -145,6 +154,34 @@ is recorded and memory extraction runs on the complete reply. Messages the clien
 are still processed (so they reach memory); their replies are discarded. The server keeps serving
 other connections.
 
+## Local voice
+
+Install with `pip install -e .[voice]` (faster-whisper and piper-tts). Without it, `/voice/status`
+reports both as missing and the HUD hides its Mic and Voice buttons.
+
+- **Mic** (hands-free): the HUD captures the microphone with the browser's echo cancellation and
+  noise suppression on, and detects speech itself (an energy threshold that follows the room's
+  noise floor, `vulcan/bridge/static/voice.js`). When you stop talking (0.8 s of quiet) it sends
+  the clip to `/voice/transcribe`, where faster-whisper (CPU, int8, greedy decoding, its own VAD
+  filter on) turns it into text, and the text is sent like a typed message. Clips under 0.25 s
+  are dropped; one is cut off at 20 s.
+- **Voice** (read-aloud): as a reply streams in, each finished sentence goes to `/voice/speak`,
+  where Piper reads it, so speech starts after the first sentence rather than the whole reply.
+  Sentences play in order.
+- **Barge-in:** talking while Vulcan speaks stops it straight away. While it's speaking, the
+  speech threshold is higher, so its own voice leaking into the mic doesn't count, and a
+  transcript made then that is mostly words Vulcan just said is dropped. Headphones avoid the
+  problem entirely. Esc also stops it.
+- The browser's own speech services (`SpeechRecognition`, `speechSynthesis`) are not used: some
+  send audio or text to the cloud.
+
+Audio and text are handled in memory and never saved. The only network use is downloading the
+models once: faster-whisper's model from Hugging Face on first use, and the Piper voice from the
+`rhasspy/piper-voices` repository on Hugging Face into `<workspace>/voices`. Settings:
+`VULCAN_VOICE_STT_MODEL` (default `base.en`; `small.en` is more accurate and about three times
+slower), `VULCAN_VOICE_STT_LANGUAGE` (default `en`, empty to detect), `VULCAN_VOICE_STT_THREADS`,
+`VULCAN_VOICE_TTS_VOICE` (default `en_GB-alan-medium`) and `VULCAN_VOICE_VOICES_DIR`.
+
 ## Security rules
 
 The bridge exposes a local model and personal memory, so it only talks to this machine:
@@ -197,7 +234,10 @@ Fixed phrases run a skill without a model call: "read file plan.txt", "write fil
 "search the web for kilns" (`websearch` opens a Google search in Chrome; Vulcan doesn't read the
 results) and "add to note Inbox.md: text" (`vaultwriter` appends to a note in the personal vault,
 or creates it; it never changes or deletes existing text, and reads each write back to check
-it). The reply is the tool's output.
+it). The reply is the tool's output, except for "read my screen" (optionally ": question"):
+`screen` returns the window's text as an `AskModel` result, and the reply is the model's
+explanation of it, streamed as usual from that message's single model call. The HUD's Screen
+button sends that phrase as an ordinary `user_message`.
 
 ### Tools the model picks
 

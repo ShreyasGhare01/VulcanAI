@@ -38,6 +38,7 @@ from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.skills.filesystem import FilesystemSkill
 from vulcan.skills.filewriter import FileWriterSkill
 from vulcan.skills.git import GitSkill
+from vulcan.skills.screen import ScreenSkill
 from vulcan.skills.terminal import TerminalSkill
 from vulcan.skills.vaultwriter import VaultWriterSkill
 from vulcan.skills.websearch import WebSearchSkill
@@ -153,6 +154,7 @@ def build_core(
         TerminalSkill(config.app.workspace_dir),
         WebSearchSkill(),
         VaultWriterSkill(config.knowledge.vault_path or None),
+        ScreenSkill(),
     ]
     tool_list = [t for s in skills for t in s.tools]
     tools = {t.name: t.execute for t in tool_list}

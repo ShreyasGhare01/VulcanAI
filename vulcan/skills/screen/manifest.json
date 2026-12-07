@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "screen",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Reads the text of the window in front of you and explains it, after you approve each read. Say \"read my screen\" (or \"read my screen: <question>\"), or press Screen in the HUD. Windows only; nothing leaves your PC.",
+  "required_permissions": [
+    "screen.capture"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "screen.read"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

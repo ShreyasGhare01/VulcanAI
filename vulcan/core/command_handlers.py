@@ -6,6 +6,7 @@ from typing import Any
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.models import AskModel
 from vulcan.core.permissions import PermissionGate
 from vulcan.events import Event
 
@@ -80,6 +81,8 @@ class SystemCommandHandler:
                     "command": "ExecuteCapability",
                     "capability": capability_name,
                     "chosen_by_model": chosen_by_model,
+                    # What the tool did, in words, for the Life Log (e.g. which window it read).
+                    **({"summary": output.summary} if isinstance(output, AskModel) else {}),
                 },
             )
         )

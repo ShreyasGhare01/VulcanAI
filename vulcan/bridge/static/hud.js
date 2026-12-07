@@ -208,6 +208,7 @@ function handle(m) {
       break;
     case "toolbox":
       showToolbox(m.skills || []);
+      setTimeout(pollStatus, 500); // a switch flipped: show its Life Log entry
       break;
     case "claude_handoff":
       showHandoff(m);

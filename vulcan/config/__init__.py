@@ -79,6 +79,17 @@ class ObsidianConfig:
         self.vault_path: str = os.path.expanduser(vault_path)
 
 
+class KnowledgeConfig:
+    """The user's personal Obsidian vault, used read-only as a knowledge source for replies.
+
+    Not Vulcan's own memory vault (ObsidianConfig). Off while vault_path is empty; set it with
+    VULCAN_KNOWLEDGE_VAULT_PATH.
+    """
+
+    def __init__(self) -> None:
+        self.vault_path: str = ""
+
+
 class MemoryRetrievalConfig:
     """Configurable weights for multidimensional memory retrieval."""
 
@@ -110,6 +121,7 @@ class VulcanConfig:
         self.sqlite = SQLiteConfig()
         self.chroma = ChromaConfig()
         self.obsidian = ObsidianConfig()
+        self.knowledge = KnowledgeConfig()
         self.retrieval = MemoryRetrievalConfig()
         self.bridge = BridgeConfig()
 

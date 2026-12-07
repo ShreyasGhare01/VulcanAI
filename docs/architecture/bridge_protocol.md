@@ -54,7 +54,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
-| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2}}` | The reply is complete. |
+| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |
 | `{"type": "error", "id": "42", "message": "..."}` | The reply failed (e.g. Ollama went away mid-reply). No `reply_end` follows. Tokens already sent stay valid but the reply is incomplete. |
 
 Notes:
@@ -65,6 +65,9 @@ Notes:
   survives a reload or a server restart. It is for display only: the model's context for a new
   server process still starts empty (facts carry over through long-term memory).
 - `memory_hits` is how many long-term memories were recalled into the prompt for this reply.
+- `vault_notes` is how many notes from the personal Obsidian vault (the read-only knowledge source,
+  `VULCAN_KNOWLEDGE_VAULT_PATH`) had a snippet in the prompt for this reply. Always `0` while that
+  setting is unset.
 - Replies that don't come from the model arrive as ordinary tokens followed by `reply_end`. The
   main one is `"Local model unavailable. Please verify Ollama is running."` when Ollama is down
   before the reply starts; check `status.ollama_online` to tell the two apart.

@@ -1,5 +1,6 @@
 """Core composition shared by every front end (the PySide6 app and the bridge server)."""
 
+import os
 from dataclasses import dataclass
 
 from vulcan.cognition.context import (
@@ -10,6 +11,7 @@ from vulcan.cognition.context import (
     IdentityContextProvider,
     MemoryContextProvider,
     SessionContextProvider,
+    VaultKnowledgeProvider,
 )
 from vulcan.cognition.identity import IdentityProvider
 from vulcan.cognition.planner import Planner
@@ -25,9 +27,11 @@ from vulcan.core.event_bus import IEventBus
 from vulcan.core.registry import ICapabilityRegistry
 from vulcan.core.skills_loader import SkillLoader
 from vulcan.memory.interfaces import IMemoryManager
+from vulcan.memory.knowledge_vault import KnowledgeVault
 from vulcan.memory.manager import MemoryManager
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
+from vulcan.utils.logging import get_logger
 
 
 @dataclass
@@ -40,10 +44,44 @@ class Core:
     inference_provider: IInferenceProvider
     memory_manager: MemoryManager
     router: CognitiveRouter
+    # The user's personal vault as a read-only knowledge source; None when the feature is off.
+    knowledge_vault: KnowledgeVault | None = None
 
     def shutdown(self) -> None:
-        """Lets in-flight memory extraction finish, then stops the background worker."""
+        """Lets in-flight memory extraction finish, then stops the background workers."""
+        if self.knowledge_vault is not None:
+            self.knowledge_vault.stop()
         self.router.shutdown()
+
+
+def _open_knowledge_vault(
+    config: VulcanConfig, chroma_service: IChromaService
+) -> KnowledgeVault | None:
+    """The personal vault named by config.knowledge.vault_path, or None if it's unset or unusable.
+
+    Refused if Vulcan writes anywhere inside it (its own memory vault or Chroma folder), so the
+    personal vault is never written to.
+    """
+    if not config.knowledge.vault_path:
+        return None
+    logger = get_logger("app")
+    vault_path = os.path.realpath(os.path.expanduser(config.knowledge.vault_path))
+    if not os.path.isdir(vault_path):
+        logger.warning(f"Knowledge vault not found, feature off: {vault_path}")
+        return None
+    for written in (config.obsidian.vault_path, config.chroma.persist_directory):
+        written_path = os.path.realpath(os.path.expanduser(written))
+        try:
+            common = os.path.commonpath([vault_path, written_path])
+        except ValueError:  # different drives
+            continue
+        if common in (vault_path, written_path):
+            logger.error(
+                f"Knowledge vault {vault_path} overlaps {written_path}, which Vulcan writes to. "
+                "Feature off."
+            )
+            return None
+    return KnowledgeVault(vault_path, chroma_service)
 
 
 def build_core(
@@ -107,6 +145,12 @@ def build_core(
     context_pipeline.register_provider(IdentityContextProvider(identity_provider))
     context_pipeline.register_provider(MemoryContextProvider(memory_manager))
 
+    knowledge_vault = _open_knowledge_vault(config, chroma_service)
+    if knowledge_vault is not None:
+        # Indexing runs on its own thread so startup isn't blocked; replies use what's indexed.
+        knowledge_vault.start_indexing()
+        context_pipeline.register_provider(VaultKnowledgeProvider(knowledge_vault))
+
     router = CognitiveRouter(
         session_manager=session_manager,
         context_pipeline=context_pipeline,
@@ -133,4 +177,5 @@ def build_core(
         inference_provider=inference_provider,
         memory_manager=memory_manager,
         router=router,
+        knowledge_vault=knowledge_vault,
     )

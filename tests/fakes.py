@@ -1,6 +1,7 @@
-"""Shared test doubles: a scripted inference provider, an empty Chroma service and a
-context provider that "recalls" fixed memories."""
+"""Shared test doubles: a scripted inference provider, an empty and an in-memory Chroma
+service, and a context provider that "recalls" fixed memories."""
 
+import re
 import threading
 from collections.abc import Iterator
 from typing import Any
@@ -99,6 +100,76 @@ class EmptyChroma(IChromaService):
     def delete_collection(self, name: str) -> bool:
         _ = name
         return False
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+class WordCollection:
+    """An in-memory stand-in for a Chroma collection. A document's similarity to a query is
+    the share of the query's words it contains; distances follow Chroma's default space for
+    unit vectors (squared L2 = 2 - 2 * similarity)."""
+
+    def __init__(self) -> None:
+        self.items: dict[str, tuple[str, dict[str, Any]]] = {}
+        self.query_count = 0
+
+    def add(self, ids: list[str], documents: list[str], metadatas: list[dict[str, Any]]) -> None:
+        for i, doc, meta in zip(ids, documents, metadatas, strict=True):
+            self.items[i] = (doc, meta)
+
+    def count(self) -> int:
+        return len(self.items)
+
+    def get(self, include: list[str] | None = None) -> dict[str, Any]:
+        _ = include
+        return {
+            "ids": list(self.items),
+            "metadatas": [meta for _, meta in self.items.values()],
+        }
+
+    def delete(self, where: dict[str, Any]) -> None:
+        self.items = {
+            i: (doc, meta)
+            for i, (doc, meta) in self.items.items()
+            if any(meta.get(k) != v for k, v in where.items())
+        }
+
+    def query(
+        self, query_texts: list[str], n_results: int, include: list[str] | None = None
+    ) -> dict[str, Any]:
+        _ = include
+        self.query_count += 1
+        words = _words(query_texts[0])
+        scored = sorted(
+            (
+                (2.0 - 2.0 * len(words & _words(doc)) / max(len(words), 1), i)
+                for i, (doc, _) in self.items.items()
+            ),
+        )[:n_results]
+        return {
+            "ids": [[i for _, i in scored]],
+            "distances": [[d for d, _ in scored]],
+            "documents": [[self.items[i][0] for _, i in scored]],
+            "metadatas": [[self.items[i][1] for _, i in scored]],
+        }
+
+
+class WordChroma(IChromaService):
+    """A Chroma service backed by WordCollection, one per name."""
+
+    def __init__(self) -> None:
+        self.collections: dict[str, WordCollection] = {}
+
+    def is_available(self) -> bool:
+        return True
+
+    def get_collection(self, name: str) -> Any | None:
+        return self.collections.setdefault(name, WordCollection())
+
+    def delete_collection(self, name: str) -> bool:
+        return self.collections.pop(name, None) is not None
 
 
 class RecalledMemories(IContextProvider):

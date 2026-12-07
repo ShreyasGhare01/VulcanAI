@@ -329,6 +329,8 @@ function onReplyEnd(r, m) {
   setT("t-chunks", String(r.chunks));
   const hits = t.memory_hits;
   setT("t-recall", hits === undefined || hits === null ? "-" : String(hits), hits > 0 ? "hot" : "");
+  const notes = t.vault_notes;
+  setT("t-vault", notes === undefined || notes === null ? "-" : String(notes), notes > 0 ? "hot" : "");
   speak(r.text);
   // Memory extraction for this reply has just been queued.
   setTimeout(pollStatus, 1500);

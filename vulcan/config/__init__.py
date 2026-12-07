@@ -121,6 +121,25 @@ class GitConfig:
         self.repos: str = ""
 
 
+class VoiceConfig:
+    """Local voice: faster-whisper speech-to-text and Piper text-to-speech, both on the CPU.
+
+    stt_model: a faster-whisper model name (VULCAN_VOICE_STT_MODEL). "base.en" is quick on a
+    laptop CPU; "small.en" is more accurate and about three times slower.
+    stt_language: spoken language code, or "" to detect it (VULCAN_VOICE_STT_LANGUAGE).
+    stt_threads: CPU threads for Whisper, 0 for its default (VULCAN_VOICE_STT_THREADS).
+    tts_voice: a Piper voice name (VULCAN_VOICE_TTS_VOICE), downloaded on first use.
+    voices_dir: where Piper voices are kept; "" means <workspace>/voices (VULCAN_VOICE_VOICES_DIR).
+    """
+
+    def __init__(self) -> None:
+        self.stt_model: str = "base.en"
+        self.stt_language: str = "en"
+        self.stt_threads: int = 0
+        self.tts_voice: str = "en_GB-alan-medium"
+        self.voices_dir: str = ""
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -136,6 +155,7 @@ class VulcanConfig:
         self.retrieval = MemoryRetrievalConfig()
         self.bridge = BridgeConfig()
         self.git = GitConfig()
+        self.voice = VoiceConfig()
 
 
 def load_config(

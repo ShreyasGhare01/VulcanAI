@@ -51,6 +51,20 @@ $env:VULCAN_OBSIDIAN_VAULT_PATH="$env:TEMP\vulcan-try\vault"
 python -m vulcan.server
 ```
 
+### Voice (optional)
+For hands-free talk and read-aloud in the HUD, install the voice extra. Both models run on the CPU
+on this computer; the first use downloads them (about 200 MB together).
+
+```powershell
+pip install -e .[voice]
+python -m vulcan.server
+```
+
+The HUD then shows **Mic** (click once, then just talk; click again to stop) and **Voice** (read
+replies aloud; talk over it or press Esc to stop it). Use headphones if Vulcan keeps hearing
+itself. Settings and details: "Local voice" in
+[docs/architecture/bridge_protocol.md](architecture/bridge_protocol.md).
+
 ### Windows: long folder paths
 If the project lives in a deeply nested folder, Qt can fail to load its platform plugin (the path
 to `qoffscreen.dll` / `qwindows.dll` inside `.venv` passes Windows' 260-character limit) and shows

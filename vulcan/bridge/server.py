@@ -21,7 +21,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from vulcan.app import Core
+from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
+from vulcan.services.voice import VoiceService
 from vulcan.utils.logging import get_logger
 
 # The HUD's files are small and local: make the browser check for a newer copy on each load
@@ -197,10 +199,17 @@ def build_claude_handoff(core: Core, text: str) -> dict[str, Any]:
     return {"prompt": prompt, "memories": len(memories), "vault_notes": len(notes)}
 
 
-def create_app(core: Core, shut_down_core: bool = False, token: str | None = None) -> FastAPI:
+def create_app(
+    core: Core,
+    shut_down_core: bool = False,
+    token: str | None = None,
+    voice: VoiceService | None = None,
+) -> FastAPI:
     """Builds the bridge app around an already-built core.
 
     token: the access token. None loads it from (or creates) the workspace's token file.
+    voice: the local speech service behind /voice/*. None builds one from the core's config
+    (it loads no model until the HUD asks).
 
     With shut_down_core, the app shuts the core down (letting memory extraction finish) as
     part of its own shutdown. That must happen there: after a signal-triggered shutdown,
@@ -276,6 +285,10 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
         if not signed_in(request.cookies):
             return Response(status_code=401)
         return await asyncio.to_thread(get_status, core)
+
+    if voice is None:
+        voice = VoiceService(core.config.voice, core.config.app.workspace_dir)
+    app.include_router(voice_router(voice, signed_in, is_local_origin))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:

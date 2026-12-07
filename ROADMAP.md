@@ -30,7 +30,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │         Phase 4: Voice Interface       │  ⬜ Planned
+                      │         Phase 4: Voice Interface       │  🚧 In Progress
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -211,7 +211,11 @@ Transition Vulcan from a conversational system into an actionable desktop tool. 
 ## Phase 4 — Voice Interface
 
 ### Status
-⬜ Planned
+🚧 In Progress. Done, in the browser HUD (`pip install -e .[voice]`): hands-free mic with voice
+activity detection, faster-whisper speech-to-text, Piper read-aloud sentence by sentence as the
+reply streams, and barge-in (talking over Vulcan stops it). Not done: the wake word, streaming
+(partial) transcripts, and a mic level meter. The PySide6 audio dock is dropped with the
+PySide6 UI.
 
 ### Objective
 Incorporate physical desktop presence by adding voice inputs and outputs. Empower users to converse with their local assistant hands-free.

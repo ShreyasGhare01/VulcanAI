@@ -107,9 +107,9 @@
     <form class="composer" id="composer" autocomplete="off">
       <textarea id="input" rows="1" placeholder="Speak to the forge..." aria-label="Message"></textarea>
       <button type="button" class="tool" id="mic" aria-pressed="false" hidden
-        title="Speak a message. Your browser's speech service may send audio to the cloud.">Mic</button>
+        title="Talk to Vulcan hands-free. Your speech is turned into text on this computer.">Mic</button>
       <button type="button" class="tool" id="speak" aria-pressed="false" hidden
-        title="Read replies aloud (Esc stops)">Voice</button>
+        title="Read replies aloud with a voice that runs on this computer. Talk over it or press Esc to stop it.">Voice</button>
       <button type="button" class="tool" id="claude" disabled
         title="Prepare this question (or your last one) for Claude, with what Vulcan knows about it. Nothing is sent until you paste it.">Claude</button>
       <button type="submit" id="send" disabled>Send</button>
@@ -130,6 +130,7 @@
     </div>
   </div>
 </div>
+<script src="/static/voice.js" defer></script>
 <script src="/static/hud.js" defer></script>
 </body>
 </html>

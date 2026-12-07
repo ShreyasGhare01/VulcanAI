@@ -192,6 +192,7 @@ function handle(m) {
       // Directly under its own question, even if later questions were sent meanwhile.
       r.line = addLine("vulcan", "VULCAN", "", r.userLine);
       r.body = r.line.querySelector(".body");
+      updateTelemetry();
       startThinking(m.id);
       break;
     }

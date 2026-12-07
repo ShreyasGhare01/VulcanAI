@@ -177,12 +177,18 @@ and at shutdown); four first-party skills, triggered by fixed phrases: `filesyst
 `git` (read-only "git status/log/branches" for repositories listed in `VULCAN_GIT_REPOS`) and
 `terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit) and `websearch`
 ("search the web for …" opens a Google search in Chrome, asks each time; no search API, so
-Vulcan doesn't read the results). The model can also pick a tool itself (Ollama native tool
+Vulcan doesn't read the results), and `screen` ("read my screen[: question]" or the HUD's
+Screen button: after you approve, captures the window in front a few seconds later, reads its
+text with Windows' built-in OCR, and the model explains it in that message's single call; never
+offered to the model, never in the background, logged in the Life Log, and nothing from the
+screen goes to long-term memory). The model can also pick a tool itself (Ollama native tool
 calling, in the same single model call): tools declare their inputs as JSON Schema, only enabled
 skills' tools are offered, and the tool's output becomes the reply. A per-workspace "Let Vulcan
 pick tools" switch (off by default) decides whether the model's read-only picks ask first;
-consequential ones always ask. Not done: feeding a tool's output back to the model for a written
-answer (that would be a second model call per message), and chaining several tools.
+consequential ones always ask. Not done: feeding the output of a tool the model picked back to the
+model for a written answer (that would be a second model call per message; typed commands can,
+as `screen` does, because they make no model call to pick the tool), chaining several tools,
+and understanding pictures on screen (a local vision model is too slow on this CPU-only PC).
 
 ### Objective
 Transition Vulcan from a conversational system into an actionable desktop tool. Allow the Cognitive Router and Planner to select, permission-gate, and invoke local system capabilities through the unified Command Bus.

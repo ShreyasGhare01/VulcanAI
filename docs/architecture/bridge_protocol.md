@@ -191,7 +191,10 @@ tools (`ExecuteCapability` on the command bus), so they hold whatever sends the 
 Fixed phrases run a skill without a model call: "read file plan.txt", "write file a.md: text",
 "append to file a.md: text", "git status|log|branches [repo]", "run command: dir" and
 "search the web for kilns" (`websearch` opens a Google search in Chrome; Vulcan doesn't read the
-results). The reply is the tool's output.
+results). The reply is the tool's output, except for "read my screen" (optionally ": question"):
+`screen` returns the window's text as an `AskModel` result, and the reply is the model's
+explanation of it, streamed as usual from that message's single model call. The HUD's Screen
+button sends that phrase as an ordinary `user_message`.
 
 ### Tools the model picks
 

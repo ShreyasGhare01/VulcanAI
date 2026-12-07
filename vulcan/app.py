@@ -37,6 +37,7 @@ from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.skills.filesystem import FilesystemSkill
 from vulcan.skills.filewriter import FileWriterSkill
 from vulcan.skills.git import GitSkill
+from vulcan.skills.screen import ScreenSkill
 from vulcan.skills.terminal import TerminalSkill
 from vulcan.skills.websearch import WebSearchSkill
 from vulcan.utils.logging import get_logger
@@ -150,6 +151,7 @@ def build_core(
         GitSkill(config.git.repos),
         TerminalSkill(config.app.workspace_dir),
         WebSearchSkill(),
+        ScreenSkill(),
     ]
     tool_list = [t for s in skills for t in s.tools]
     tools = {t.name: t.execute for t in tool_list}

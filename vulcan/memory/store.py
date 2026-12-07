@@ -52,11 +52,7 @@ class ConversationMemory(IConversationMemory):
 
     def retrieve(self, key: str) -> Any | None:
         # Retrieve active model
-        with self.sqlite_repo._get_connection() as conn:
-            row = conn.execute(
-                "SELECT active_model FROM conversations WHERE session_id = ?", (key,)
-            ).fetchone()
-            return row["active_model"] if row else None
+        return self.sqlite_repo.get_active_model(key)
 
     def delete(self, key: str, mode: str = "soft") -> None:
         _ = mode  # Conversation turns are always cleared.
@@ -383,9 +379,7 @@ class LifeLogMemory(ILifeLogMemory):
         _ = key  # Life Log records can't be deleted one by one.
         # Life Logs cannot be soft deleted or archived individually; permanent deletes all life log records
         if mode == "permanent":
-            with self.sqlite_repo._get_connection() as conn:
-                conn.execute("DELETE FROM life_log")
-                conn.commit()
+            self.sqlite_repo.clear_life_log()
 
     def store(self, key: str, value: Any, metadata: dict[str, Any] | None = None) -> None:
         meta = metadata or {}

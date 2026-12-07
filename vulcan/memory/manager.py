@@ -115,12 +115,10 @@ class MemoryManager(IMemoryManager):
         record_count = 0
         pending_count = 0
         try:
-            with self.sqlite_repo._get_connection() as conn:
-                sqlite_ok = True
-                row = conn.execute("SELECT COUNT(*) FROM memory_catalog").fetchone()
-                record_count = row[0] if row else 0
-                row_pending = conn.execute("SELECT COUNT(*) FROM pending_extractions").fetchone()
-                pending_count = row_pending[0] if row_pending else 0
+            stats = self.sqlite_repo.get_stats()
+            sqlite_ok = True
+            record_count = stats["memories"]
+            pending_count = stats["pending"]
         except Exception:
             pass
 

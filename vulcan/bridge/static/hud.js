@@ -365,6 +365,42 @@ function onStatus(m) {
   setT("t-model", m.model || "-");
   const pending = m.pending_memory;
   setT("t-pending", pending === undefined ? "-" : String(pending), pending > 0 ? "hot" : "");
+  setT("t-memories", m.memories === undefined ? "-" : String(m.memories));
+  setT("t-turns", m.saved_turns === undefined ? "-" : String(m.saved_turns));
+  setT("t-db", m.db_bytes === undefined ? "-" : fmtBytes(m.db_bytes));
+  showLifeLog(m.life_log);
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Latest Life Log entries, newest first: what Vulcan ran, refused or remembered.
+function showLifeLog(entries) {
+  if (!Array.isArray(entries)) return;
+  const list = $("lifelog");
+  if (!entries.length) {
+    list.replaceChildren(Object.assign(document.createElement("li"), { className: "lifelog-empty", textContent: "Nothing yet" }));
+    return;
+  }
+  list.replaceChildren(
+    ...entries.map((e) => {
+      const li = document.createElement("li");
+      li.className = `lifelog-entry ${e.result === "ok" ? "ok" : "not-ok"}`;
+      const when = document.createElement("time");
+      const d = new Date(e.timestamp * 1000);
+      when.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      when.dateTime = d.toISOString();
+      when.title = d.toLocaleString();
+      const what = document.createElement("span");
+      what.textContent = e.action;
+      what.title = `${e.action} (${e.result})`;
+      li.append(when, what);
+      return li;
+    }),
+  );
 }
 
 // The WebSocket only sends status on connect; poll /status for changes while linked.

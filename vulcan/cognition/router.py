@@ -24,6 +24,7 @@ from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
 from vulcan.core.exceptions import ModelError
+from vulcan.core.models import AskModel
 from vulcan.events import Event
 from vulcan.services.inference import IInferenceProvider, InferenceRequest, ToolCall
 from vulcan.utils.logging import get_logger
@@ -44,6 +45,10 @@ class _Turn:
     decision: PlannerDecision
     # Tools offered to the model this turn: function name -> (capability, argument names).
     offered: dict[str, tuple[str, set[str]]] = field(default_factory=dict)
+    # Set when a typed command's tool returned AskModel: the model answers this prompt instead
+    # of the user's message, and the reply goes to memory only if the tool allows it.
+    model_prompt: str | None = None
+    remember_reply: bool = True
 
 
 class CognitiveRouter:
@@ -114,6 +119,7 @@ class CognitiveRouter:
                     text += self._tool_part(text, self._run_model_tool(turn, response.tool_calls))
                     # The reply is the tool's output, not something the model said.
                     reply_generated = False
+                reply_generated = reply_generated and turn.remember_reply
 
                 prompt_tokens = response.metrics.prompt_tokens
                 completion_tokens = response.metrics.completion_tokens
@@ -186,7 +192,13 @@ class CognitiveRouter:
                 )
                 turn.session.update_metrics(prompt_tokens, completion_tokens, latency_ms)
                 # A tool's output isn't something the model said; don't extract memories from it.
-                self._finish_turn(turn, reply, not used_tool, prompt_tokens, completion_tokens)
+                self._finish_turn(
+                    turn,
+                    reply,
+                    not used_tool and turn.remember_reply,
+                    prompt_tokens,
+                    completion_tokens,
+                )
             elif error is not None:
                 self._finish_turn(turn, f"Error generating response: {error}", False)
             else:
@@ -268,7 +280,8 @@ class CognitiveRouter:
         )
 
     def _non_model_reply(self, turn: "_Turn") -> str | None:
-        """Returns the reply for decisions answered without the model, or None."""
+        """Returns the reply for decisions answered without the model, or None. Also None when
+        a typed command's tool returned AskModel: the model then answers its prompt."""
         decision = turn.decision
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
             return "Local model unavailable. Please verify Ollama is running."
@@ -291,6 +304,13 @@ class CognitiveRouter:
 
                 # Execute on Command Bus. The handler checks the skill's permissions.
                 result = self.command_bus.execute(cmd)
+                if isinstance(result, dict) and result.get("status") == "ok":
+                    output = result.get("output")
+                    if isinstance(output, AskModel):
+                        # The model answers from the tool's output in this turn's one call.
+                        turn.model_prompt = output.prompt
+                        turn.remember_reply = output.remember
+                        return None
                 return self._capability_reply(cmd_payload.get("capability"), result)
             except Exception as e:
                 return f"Failed to execute command '{cmd_name}': {e}"
@@ -371,7 +391,7 @@ class CognitiveRouter:
         formatted_messages = self.prompt_builder.format_messages_for_provider(
             system_prompt=turn.system_instructions,
             conversation_history=turn.session.history[:-1],
-            current_user_input=turn.user_input,
+            current_user_input=turn.model_prompt or turn.user_input,
         )
 
         # Transition: INFERENCE_RUNNING
@@ -385,7 +405,8 @@ class CognitiveRouter:
             messages=formatted_messages,
             temperature=0.7,
             think=False if self.disable_thinking else None,
-            tools=self._offer_tools(turn) or None,
+            # No tools when answering a tool's output: one tool per message.
+            tools=None if turn.model_prompt is not None else self._offer_tools(turn) or None,
         )
 
     def _finish_turn(

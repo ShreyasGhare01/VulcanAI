@@ -2,6 +2,7 @@
 
 import os
 import stat
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,38 @@ def test_changed_and_deleted_notes_are_picked_up_on_restart(vault: Path) -> None
     assert KnowledgeVault(str(vault), chroma).build_index() == 0
 
 
+def test_a_running_server_picks_up_edited_and_new_notes(vault: Path) -> None:
+    knowledge = KnowledgeVault(str(vault), WordChroma())
+    knowledge.start_indexing(refresh_seconds=0.05)
+    try:
+        knowledge.wait_for_index(timeout=10)
+        assert knowledge.search("roses pruning") == []
+
+        _write(vault, "Garden.md", "The roses need pruning in spring.")
+        os.utime(vault / "Garden.md", (1, 1))  # a different modified time
+        _write(vault, "Music.md", "Guitar practice scales daily.")
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not knowledge.search("guitar scales"):
+            time.sleep(0.05)
+        assert knowledge.search("guitar scales")[0].path == "Music.md"
+        assert knowledge.search("roses pruning")[0].path == "Garden.md"
+        assert knowledge.search("tomatoes water") == []
+    finally:
+        knowledge.stop()
+    assert knowledge._thread is not None and not knowledge._thread.is_alive()
+
+
+def test_stop_ends_background_indexing_promptly(vault: Path) -> None:
+    knowledge = KnowledgeVault(str(vault), WordChroma())
+    knowledge.start_indexing(refresh_seconds=3600)
+    knowledge.wait_for_index(timeout=10)
+    started = time.monotonic()
+    knowledge.stop()
+    assert time.monotonic() - started < 2
+    assert knowledge._thread is not None and not knowledge._thread.is_alive()
+
+
 def test_chunks_are_short() -> None:
     text = "\n\n".join(["word " * 30] * 10 + ["x" * (MAX_CHUNK_CHARS * 2 + 10)])
     chunks = chunk_note(text)
@@ -153,9 +186,9 @@ def test_feature_is_off_when_unset(temp_memory: Path) -> None:
         assert core.knowledge_vault is None
         assert "knowledge_vault" not in core.router.context_pipeline.list_providers()
         core.router.process_input("tomatoes")
-        assert (
-            core.router.session_manager.get_active_session().turns[-1].metrics["vault_notes"] == 0
-        )
+        session = core.router.session_manager.get_active_session()
+        assert session is not None
+        assert session.turns[-1].metrics["vault_notes"] == 0
         assert COLLECTION_NAME not in chroma.collections
     finally:
         core.shutdown()
@@ -200,7 +233,7 @@ def vault_bridge(
 def _reply_end(ws: Any, msg_id: str, text: str) -> dict[str, Any]:
     ws.send_json({"type": "user_message", "id": msg_id, "text": text})
     while True:
-        msg = ws.receive_json()
+        msg: dict[str, Any] = ws.receive_json()
         if msg.get("type") == "reply_end" and msg.get("id") == msg_id:
             return msg
 

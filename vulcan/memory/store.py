@@ -33,6 +33,7 @@ class WorkingMemory(IWorkingMemory):
         return self._store.get(key)
 
     def delete(self, key: str, mode: str = "soft") -> None:
+        _ = mode  # Working memory has no soft or archive states.
         if key in self._store:
             del self._store[key]
         if key in self._metadata:
@@ -58,6 +59,7 @@ class ConversationMemory(IConversationMemory):
             return row["active_model"] if row else None
 
     def delete(self, key: str, mode: str = "soft") -> None:
+        _ = mode  # Conversation turns are always cleared.
         self.clear_conversation(key)
 
     def get_conversation_history(self, session_id: str) -> list[Any]:
@@ -378,6 +380,7 @@ class LifeLogMemory(ILifeLogMemory):
         self.obsidian_vault = obsidian_vault
 
     def delete(self, key: str, mode: str = "soft") -> None:
+        _ = key  # Life Log records can't be deleted one by one.
         # Life Logs cannot be soft deleted or archived individually; permanent deletes all life log records
         if mode == "permanent":
             with self.sqlite_repo._get_connection() as conn:

@@ -46,10 +46,15 @@ SHELL = _manifest("shell", ["shell.exec"], ["shell.run"])
 
 def _handler(gate: PermissionGate, ran: list[Any]) -> CommandBus:
     bus = CommandBus()
-    tools = {
-        "notes.read": lambda args: ran.append(args) or "contents",
-        "shell.run": lambda args: ran.append(args) or "ran",
-    }
+
+    def tool(result: str) -> Any:
+        def run(args: Any) -> str:
+            ran.append(args)
+            return result
+
+        return run
+
+    tools = {"notes.read": tool("contents"), "shell.run": tool("ran")}
     SystemCommandHandler(bus, EventBus(), gate, tools).initialize_standard_handlers()
     return bus
 
@@ -247,3 +252,18 @@ def test_core_refuses_filesystem_read_until_enabled(temp_env: Path) -> None:
     finally:
         core.shutdown()
     assert (temp_env / "workspace" / "toolbox.json").exists()
+
+
+def test_prompt_lists_only_capabilities_that_may_run(temp_env: Path) -> None:
+    _ = temp_env
+    fake = FakeInference(tokens=["Hi."])
+    core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
+    try:
+        core.router.process_input("hello")
+        assert "filesystem.read" not in (fake.chat_requests[-1].system_prompt or "")
+
+        core.permissions.set_enabled("filesystem", True)
+        core.router.process_input("hello again")
+        assert "filesystem.read" in (fake.chat_requests[-1].system_prompt or "")
+    finally:
+        core.shutdown()

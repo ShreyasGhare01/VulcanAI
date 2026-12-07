@@ -442,7 +442,8 @@ def test_hud_files_are_revalidated_so_updates_are_not_served_stale(
 def _connect_and_read_toolbox(ws: Any) -> dict[str, Any]:
     ws.receive_json()  # status
     ws.receive_json()  # history
-    return ws.receive_json()
+    toolbox: dict[str, Any] = ws.receive_json()
+    return toolbox
 
 
 def test_toolbox_lists_skills_disabled_by_default(bridge: tuple[Core, TestClient]) -> None:

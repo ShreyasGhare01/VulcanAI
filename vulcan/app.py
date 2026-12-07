@@ -148,7 +148,9 @@ def build_core(
     # ApplicationStatusProvider is left out: host diagnostics don't help a chat reply and cost
     # prompt tokens on CPU. (Its import always failed before, so prompts never included it.)
     context_pipeline.register_provider(CurrentConfigurationProvider(config))
-    context_pipeline.register_provider(AvailableCapabilitiesProvider(registry))
+    context_pipeline.register_provider(
+        AvailableCapabilitiesProvider(registry, lambda cap: permissions.check(cap) is None)
+    )
     context_pipeline.register_provider(ActiveTaskProvider(session_manager))
     context_pipeline.register_provider(IdentityContextProvider(identity_provider))
     context_pipeline.register_provider(MemoryContextProvider(memory_manager))

@@ -434,6 +434,9 @@ body::after {
 .composer button.tool:hover:not(:disabled) { background: rgba(224, 36, 47, 0.12); box-shadow: none; color: var(--text); }
 .composer button.tool[aria-pressed="true"] { color: var(--gold); border-color: var(--gold); }
 .composer button.tool.listening { color: #120303; background: var(--ember); border-color: var(--ember); animation: blink 1s ease-in-out infinite; }
+.composer button.tool.listening[data-state="listening"] { animation: none; background: rgba(224, 36, 47, 0.35); color: var(--text); }
+.composer button.tool.listening[data-state="transcribing"] { animation: blink 0.4s ease-in-out infinite; }
+.composer button.tool.talking { box-shadow: 0 0 10px var(--gold); }
 .composer button.tool:disabled { background: transparent; color: #4a3a38; border-color: #2a1414; }
 :focus-visible { outline: 1px solid var(--gold); outline-offset: 2px; }
 

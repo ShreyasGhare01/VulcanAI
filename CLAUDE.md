@@ -82,7 +82,7 @@ Done since the HUD: saved conversations, the Obsidian vault as a read-only knowl
 backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button, per-use
 approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `terminal`,
 `websearch` and `screen` (OCR of the window in front, on request) skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
-switch, off by default), manifest validation, Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
+switch, off by default), manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
 are in progress; the ROADMAP lists what is and isn't done).
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

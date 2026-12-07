@@ -457,7 +457,8 @@ function tickClock() {
   $("t-uptime").textContent = h ? `${h}:${mmss}` : mmss;
 }
 // Each token makes the forge core flare once (restart the CSS animation).
-function onToken(_r) {
+function onToken(r) {
+  speakFeed(r);
   ui.core.classList.remove("tick");
   void ui.core.getBoundingClientRect();
   ui.core.classList.add("tick");
@@ -471,7 +472,7 @@ function onReplyEnd(r, m) {
   setT("t-recall", hits === undefined || hits === null ? "-" : String(hits), hits > 0 ? "hot" : "");
   const notes = t.vault_notes;
   setT("t-vault", notes === undefined || notes === null ? "-" : String(notes), notes > 0 ? "hot" : "");
-  speak(r.text);
+  speakRest(r);
   // Memory extraction for this reply has just been queued.
   setTimeout(pollStatus, 1500);
 }
@@ -595,109 +596,94 @@ ui.input.addEventListener("keydown", (event) => {
 ui.input.addEventListener("input", autoGrow);
 
 // ---------- voice ----------
-// Both are optional browser features: the buttons stay hidden where unsupported.
+// Local speech (voice.js): the bridge turns speech into text with faster-whisper and reads
+// replies aloud with Piper, both on this computer. The buttons stay hidden until the server says
+// it has them (pip install -e .[voice]).
 
-const voice = {
-  synth: "speechSynthesis" in window ? window.speechSynthesis : null,
-  speakOn: false,
-  Recognition: window.SpeechRecognition || window.webkitSpeechRecognition || null,
-  rec: null,
-};
+const voice = window.VulcanVoice;
 
-function pickVoice() {
-  const voices = voice.synth.getVoices();
-  const lang = navigator.language || "en";
-  const base = lang.split("-")[0];
-  const fits = (v) => v.lang && v.lang.toLowerCase().startsWith(base.toLowerCase());
-  // On-device voices first: they don't send the reply text anywhere.
-  return voices.find((v) => v.localService && fits(v)) || voices.find(fits) || null;
+function speakFeed(r) {
+  voice.feed(r, r.text);
 }
 
-function speak(text) {
-  if (!voice.synth || !voice.speakOn || !text.trim()) return;
-  const u = new SpeechSynthesisUtterance(text);
-  const v = pickVoice();
-  if (v) u.voice = v;
-  u.rate = 1.05;
-  voice.synth.speak(u);
+function speakRest(r) {
+  voice.finish(r, r.text);
 }
 
 function stopSpeaking() {
-  if (voice.synth) voice.synth.cancel();
+  voice.stopSpeaking();
 }
 
 function setSpeakOn(on) {
-  voice.speakOn = on;
+  voice.setSpeakOn(on);
   ui.speak.setAttribute("aria-pressed", String(on));
   try {
     localStorage.setItem("vulcan.speak", on ? "1" : "0");
   } catch {
     // Storage may be blocked; the toggle still works for this page.
   }
-  if (!on) stopSpeaking();
-}
-
-if (voice.synth) {
-  ui.speak.hidden = false;
-  let saved = null;
-  try {
-    saved = localStorage.getItem("vulcan.speak");
-  } catch {
-    saved = null;
-  }
-  setSpeakOn(saved === "1");
-  ui.speak.addEventListener("click", () => setSpeakOn(!voice.speakOn));
 }
 
 function stopListening() {
-  if (voice.rec) voice.rec.abort();
+  voice.stopListening();
 }
 
-function startListening() {
-  if (voice.rec) return stopListening();
-  const rec = new voice.Recognition();
-  rec.lang = navigator.language || "en-US";
-  rec.interimResults = true;
-  rec.continuous = false;
-  const before = ui.input.value;
-  let finalText = "";
-  rec.onresult = (event) => {
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const piece = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalText += piece;
-      else interim += piece;
+const MIC_TITLES = {
+  off: "Talk to Vulcan hands-free. Your speech is turned into text on this computer.",
+  listening: "Listening. Just speak; click to stop.",
+  hearing: "Hearing you...",
+  transcribing: "Turning your speech into text...",
+  error: "",
+};
+
+voice.hooks.onListenState = (s) => {
+  ui.mic.dataset.state = s;
+  const on = s !== "off" && s !== "error";
+  ui.mic.classList.toggle("listening", on);
+  ui.mic.setAttribute("aria-pressed", String(on));
+  if (MIC_TITLES[s]) ui.mic.title = MIC_TITLES[s];
+};
+
+voice.hooks.onTranscript = (text) => {
+  // Anything already typed goes first, like dictating the end of a message.
+  const before = ui.input.value.trim();
+  ui.input.value = before ? `${before} ${text}` : text;
+  autoGrow();
+  // A finished utterance is sent straight away, like talking to the assistant.
+  if (state.connected) ui.composer.requestSubmit();
+};
+
+voice.hooks.onSpeakingChange = (speaking) => {
+  ui.speak.classList.toggle("talking", speaking);
+};
+
+voice.hooks.onError = (message) => {
+  ui.mic.title = message;
+  console.warn(`Vulcan voice: ${message}`);
+};
+
+voice.checkAvailable().then((has) => {
+  if (has.tts) {
+    ui.speak.hidden = false;
+    let saved = null;
+    try {
+      saved = localStorage.getItem("vulcan.speak");
+    } catch {
+      saved = null;
     }
-    ui.input.value = (before ? before + " " : "") + finalText + interim;
-    autoGrow();
-  };
-  rec.onerror = (event) => {
-    if (event.error !== "aborted" && event.error !== "no-speech") {
-      ui.mic.title = `Mic unavailable: ${event.error}`;
-    }
-  };
-  rec.onend = () => {
-    voice.rec = null;
-    ui.mic.classList.remove("listening");
-    ui.mic.setAttribute("aria-pressed", "false");
-    // A finished utterance is sent straight away, like talking to the assistant.
-    if (finalText.trim() && state.connected) ui.composer.requestSubmit();
-  };
-  voice.rec = rec;
-  ui.mic.classList.add("listening");
-  ui.mic.setAttribute("aria-pressed", "true");
-  stopSpeaking();
-  try {
-    rec.start();
-  } catch {
-    rec.onend();
+    // Audio may only start after a click, so a saved "on" takes effect at the first click.
+    voice.setSpeakOn(saved === "1");
+    ui.speak.setAttribute("aria-pressed", String(saved === "1"));
+    ui.speak.addEventListener("click", () => setSpeakOn(ui.speak.getAttribute("aria-pressed") !== "true"));
   }
-}
-
-if (voice.Recognition) {
-  ui.mic.hidden = false;
-  ui.mic.addEventListener("click", startListening);
-}
+  if (has.stt && navigator.mediaDevices && window.AudioWorkletNode) {
+    ui.mic.hidden = false;
+    ui.mic.addEventListener("click", () => {
+      if (voice.isListening()) voice.stopListening();
+      else voice.startListening();
+    });
+  }
+});
 
 // ---------- approvals ----------
 // A consequential action waits on the server until the user answers here. Deny is the

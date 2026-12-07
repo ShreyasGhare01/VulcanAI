@@ -315,6 +315,14 @@ class SQLiteRepository:
             ).fetchall()
             return [dict(r) for r in rows]
 
+    def get_recent_turns(self, limit: int) -> list[dict[str, Any]]:
+        """The latest `limit` turns across all sessions, oldest first."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM conversation_turns ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+            return [dict(r) for r in reversed(rows)]
+
     def clear_turns(self, session_id: str) -> None:
         with self._get_connection() as conn:
             conn.execute("DELETE FROM conversation_turns WHERE session_id = ?", (session_id,))

@@ -42,6 +42,18 @@ class IConversationMemory(IMemory, ABC):
         """Clears/archives conversation history for a session."""
         pass
 
+    @abstractmethod
+    def record_turn(
+        self, session_id: str, active_model: str, user_message: str, assistant_message: str
+    ) -> None:
+        """Saves one exchange so the transcript survives a restart."""
+        pass
+
+    @abstractmethod
+    def get_recent_turns(self, limit: int) -> list[dict[str, Any]]:
+        """The latest saved exchanges across all sessions, oldest first."""
+        pass
+
 
 class IKnowledgeMemory(IMemory, ABC):
     """Long-Term Knowledge memory interface, managing structured facts and settings."""

@@ -51,6 +51,7 @@ All messages are JSON objects with a `type`.
 | Message | When |
 |---|---|
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
+| `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2}}` | The reply is complete. |
@@ -60,6 +61,9 @@ Notes:
 
 - Metrics are measured on the server from `reply_start`, so they exclude time spent waiting in the
   queue. `time_to_first_token_ms` is `null` if the reply had no text.
+- Every exchange is saved to SQLite as it was shown, status and error text included, so `history`
+  survives a reload or a server restart. It is for display only: the model's context for a new
+  server process still starts empty (facts carry over through long-term memory).
 - `memory_hits` is how many long-term memories were recalled into the prompt for this reply.
 - Replies that don't come from the model arrive as ordinary tokens followed by `reply_end`. The
   main one is `"Local model unavailable. Please verify Ollama is running."` when Ollama is down

@@ -346,6 +346,7 @@ class CognitiveRouter:
             execution_duration_ms=(time.perf_counter() - start_time) * 1000.0,
         )
         session.add_turn(conv_turn)
+        self._save_transcript(turn, final_assistant_text)
 
         # 7. Fire response generation complete events
         self.event_bus.publish(
@@ -388,6 +389,18 @@ class CognitiveRouter:
 
         # Transition: IDLE
         self._transition_state(CognitiveState.IDLE, session_id, correlation_id)
+
+    def _save_transcript(self, turn: "_Turn", assistant_text: str) -> None:
+        """Saves the exchange as shown to the user, so the chat survives a restart."""
+        if not self.memory_manager:
+            return
+        try:
+            self.memory_manager.get_conversation_memory().record_turn(
+                turn.session_id, turn.session.active_model, turn.user_input, assistant_text
+            )
+        except Exception as e:
+            # A failed save must not cost the user their reply.
+            self.logger.error(f"Saving the conversation turn failed: {e}")
 
     def _extract_memories(
         self,

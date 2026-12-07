@@ -32,6 +32,9 @@ BIND_HOST = "127.0.0.1"
 LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
 # Starlette's TrustedHostMiddleware matches the Host header without its port.
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+# How many saved exchanges a newly connected client is sent, so the HUD can show the chat
+# from before a reload or restart.
+HISTORY_TURNS = 50
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -70,6 +73,19 @@ def get_status(core: Core) -> dict[str, Any]:
         "model": core.config.model.default_model,
         "pending_memory": len(core.memory_manager.sqlite_repo.get_pending_extractions()),
     }
+
+
+def get_history(core: Core) -> list[dict[str, Any]]:
+    """The latest saved exchanges, oldest first."""
+    turns = core.memory_manager.get_conversation_memory().get_recent_turns(HISTORY_TURNS)
+    return [
+        {
+            "user": t["user_message"],
+            "assistant": t["assistant_message"],
+            "timestamp": t["timestamp"],
+        }
+        for t in turns
+    ]
 
 
 def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
@@ -124,6 +140,7 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
         await websocket.accept()
         client = _Client(websocket)
         await client.send({"type": "status", **await asyncio.to_thread(get_status, core)})
+        await client.send({"type": "history", "turns": await asyncio.to_thread(get_history, core)})
 
         # Messages wait here in order; one worker per connection takes them one at a time.
         inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()

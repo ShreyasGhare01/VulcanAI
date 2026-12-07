@@ -66,6 +66,15 @@ class ConversationMemory(IConversationMemory):
     def clear_conversation(self, session_id: str) -> None:
         self.sqlite_repo.clear_turns(session_id)
 
+    def record_turn(
+        self, session_id: str, active_model: str, user_message: str, assistant_message: str
+    ) -> None:
+        self.sqlite_repo.store_conversation(session_id=session_id, active_model=active_model)
+        self.sqlite_repo.add_turn(session_id, user_message, assistant_message)
+
+    def get_recent_turns(self, limit: int) -> list[dict[str, Any]]:
+        return self.sqlite_repo.get_recent_turns(limit)
+
 
 class KnowledgeMemory(IKnowledgeMemory):
     """Long-term user knowledge stored in Obsidian with metadata indexed in SQLite and embedded in ChromaDB."""

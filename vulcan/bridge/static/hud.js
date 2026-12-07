@@ -183,6 +183,9 @@ function handle(m) {
     case "status":
       onStatus(m);
       break;
+    case "history":
+      showHistory(m.turns || []);
+      break;
     case "reply_start": {
       if (!r) return;
       state.waiting = state.waiting.filter((id) => id !== m.id);
@@ -238,6 +241,19 @@ function handle(m) {
       break;
     }
   }
+}
+
+// Saved exchanges from before a reload or restart. Only shown on a fresh page: after a
+// reconnect, the log already holds them.
+function showHistory(turns) {
+  if (ui.log.childElementCount) return;
+  for (const t of turns) {
+    addLine("user", "YOU", t.user).classList.add("history");
+    const reply = addLine("vulcan", "VULCAN", t.assistant);
+    reply.classList.add("history");
+    setMeta(reply, new Date(t.timestamp * 1000).toLocaleString());
+  }
+  ui.log.scrollTop = ui.log.scrollHeight;
 }
 
 function fmtMs(ms) {

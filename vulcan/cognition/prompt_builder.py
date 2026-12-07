@@ -5,6 +5,27 @@ from pydantic import BaseModel, Field
 from vulcan.cognition.context import ContextPiece
 from vulcan.cognition.models import Message, MessageRole
 
+# How much earlier conversation (in characters, about 4 per token) each request carries. On a
+# CPU every prompt token costs time, and past Ollama's context window the oldest text, the
+# system prompt included, is silently cut. Older messages beyond this are left out.
+HISTORY_CHAR_BUDGET = 6000
+
+
+def recent_history(history: list[Message], budget: int = HISTORY_CHAR_BUDGET) -> list[Message]:
+    """The newest messages that fit in budget characters, oldest first. The window never
+    starts with an assistant message, so the model doesn't see a reply without its question."""
+    kept: list[Message] = []
+    used = 0
+    for msg in reversed(history):
+        used += len(msg.content)
+        if used > budget:
+            break
+        kept.append(msg)
+    kept.reverse()
+    while kept and kept[0].role == MessageRole.ASSISTANT:
+        kept.pop(0)
+    return kept
+
 
 class PromptSection(BaseModel):
     """A distinct component of a generated system prompt."""
@@ -117,7 +138,7 @@ class PromptBuilder:
         """Maps conversation objects to raw message dictionaries for direct Provider consumption."""
         _ = system_prompt
         messages: list[dict[str, str]] = []
-        for msg in conversation_history:
+        for msg in recent_history(conversation_history):
             messages.append({"role": msg.role.value, "content": msg.content})
 
         # Append latest turn user input

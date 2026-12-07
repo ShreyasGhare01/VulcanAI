@@ -1,9 +1,16 @@
 """Strongly-typed Pydantic domain models for Vulcan AI OS."""
 
+import re
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# Manifest versions this Vulcan understands.
+SUPPORTED_MANIFEST_VERSIONS = {1}
+_SKILL_NAME = re.compile(r"[a-z][a-z0-9_-]*")
+# "<area>.<action>", e.g. "filesystem.read". Used for permissions and capability names.
+_DOTTED_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 
 
 class HealthState(StrEnum):
@@ -36,6 +43,33 @@ class SkillManifest(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     exposed_capabilities: list[str] = Field(default_factory=list)
     minimum_vulcan_version: str = "0.1.0"
+
+    @field_validator("manifest_version")
+    @classmethod
+    def _known_version(cls, value: int) -> int:
+        if value not in SUPPORTED_MANIFEST_VERSIONS:
+            raise ValueError(
+                f"manifest_version {value} isn't supported (supported: "
+                f"{sorted(SUPPORTED_MANIFEST_VERSIONS)})"
+            )
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def _valid_name(cls, value: str) -> str:
+        if not _SKILL_NAME.fullmatch(value):
+            raise ValueError("name must be lowercase letters, digits, '_' or '-'")
+        return value
+
+    @field_validator("required_permissions", "exposed_capabilities")
+    @classmethod
+    def _dotted_names(cls, values: list[str]) -> list[str]:
+        for value in values:
+            if not _DOTTED_NAME.fullmatch(value):
+                raise ValueError(f"{value!r} must look like '<area>.<action>', e.g. 'files.read'")
+        if len(set(values)) != len(values):
+            raise ValueError("entries must not repeat")
+        return values
 
 
 class CapabilityStability(StrEnum):

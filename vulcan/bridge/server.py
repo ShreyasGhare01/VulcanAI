@@ -38,6 +38,8 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 # How many saved exchanges a newly connected client is sent, so the HUD can show the chat
 # from before a reload or restart.
 HISTORY_TURNS = 50
+# How many of the latest Life Log entries the HUD shows.
+LIFE_LOG_ENTRIES = 8
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -110,11 +112,21 @@ class _RevalidatedStaticFiles(StaticFiles):
 
 
 def get_status(core: Core) -> dict[str, Any]:
-    """Ollama availability, the configured model and the memory work still waiting."""
+    """Ollama availability, the configured model, the memory work still waiting, what memory
+    holds, and the latest Life Log entries (newest first)."""
+    repo = core.memory_manager.sqlite_repo
+    stats = repo.get_stats()
     return {
         "ollama_online": core.inference_provider.is_online(),
         "model": core.config.model.default_model,
-        "pending_memory": len(core.memory_manager.sqlite_repo.get_pending_extractions()),
+        "pending_memory": stats["pending"],
+        "memories": stats["memories"],
+        "saved_turns": stats["turns"],
+        "db_bytes": stats["db_bytes"],
+        "life_log": [
+            {"timestamp": e["timestamp"], "action": e["action"], "result": e["result"]}
+            for e in repo.get_life_log(limit=LIFE_LOG_ENTRIES)
+        ],
     }
 
 

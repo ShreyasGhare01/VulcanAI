@@ -96,11 +96,27 @@ def test_health(bridge: tuple[Core, TestClient]) -> None:
 def test_status_reports_ollama_model_and_pending_memory(bridge: tuple[Core, TestClient]) -> None:
     core, client = bridge
     status = client.get("/status").json()
+    assert status["db_bytes"] > 0
+    del status["db_bytes"]
     assert status == {
         "ollama_online": True,
         "model": core.config.model.default_model,
         "pending_memory": 0,
+        "memories": 0,
+        "saved_turns": 0,
+        "life_log": [],
     }
+
+
+def test_status_shows_saved_turns_and_the_latest_life_log(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    core.router.process_input("read file plan.txt")  # refused: the skill is disabled
+    core.router.wait_for_background_tasks(timeout=10)
+    status = client.get("/status").json()
+    assert status["saved_turns"] == 1
+    assert [(e["action"], e["result"]) for e in status["life_log"]] == [
+        ("Did not run filesystem.read", "refused")
+    ]
 
 
 def test_test_page_is_served(bridge: tuple[Core, TestClient]) -> None:

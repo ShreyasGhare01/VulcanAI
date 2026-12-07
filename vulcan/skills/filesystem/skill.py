@@ -9,6 +9,16 @@ from vulcan.agents.framework import ISkill, ITool
 MAX_CHARS = 4000
 
 
+def resolve_in_workspace(root: Path, path: str) -> Path | None:
+    """The file's real path if it's inside root, otherwise None.
+
+    Relative paths are taken from root. ".." and symlinks are resolved first, so neither can
+    lead outside it.
+    """
+    target = (root / Path(path).expanduser()).resolve()
+    return target if target.is_relative_to(root) else None
+
+
 class ReadFileTool(ITool):
     def __init__(self, workspace_dir: str) -> None:
         self.root = Path(workspace_dir).expanduser().resolve()
@@ -22,13 +32,8 @@ class ReadFileTool(ITool):
         return "Reads a text file inside Vulcan's workspace folder."
 
     def resolve(self, path: str) -> Path | None:
-        """The file's real path if it's inside the workspace, otherwise None.
-
-        Relative paths are taken from the workspace. ".." and symlinks are resolved first, so
-        neither can lead outside it.
-        """
-        target = (self.root / Path(path).expanduser()).resolve()
-        return target if target.is_relative_to(self.root) else None
+        """The file's real path if it's inside the workspace, otherwise None."""
+        return resolve_in_workspace(self.root, path)
 
     def execute(self, arguments: dict[str, Any]) -> Any:
         path = str(arguments.get("path", "")).strip().strip("\"'")

@@ -1,5 +1,6 @@
 """SQLite Metadata repository implementation for index cataloging, relationships and Life Logs."""
 
+import os
 import sqlite3
 import time
 from collections.abc import Iterator
@@ -235,12 +236,43 @@ class SQLiteRepository:
             )
             conn.commit()
 
+    def clear_life_log(self) -> None:
+        with self._get_connection() as conn:
+            conn.execute("DELETE FROM life_log")
+
     def get_life_log(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._get_connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM life_log ORDER BY timestamp DESC LIMIT ?", (limit,)
             ).fetchall()
             return [dict(r) for r in rows]
+
+    def get_active_model(self, session_id: str) -> str | None:
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT active_model FROM conversations WHERE session_id = ?", (session_id,)
+            ).fetchone()
+            return row["active_model"] if row else None
+
+    def get_stats(self) -> dict[str, int]:
+        """Row counts for the HUD's memory panel, and the database's size on disk."""
+        with self._get_connection() as conn:
+            counts = {
+                key: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                for key, table in (
+                    ("memories", "memory_catalog"),
+                    ("pending", "pending_extractions"),
+                    ("life_log", "life_log"),
+                    ("turns", "conversation_turns"),
+                )
+            }
+        db_bytes = 0
+        for suffix in ("", "-wal", "-journal"):
+            try:
+                db_bytes += os.path.getsize(self.db_path + suffix)
+            except OSError:
+                pass
+        return {**counts, "db_bytes": db_bytes}
 
     # Pending Extractions (Offline LLM Queue)
     def queue_extraction(self, session_id: str, user_input: str, assistant_response: str) -> None:

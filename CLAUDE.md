@@ -79,16 +79,18 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 ## Current focus
 
 Done since the HUD: saved conversations, the Obsidian vault as a read-only knowledge source,
-backend skill permissions with a HUD toolbox, and a "Send to Claude" handoff button.
+backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button, per-use
+approval pop-ups, the bridge access token, the Life Log, a `filewriter` skill, manifest
+validation, Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
+are in progress; the ROADMAP lists what is and isn't done).
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
 `docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.
 
 Known leftovers, not urgent:
 - Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
-- The Life Log (`memory/life_log_recorder.py`) records capabilities run or refused, skill toggles and memories saved; nothing shows it in the HUD yet (it's in SQLite and `LifeLog/Life_Log_Timeline.md` in Vulcan's own memory vault).
-- `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
+- The bridge's `/status` reads memory stats and the Life Log through `memory_manager.sqlite_repo`.
+- Tools are triggered by fixed phrases in `cognition/planner.py`; the model can't choose tools yet.
 - mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
 - The bridge's access token (`<workspace>/bridge_token`) keeps out other programs and users that can't read your files, not programs running as you.
-- No skill uses the approval flow yet: `filesystem` only reads.
 - The PySide6 UI still uses the non-streaming `process_input`.

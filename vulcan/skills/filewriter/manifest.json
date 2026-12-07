@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "filewriter",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Creates or appends to text files in Vulcan's workspace folder. Asks for your approval each time.",
+  "required_permissions": [
+    "filesystem.write"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "filesystem.write"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

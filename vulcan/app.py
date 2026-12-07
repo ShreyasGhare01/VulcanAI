@@ -35,6 +35,7 @@ from vulcan.memory.manager import MemoryManager
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.skills.filesystem import FilesystemSkill
+from vulcan.skills.filewriter import FileWriterSkill
 from vulcan.utils.logging import get_logger
 
 
@@ -131,7 +132,20 @@ def build_core(
     permissions = PermissionGate(
         registry, manifests, os.path.join(config.app.workspace_dir, "toolbox.json")
     )
-    tools = {t.name: t.execute for t in FilesystemSkill(config.app.workspace_dir).tools}
+    # Vulcan's own files may sit in the workspace; the file writer must never touch them.
+    own_files = [
+        config.sqlite.db_path,
+        config.sqlite.db_path + "-journal",
+        config.sqlite.db_path + "-wal",
+        config.chroma.persist_directory,
+        os.path.join(config.app.workspace_dir, "toolbox.json"),
+        os.path.join(config.app.workspace_dir, "bridge_token"),
+    ]
+    skills = [
+        FilesystemSkill(config.app.workspace_dir),
+        FileWriterSkill(config.app.workspace_dir, protected=own_files),
+    ]
+    tools = {t.name: t.execute for s in skills for t in s.tools}
 
     # 5. Initialize Persistent Memory Manager & Context
     memory_manager = MemoryManager(

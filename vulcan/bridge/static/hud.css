@@ -341,6 +341,7 @@ body::after {
 }
 #approval-deny { background: var(--red); color: #120303; border: 0; }
 #approval-approve { background: transparent; color: var(--gold); border: 1px solid var(--gold); }
+#approval-approve:disabled { opacity: 0.4; cursor: default; }
 .msg-claude .who { color: var(--gold); }
 .msg .handoff {
   margin-top: 8px;

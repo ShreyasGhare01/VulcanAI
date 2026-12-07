@@ -105,6 +105,17 @@ def test_consequential_capability_needs_approval_even_when_enabled(tmp_path: Pat
     assert gate.check("shell.run") is None
     assert gate.approval_needed("shell.run") == ["shell.exec"]
     assert gate.approval_needed("notes.read") == []
+    # Disabling the skill between the check and the approval question can't skip the question.
+    gate.set_enabled("shell", False)
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
+
+
+def test_approval_covers_every_skill_that_provides_a_capability(tmp_path: Path) -> None:
+    # A read-only skill registered first can't hide a consequential one with the same name.
+    reader_twin = _manifest("reader", ["notes.read"], ["shell.run"])
+    gate = _gate(tmp_path, reader_twin, SHELL)
+    gate.set_enabled("reader", True)
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
 
 
 def test_list_skills_reports_permissions_and_their_category(tmp_path: Path) -> None:

@@ -630,7 +630,12 @@ const approval = {
   approve: $("approval-approve"),
   queue: [], // requests waiting for an answer, oldest first
   tick: null,
+  shown: null, // request_id of the request on screen: the only one a click can answer
 };
+
+// Approve stays disabled briefly after a new request appears, so a click meant for the
+// previous card can't approve this one.
+const APPROVE_ARM_MS = 800;
 
 function queueApproval(request) {
   if (approval.queue.some((r) => r.request_id === request.request_id)) return;
@@ -643,6 +648,7 @@ function showApproval() {
   const request = approval.queue[0];
   if (!request) {
     approval.box.hidden = true;
+    approval.shown = null;
     ui.input.focus();
     return;
   }
@@ -664,12 +670,20 @@ function showApproval() {
   countdown();
   approval.tick = setInterval(countdown, 250);
   approval.box.hidden = false;
+  if (approval.shown !== request.request_id) {
+    approval.shown = request.request_id;
+    approval.approve.disabled = true;
+    setTimeout(() => {
+      if (approval.shown === request.request_id) approval.approve.disabled = false;
+    }, APPROVE_ARM_MS);
+  }
   approval.deny.focus();
 }
 
 function answerApproval(approved) {
   const request = approval.queue[0];
-  if (!request || !state.connected) return;
+  if (!request || request.request_id !== approval.shown || !state.connected) return;
+  if (approved && approval.approve.disabled) return;
   state.ws.send(
     JSON.stringify({
       type: "approval_response",

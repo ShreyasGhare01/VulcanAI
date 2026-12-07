@@ -86,18 +86,18 @@ class PermissionGate:
         return None
 
     def approval_needed(self, capability: str) -> list[str]:
-        """The consequential permissions an enabled capability uses: if any, each use needs
-        the user's approval. Empty for read-only capabilities."""
-        # The same skill check() picked: the first enabled provider.
-        enabled = [
-            p
-            for p in self.registry.get_providers(capability)
-            if p in self._enabled and p in self.manifests
-        ]
-        if not enabled:
-            return []
-        manifest = self.manifests[enabled[0]]
-        return [p for p in manifest.required_permissions if is_consequential(p)]
+        """The consequential permissions a capability may use: if any, each use needs the
+        user's approval. Empty only for read-only capabilities.
+
+        Fails closed: it looks at every skill that provides the capability, enabled or not,
+        so neither a toggle between check() and this call nor a second provider can skip the
+        question. A provider with no manifest counts as consequential."""
+        needed: list[str] = []
+        for provider in self.registry.get_providers(capability):
+            manifest = self.manifests.get(provider)
+            permissions = manifest.required_permissions if manifest else [f"{provider}.unknown"]
+            needed += [p for p in permissions if is_consequential(p) and p not in needed]
+        return needed
 
     def list_skills(self) -> list[dict[str, Any]]:
         """Every discovered skill, its declared permissions and whether it's enabled."""

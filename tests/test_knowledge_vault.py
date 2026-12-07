@@ -153,9 +153,9 @@ def test_feature_is_off_when_unset(temp_memory: Path) -> None:
         assert core.knowledge_vault is None
         assert "knowledge_vault" not in core.router.context_pipeline.list_providers()
         core.router.process_input("tomatoes")
-        assert (
-            core.router.session_manager.get_active_session().turns[-1].metrics["vault_notes"] == 0
-        )
+        session = core.router.session_manager.get_active_session()
+        assert session is not None
+        assert session.turns[-1].metrics["vault_notes"] == 0
         assert COLLECTION_NAME not in chroma.collections
     finally:
         core.shutdown()
@@ -200,7 +200,7 @@ def vault_bridge(
 def _reply_end(ws: Any, msg_id: str, text: str) -> dict[str, Any]:
     ws.send_json({"type": "user_message", "id": msg_id, "text": text})
     while True:
-        msg = ws.receive_json()
+        msg: dict[str, Any] = ws.receive_json()
         if msg.get("type") == "reply_end" and msg.get("id") == msg_id:
             return msg
 

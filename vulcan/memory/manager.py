@@ -1,6 +1,7 @@
 """Central coordinator implementing IMemoryManager, exposing the six persistent memory systems."""
 
 from typing import Any
+
 from vulcan.config import VulcanConfig
 from vulcan.core.event_bus import IEventBus
 from vulcan.memory.council import MemoryCouncil

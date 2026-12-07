@@ -123,7 +123,10 @@ class SQLiteRepository:
         """Physically deletes catalog and associated relationships."""
         with self._get_connection() as conn:
             conn.execute("DELETE FROM memory_catalog WHERE uuid = ?", (uuid,))
-            conn.execute("DELETE FROM memory_relationships WHERE source_uuid = ? OR target_uuid = ?", (uuid, uuid))
+            conn.execute(
+                "DELETE FROM memory_relationships WHERE source_uuid = ? OR target_uuid = ?",
+                (uuid, uuid),
+            )
             conn.commit()
 
     def store_catalog(self, record: dict[str, Any]) -> None:

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "git",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Read-only git status, log and branches for the repositories listed in VULCAN_GIT_REPOS. Say \"git status\", \"git log\" or \"git branches\", plus the repository's folder name if you listed several.",
+  "required_permissions": [
+    "git.read"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "git.status",
+    "git.log",
+    "git.branches"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

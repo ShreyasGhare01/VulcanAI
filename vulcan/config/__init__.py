@@ -110,6 +110,17 @@ class BridgeConfig:
         self.port: int = 8765
 
 
+class GitConfig:
+    """Repositories the read-only git skill may look at.
+
+    repos: folder paths separated by the OS path separator (';' on Windows, ':' elsewhere). Set it
+    with VULCAN_GIT_REPOS. Empty means the git skill has nothing to look at.
+    """
+
+    def __init__(self) -> None:
+        self.repos: str = ""
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -124,6 +135,7 @@ class VulcanConfig:
         self.knowledge = KnowledgeConfig()
         self.retrieval = MemoryRetrievalConfig()
         self.bridge = BridgeConfig()
+        self.git = GitConfig()
 
 
 def load_config(

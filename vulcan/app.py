@@ -36,6 +36,8 @@ from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.skills.filesystem import FilesystemSkill
 from vulcan.skills.filewriter import FileWriterSkill
+from vulcan.skills.git import GitSkill
+from vulcan.skills.terminal import TerminalSkill
 from vulcan.utils.logging import get_logger
 
 
@@ -144,6 +146,8 @@ def build_core(
     skills = [
         FilesystemSkill(config.app.workspace_dir),
         FileWriterSkill(config.app.workspace_dir, protected=own_files),
+        GitSkill(config.git.repos),
+        TerminalSkill(config.app.workspace_dir),
     ]
     tools = {t.name: t.execute for s in skills for t in s.tools}
 

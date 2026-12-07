@@ -3,7 +3,7 @@
   "name": "filewriter",
   "version": "0.1.0",
   "author": "Vulcan Core",
-  "description": "Creates or appends to text files in Vulcan's workspace folder. Asks for your approval each time.",
+  "description": "Creates or appends to text files in Vulcan's workspace folder, asking for your approval each time. Say \"write file <path>: <text>\" or \"append to file <path>: <text>\".",
   "required_permissions": [
     "filesystem.write"
   ],

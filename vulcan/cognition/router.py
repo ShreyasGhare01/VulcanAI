@@ -270,14 +270,25 @@ class CognitiveRouter:
                 cmd = Command(name=cmd_name, payload=cmd_payload)
                 self.logger.info(f"Dispatching capability command to command bus: {cmd_name}")
 
-                # Execute on Command Bus
-                self.command_bus.execute(cmd)
-
-                # Report action feedback directly
-                return f"Executing action: {decision.reasoning}"
+                # Execute on Command Bus. The handler checks the skill's permissions.
+                result = self.command_bus.execute(cmd)
+                return self._capability_reply(cmd_payload.get("capability"), result)
             except Exception as e:
                 return f"Failed to execute command '{cmd_name}': {e}"
         return None
+
+    @staticmethod
+    def _capability_reply(capability: Any, result: Any) -> str:
+        """Turns a capability command's result into the text shown to the user."""
+        if not isinstance(result, dict):
+            return f"Ran {capability}."
+        if result.get("status") == "ok":
+            return str(result.get("output", ""))
+        if result.get("status") == "refused":
+            return f"Not allowed: {result.get('message')}"
+        if result.get("status") == "unimplemented":
+            return f"{capability} isn't implemented yet."
+        return f"{capability} failed: {result.get('message', result.get('status'))}"
 
     def _build_request(self, turn: "_Turn") -> InferenceRequest:
         """Builds the single chat request for this turn."""

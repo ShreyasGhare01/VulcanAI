@@ -1,35 +1,60 @@
-"""Filesystem interaction skill and manifest blueprint sample."""
+"""Filesystem skill: reads text files inside Vulcan's workspace folder."""
 
+from pathlib import Path
 from typing import Any
 
 from vulcan.agents.framework import ISkill, ITool
 
+# A reply is shown in the chat and saved to the transcript, so keep it to a readable size.
+MAX_CHARS = 4000
+
 
 class ReadFileTool(ITool):
+    def __init__(self, workspace_dir: str) -> None:
+        self.root = Path(workspace_dir).expanduser().resolve()
+
     @property
     def name(self) -> str:
         return "filesystem.read"
 
     @property
     def description(self) -> str:
-        return "Reads files securely off the host's directory structure."
+        return "Reads a text file inside Vulcan's workspace folder."
+
+    def resolve(self, path: str) -> Path | None:
+        """The file's real path if it's inside the workspace, otherwise None.
+
+        Relative paths are taken from the workspace. ".." and symlinks are resolved first, so
+        neither can lead outside it.
+        """
+        target = (self.root / Path(path).expanduser()).resolve()
+        return target if target.is_relative_to(self.root) else None
 
     def execute(self, arguments: dict[str, Any]) -> Any:
-        path = arguments.get("filepath", "")
+        path = str(arguments.get("path", "")).strip().strip("\"'")
         if not path:
-            return "Error: Missing 'filepath' parameter."
+            return "Error: no file path given."
+        target = self.resolve(path)
+        if target is None:
+            return f"Refused: '{path}' is outside the workspace ({self.root})."
         try:
-            with open(path) as f:
-                return f.read()
+            with open(target, encoding="utf-8", errors="replace") as f:
+                text = f.read(MAX_CHARS + 1)
         except Exception as e:
             return f"Error reading file {path}: {e}"
+        if len(text) > MAX_CHARS:
+            text = text[:MAX_CHARS] + "\n[... truncated]"
+        return text
 
 
 class FilesystemSkill(ISkill):
+    def __init__(self, workspace_dir: str) -> None:
+        self.workspace_dir = workspace_dir
+
     @property
     def name(self) -> str:
         return "filesystem"
 
     @property
     def tools(self) -> list[ITool]:
-        return [ReadFileTool()]
+        return [ReadFileTool(self.workspace_dir)]

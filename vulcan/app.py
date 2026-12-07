@@ -24,6 +24,7 @@ from vulcan.core.command_bus import ICommandBus
 from vulcan.core.command_handlers import SystemCommandHandler
 from vulcan.core.container import IServiceContainer
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.permissions import PermissionGate
 from vulcan.core.registry import ICapabilityRegistry
 from vulcan.core.skills_loader import SkillLoader
 from vulcan.memory.interfaces import IMemoryManager
@@ -31,6 +32,7 @@ from vulcan.memory.knowledge_vault import KnowledgeVault
 from vulcan.memory.manager import MemoryManager
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
+from vulcan.skills.filesystem import FilesystemSkill
 from vulcan.utils.logging import get_logger
 
 
@@ -44,6 +46,7 @@ class Core:
     inference_provider: IInferenceProvider
     memory_manager: MemoryManager
     router: CognitiveRouter
+    permissions: PermissionGate
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
 
@@ -117,7 +120,12 @@ def build_core(
 
     # 4. Perform dynamic skills loader scan with explicit injection
     skills_loader = SkillLoader(registry=registry)
-    skills_loader.discover_and_register_all()
+    manifests = skills_loader.discover_and_register_all()
+    # Every skill starts disabled; the HUD toolbox enables them (saved in the workspace).
+    permissions = PermissionGate(
+        registry, manifests, os.path.join(config.app.workspace_dir, "toolbox.json")
+    )
+    tools = {t.name: t.execute for t in FilesystemSkill(config.app.workspace_dir).tools}
 
     # 5. Initialize Persistent Memory Manager & Context
     memory_manager = MemoryManager(
@@ -167,7 +175,7 @@ def build_core(
     router.run_in_background(memory_manager.council.process_pending_queue)
 
     # Setup core system command handlers
-    command_handler = SystemCommandHandler(command_bus, event_bus)
+    command_handler = SystemCommandHandler(command_bus, event_bus, permissions, tools)
     command_handler.initialize_standard_handlers()
 
     return Core(
@@ -177,5 +185,6 @@ def build_core(
         inference_provider=inference_provider,
         memory_manager=memory_manager,
         router=router,
+        permissions=permissions,
         knowledge_vault=knowledge_vault,
     )

@@ -88,6 +88,18 @@ def get_history(core: Core) -> list[dict[str, Any]]:
     ]
 
 
+def get_toolbox(core: Core) -> dict[str, Any]:
+    """Every skill, its declared permissions and whether it's enabled."""
+    return {"type": "toolbox", "skills": core.permissions.list_skills()}
+
+
+def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
+    """Enables or disables a skill (saved across restarts); returns the updated toolbox."""
+    core.permissions.set_enabled(skill, enabled)
+    logger.info(f"Skill {skill!r} {'enabled' if enabled else 'disabled'} from the HUD")
+    return get_toolbox(core)
+
+
 def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
     """Builds the bridge app around an already-built core.
 
@@ -141,6 +153,7 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
         client = _Client(websocket)
         await client.send({"type": "status", **await asyncio.to_thread(get_status, core)})
         await client.send({"type": "history", "turns": await asyncio.to_thread(get_history, core)})
+        await client.send(await asyncio.to_thread(get_toolbox, core))
 
         # Messages wait here in order; one worker per connection takes them one at a time.
         inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -151,6 +164,20 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
                 message = _parse_message(raw)
                 if "error" in message:
                     await client.send({"type": "error", **message["error"]})
+                    continue
+                if message["type"] == "skill_toggle":
+                    # Handled right away, not queued behind replies. Only a client that
+                    # passed the Origin check above can get here.
+                    try:
+                        toolbox = await asyncio.to_thread(
+                            set_skill_enabled, core, message["skill"], message["enabled"]
+                        )
+                    except KeyError as e:
+                        await client.send(
+                            {"type": "error", "id": message["id"], "message": e.args[0]}
+                        )
+                        continue
+                    await client.send(toolbox)
                     continue
                 await inbox.put(message)
         except WebSocketDisconnect:
@@ -190,12 +217,23 @@ def _parse_message(raw: str) -> dict[str, Any]:
     if not isinstance(data, dict):
         return {"error": {"id": None, "message": "Message must be a JSON object."}}
     msg_id = data.get("id")
+    if data.get("type") == "skill_toggle":
+        skill = data.get("skill")
+        enabled = data.get("enabled")
+        if not isinstance(skill, str) or not isinstance(enabled, bool):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "skill_toggle needs a 'skill' name and a boolean 'enabled'.",
+                }
+            }
+        return {"type": "skill_toggle", "id": msg_id, "skill": skill, "enabled": enabled}
     if data.get("type") != "user_message":
         return {"error": {"id": msg_id, "message": f"Unknown message type: {data.get('type')!r}."}}
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return {"error": {"id": msg_id, "message": "user_message needs a non-empty 'text'."}}
-    return {"id": msg_id, "text": text}
+    return {"type": "user_message", "id": msg_id, "text": text}
 
 
 async def _process_messages(

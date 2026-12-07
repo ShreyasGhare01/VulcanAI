@@ -14,8 +14,8 @@ python -m vulcan.server           # http://127.0.0.1:8765
 ```
 
 Open http://127.0.0.1:8765 for the browser HUD: streamed chat, a live "forging" timer while the
-model works on its first token, telemetry (model, latency, recalled memories, queue) and optional
-voice input and read-aloud where the browser supports them.
+model works on its first token, telemetry (model, latency, recalled memories, queue), a toolbox of skills you can switch on and
+off, and optional voice input and read-aloud where the browser supports them.
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -46,12 +46,24 @@ All messages are JSON objects with a `type`.
   strings are recommended.
 - `text` must be a non-empty string.
 
+```json
+{"type": "skill_toggle", "id": "skill-1", "skill": "filesystem", "enabled": true}
+```
+
+- Enables or disables a skill. The choice is saved (`<workspace>/toolbox.json`) and survives a
+  restart. The server answers with a fresh `toolbox` message, or an `error` with this `id` for an
+  unknown skill or a non-boolean `enabled`.
+- Handled as soon as it arrives, not queued behind replies.
+- Only clients that passed the Origin check can send it, so a web page on another site can't
+  switch a skill on.
+
 ### Server → client
 
 | Message | When |
 |---|---|
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
+| `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}]}` | Once, right after `history`, and in answer to each `skill_toggle`. Every discovered skill, its declared permissions and whether it's enabled. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |
@@ -109,5 +121,20 @@ The bridge exposes a local model and personal memory, so it only talks to this m
 The idea of refusing non-local origins comes from adewaskar/jarvis; no code was copied.
 
 There is no authentication: any local process can connect. That matches the current single-user,
-single-machine setup. Consequential actions still need approval in the backend (CLAUDE.md), and the
-bridge exposes none yet.
+single-machine setup.
+
+## Skill permissions
+
+The rules are enforced in the backend (`vulcan/core/permissions.py`), in the one handler that runs
+tools (`ExecuteCapability` on the command bus), so they hold whatever sends the command:
+
+1. **Every skill starts disabled.** A capability of a disabled skill is refused.
+2. **Only read-only permissions can run on an enabled skill alone.** A permission is
+   `<area>.<action>`; only the action `read` counts as read-only. Anything else (write, delete,
+   shell, network, ...) is consequential and needs per-action approval. That approval flow doesn't
+   exist yet, so consequential capabilities are always refused.
+3. **`filesystem.read` stays inside the workspace** (`VULCAN_APP_WORKSPACE_DIR`). Absolute paths,
+   `..` and symlinks that lead outside it are refused. Files are cut off at 4000 characters.
+
+Today the only skill is `filesystem`, which declares `filesystem.read`. Once enabled, "read file
+plan.txt" in the chat returns the file's text as the reply, without a model call.

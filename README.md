@@ -39,7 +39,7 @@ Current AI assistants suffer from fundamental architectural limitations:
 ### The Vulcan Solution
 
 Vulcan addresses these problems directly by introducing a formal **Cognitive Architecture**:
-*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and capability routing. (Skills declare the permissions they need in their manifests; enforcing them, with user approval for consequential actions, isn't implemented yet.)
+*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and capability routing. (Skills declare their permissions in their manifests, and the backend enforces them: every skill starts disabled until you switch it on in the HUD toolbox, and only read-only permissions run. Anything consequential, such as writes, deletes, shell or network, is refused, because the per-action approval prompt isn't built yet. The one skill today, `filesystem`, only reads files inside the workspace folder.)
 *   A **Multi-Domain Memory Manager** that separates short-term working state from permanent knowledge, historical logs, and the user’s personal Obsidian-backed notebook.
 *   A **Decoupled Messaging Infrastructure** using an asynchronous Event Bus for system-wide notifications and a synchronous Command Bus for strict instruction-handler routing.
 *   A **Local-First Ecosystem** built on open technologies like Ollama and PySide6, ensuring complete offline availability, deterministic latency, and rock-solid privacy.
@@ -186,7 +186,7 @@ Vulcan enforces a rigorous documentation hierarchy located in `docs/architecture
 Our engineering stack is chosen strictly for local performance, extreme reliability, and structural type-safety:
 
 *   **Core Language:** Python (3.12+) for rapid system-level integration, robust asynchronous handling, and standard library interfaces.
-*   **Interface:** A browser HUD served by a local FastAPI + WebSocket bridge: run `python -m vulcan.server` and open http://127.0.0.1:8765 (see [bridge_protocol.md](docs/architecture/bridge_protocol.md)). Replies stream token by token. The older PySide6 (Qt for Python) desktop window still works but is being retired.
+*   **Interface:** A browser HUD served by a local FastAPI + WebSocket bridge: run `python -m vulcan.server` and open http://127.0.0.1:8765 (see [bridge_protocol.md](docs/architecture/bridge_protocol.md)). Replies stream token by token. A toolbox panel lists the skills and their declared permissions and switches them on or off (saved across restarts). The older PySide6 (Qt for Python) desktop window still works but is being retired.
 *   **Local LLM Orchestration:** Ollama over its HTTP API (synchronous `httpx`; streaming replies are read chunk by chunk). The default model is a CPU-friendly Qwen3 4B instruct build.
 *   **Relational Storage:** SQLite (accessed via the standard library `sqlite3` directly to ensure zero dependency overhead and strict query control) for the memory catalog, the retry queue for memory extraction and the saved chat transcript. A Life Log table exists but the cognitive loop doesn't write to it yet.
 *   **Vector Database:** ChromaDB to store and retrieve semantic knowledge representations and contextual embeddings locally.

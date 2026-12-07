@@ -30,10 +30,12 @@ memory extraction for the last reply finish before exiting.
 | `GET /?token=...` | Signs the browser in: sets the access cookie and redirects (303) to `/`, so the token leaves the address bar. A wrong token gets 401. |
 | `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
-| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` for a signed-in client; otherwise HTTP 401. |
+| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
 
 `pending_memory` is the number of turns waiting in the offline memory queue (turns whose memory
-extraction failed and will be retried, at most 3 times).
+extraction failed and will be retried, at most 3 times). `memories` counts long-term memories,
+`saved_turns` the saved chat exchanges, and `db_bytes` is the SQLite database's size on disk.
+`life_log` holds the latest 8 Life Log entries, newest first (`timestamp` in Unix seconds).
 
 ## WebSocket `/ws`
 
@@ -84,7 +86,7 @@ All messages are JSON objects with a `type`.
 
 | Message | When |
 |---|---|
-| `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
+| `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0, ...}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}]}` | Once, right after `history`, and in answer to each `skill_toggle`. Every discovered skill, its declared permissions and whether it's enabled. |
 | `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "timeout_s": 60, "expires_at": 1765000060.0}` | A consequential capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `expires_at` is Unix seconds. |

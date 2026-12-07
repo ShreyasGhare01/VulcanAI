@@ -25,7 +25,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │   Phase 3: Skills & Capability Fmwk    │  ⬜ Planned
+                      │   Phase 3: Skills & Capability Fmwk    │  🚧 In Progress
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -130,6 +130,13 @@ Develop Vulcan's primary reasoning loop. Create a model-provider abstraction lay
 ### Status
 🚧 In Progress
 
+Done: SQLite storage (memory catalog, saved conversations, retry queue), ChromaDB search, the
+user's Obsidian vault as a read-only knowledge source, the Life Log (capabilities run or refused,
+skill toggles, memories saved), a history budget that keeps each request to the newest ~6,000
+characters of conversation, and memory counts, database size and the latest Life Log entries in
+the HUD. Not done: a memory consolidation service (summaries, reflection memory), vector-store
+metrics in the HUD, and writing to the user's vault through verified transactions.
+
 ### Objective
 Implement the multi-domain memory framework, enabling long-term persistence across user sessions. Bridge semantic vector search (ChromaDB) with relational timeline logs (SQLite) and establish a respectful, non-destructive bridge to the user's personal Obsidian knowledge vault.
 
@@ -159,7 +166,16 @@ Implement the multi-domain memory framework, enabling long-term persistence acro
 ## Phase 3 — Skills & Capability Framework
 
 ### Status
-⬜ Planned
+🚧 In Progress
+
+Done: skill packages discovered from `manifest.json` and validated (supported
+`manifest_version`, `<area>.<action>` permissions and capabilities, unique names matching their
+folder); backend permission checks with a HUD toolbox (every skill off by default); a per-use
+approve/deny pop-up in the HUD for any consequential permission (denied on timeout, with no HUD,
+and at shutdown); `filesystem.read` and `filesystem.write` (create or append, workspace only)
+skills, triggered by fixed phrases ("read file …", "write file …: …", "append to file …: …"). Not
+done: the model choosing tools itself (native tool calling), git, browser search and terminal
+skills.
 
 ### Objective
 Transition Vulcan from a conversational system into an actionable desktop tool. Allow the Cognitive Router and Planner to select, permission-gate, and invoke local system capabilities through the unified Command Bus.

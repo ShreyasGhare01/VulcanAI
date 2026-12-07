@@ -172,10 +172,12 @@ Done: skill packages discovered from `manifest.json` and validated (supported
 `manifest_version`, `<area>.<action>` permissions and capabilities, unique names matching their
 folder); backend permission checks with a HUD toolbox (every skill off by default); a per-use
 approve/deny pop-up in the HUD for any consequential permission (denied on timeout, with no HUD,
-and at shutdown); `filesystem.read` and `filesystem.write` (create or append, workspace only)
-skills, triggered by fixed phrases ("read file …", "write file …: …", "append to file …: …"). Not
-done: the model choosing tools itself (native tool calling), git, browser search and terminal
-skills.
+and at shutdown); four first-party skills, triggered by fixed phrases: `filesystem` ("read file
+…"), `filewriter` ("write file …: …", "append to file …: …", workspace only, asks each time),
+`git` (read-only "git status/log/branches" for repositories listed in `VULCAN_GIT_REPOS`) and
+`terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit). Not done: the
+model choosing tools itself (native tool calling) and a browser search skill (it would send your
+queries to a search service, so it needs a decision on which one).
 
 ### Objective
 Transition Vulcan from a conversational system into an actionable desktop tool. Allow the Cognitive Router and Planner to select, permission-gate, and invoke local system capabilities through the unified Command Bus.

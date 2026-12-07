@@ -3,109 +3,92 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vulcan Bridge</title>
+<meta name="color-scheme" content="dark">
+<title>VULCAN</title>
 <link rel="icon" href="data:,">
-<!-- Placeholder test page for the bridge. The real HUD replaces it in step 3. -->
-<style>
-  :root { --red: #e0242f; --dim: #7a1218; --text: #e8e8e8; --muted: #8a8a8a; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #000; color: var(--text);
-         font: 15px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
-         display: flex; flex-direction: column; height: 100vh; }
-  header { display: flex; justify-content: space-between; align-items: baseline;
-           padding: 12px 20px; border-bottom: 1px solid var(--dim); }
-  h1 { margin: 0; font-size: 16px; letter-spacing: 0.3em; color: var(--red); }
-  #status, #ttft { color: var(--muted); font-size: 13px; }
-  #ttft b { color: var(--red); font-weight: normal; }
-  #log { flex: 1; overflow-y: auto; padding: 16px 20px; }
-  .msg { margin: 0 0 14px; white-space: pre-wrap; }
-  .who { color: var(--red); margin-right: 8px; }
-  .user .who { color: var(--muted); }
-  .error { color: var(--red); }
-  .meta { color: var(--muted); font-size: 12px; }
-  form { display: flex; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--dim); }
-  input { flex: 1; background: #0b0b0b; color: var(--text); border: 1px solid var(--dim);
-          padding: 10px; font: inherit; outline: none; }
-  input:focus { border-color: var(--red); }
-  button { background: var(--red); color: #000; border: 0; padding: 0 18px; font: inherit;
-           cursor: pointer; }
-  button:disabled { background: var(--dim); cursor: default; }
-</style>
+<link rel="stylesheet" href="/static/hud.css">
 </head>
-<body>
-<header>
-  <h1>VULCAN</h1>
-  <span id="ttft">time to first token: <b id="ttft-value">-</b></span>
-  <span id="status">connecting...</span>
-</header>
-<main id="log"></main>
-<form id="form">
-  <input id="input" autocomplete="off" placeholder="Message Vulcan" autofocus>
-  <button id="send" disabled>Send</button>
-</form>
-<script>
-  const log = document.getElementById("log");
-  const input = document.getElementById("input");
-  const send = document.getElementById("send");
-  const statusEl = document.getElementById("status");
-  const ttftEl = document.getElementById("ttft-value");
-  const replies = {};   // message id -> { body, sentAt, firstTokenAt }
-  let nextId = 1;
+<body class="state-offline">
+<div class="hud">
+  <header class="topbar">
+    <div class="brand">
+      <span class="wordmark">VULCAN</span>
+      <span class="subtitle">FORGE INTERFACE</span>
+    </div>
+    <div class="link" id="link" role="status">
+      <span class="link-dot"></span><span id="link-text">OFFLINE</span>
+    </div>
+    <time class="clock" id="clock">--:--:--</time>
+  </header>
 
-  function addLine(cls, who, text) {
-    const div = document.createElement("div");
-    div.className = "msg " + cls;
-    const label = document.createElement("span");
-    label.className = "who";
-    label.textContent = who;
-    const body = document.createElement("span");
-    body.textContent = text;
-    div.append(label, body);
-    log.append(div);
-    log.scrollTop = log.scrollHeight;
-    return div;
-  }
+  <aside class="telemetry" aria-label="Telemetry">
+    <section class="panel">
+      <h2>Link</h2>
+      <dl>
+        <dt>Bridge</dt><dd id="t-link">offline</dd>
+        <dt>Ollama</dt><dd id="t-ollama">-</dd>
+        <dt>Model</dt><dd id="t-model">-</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2>Last reply</h2>
+      <dl>
+        <dt>First token</dt><dd id="t-ttft">-</dd>
+        <dt>Total</dt><dd id="t-total">-</dd>
+        <dt>Chunks</dt><dd id="t-chunks">-</dd>
+        <dt>Recalled</dt><dd id="t-recall">-</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2>Queue</h2>
+      <dl>
+        <dt>Waiting</dt><dd id="t-waiting">0</dd>
+        <dt>Memory retry</dt><dd id="t-pending">-</dd>
+      </dl>
+    </section>
+    <section class="panel">
+      <h2>Session</h2>
+      <dl>
+        <dt>Messages</dt><dd id="t-messages">0</dd>
+        <dt>Uptime</dt><dd id="t-uptime">00:00</dd>
+      </dl>
+    </section>
+  </aside>
 
-  const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => { send.disabled = false; };
-  ws.onclose = () => { statusEl.textContent = "disconnected"; send.disabled = true; };
-  ws.onmessage = (event) => {
-    const m = JSON.parse(event.data);
-    const r = replies[m.id];
-    if (m.type === "status") {
-      statusEl.textContent = `${m.model} · Ollama ${m.ollama_online ? "online" : "offline"}` +
-        ` · ${m.pending_memory} pending`;
-    } else if (m.type === "reply_start") {
-      r.line = addLine("vulcan", "VULCAN", "");
-      r.body = r.line.lastChild;
-    } else if (m.type === "token") {
-      if (r.firstTokenAt === undefined) {
-        r.firstTokenAt = performance.now();
-        ttftEl.textContent = `${Math.round(r.firstTokenAt - r.sentAt)} ms`;
-      }
-      r.body.textContent += m.text;
-      log.scrollTop = log.scrollHeight;
-    } else if (m.type === "reply_end") {
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const t = m.metrics;
-      meta.textContent = `first token ${t.time_to_first_token_ms} ms · total ${t.total_ms} ms`;
-      r.line.append(meta);
-    } else if (m.type === "error") {
-      addLine("error", "ERROR", m.message);
-    }
-  };
+  <main class="stage">
+    <div class="core-wrap" aria-hidden="true">
+      <svg class="core" id="core" viewBox="0 0 200 200">
+        <defs>
+          <radialGradient id="ember-heat" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#fff3d6"/>
+            <stop offset="22%" stop-color="#ffb347"/>
+            <stop offset="55%" stop-color="#ff5a1f"/>
+            <stop offset="85%" stop-color="#b3121b"/>
+            <stop offset="100%" stop-color="#b3121b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle class="halo" cx="100" cy="100" r="98"/>
+        <g class="spin spin-slow"><circle class="ring ring-dash" cx="100" cy="100" r="92"/></g>
+        <g class="spin spin-rev"><circle class="ring ring-arcs" cx="100" cy="100" r="78"/></g>
+        <g class="spin spin-mid"><circle class="ring ring-ticks" cx="100" cy="100" r="66"/></g>
+        <circle class="ring ring-inner" cx="100" cy="100" r="52"/>
+        <circle class="ember" cx="100" cy="100" r="40"/>
+      </svg>
+      <div class="core-label" id="core-label">OFFLINE</div>
+    </div>
 
-  document.getElementById("form").onsubmit = (event) => {
-    event.preventDefault();
-    const text = input.value.trim();
-    if (!text) return;
-    const id = String(nextId++);
-    replies[id] = { sentAt: performance.now() };
-    addLine("user", "YOU", text);
-    ws.send(JSON.stringify({ type: "user_message", id, text }));
-    input.value = "";
-  };
-</script>
+    <section class="transcript" id="log" aria-live="polite" aria-label="Conversation"></section>
+
+    <form class="composer" id="composer" autocomplete="off">
+      <textarea id="input" rows="1" placeholder="Speak to the forge..." aria-label="Message"></textarea>
+      <button type="button" class="tool" id="mic" aria-pressed="false" hidden
+        title="Speak a message. Your browser's speech service may send audio to the cloud.">Mic</button>
+      <button type="button" class="tool" id="speak" aria-pressed="false" hidden
+        title="Read replies aloud (Esc stops)">Voice</button>
+      <button type="submit" id="send" disabled>Send</button>
+    </form>
+  </main>
+</div>
+<script src="/static/hud.js" defer></script>
 </body>
 </html>

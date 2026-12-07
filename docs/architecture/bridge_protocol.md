@@ -13,8 +13,9 @@ ollama serve                      # if Ollama isn't already running
 python -m vulcan.server           # http://127.0.0.1:8765
 ```
 
-Open http://127.0.0.1:8765 for the placeholder test page (a chat log with streamed tokens and a
-time-to-first-token readout). It will be replaced by the real HUD.
+Open http://127.0.0.1:8765 for the browser HUD: streamed chat, a live "forging" timer while the
+model works on its first token, telemetry (model, latency, recalled memories, queue) and optional
+voice input and read-aloud where the browser supports them.
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -23,7 +24,8 @@ memory extraction for the last reply finish before exiting.
 
 | Method and path | Response |
 |---|---|
-| `GET /` | The placeholder test page (`vulcan/bridge/static/index.html`). |
+| `GET /` | The HUD (`vulcan/bridge/static/index.html`). |
+| `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
 | `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` |
 
@@ -51,13 +53,14 @@ All messages are JSON objects with a `type`.
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
-| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9}}` | The reply is complete. |
+| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2}}` | The reply is complete. |
 | `{"type": "error", "id": "42", "message": "..."}` | The reply failed (e.g. Ollama went away mid-reply). No `reply_end` follows. Tokens already sent stay valid but the reply is incomplete. |
 
 Notes:
 
 - Metrics are measured on the server from `reply_start`, so they exclude time spent waiting in the
   queue. `time_to_first_token_ms` is `null` if the reply had no text.
+- `memory_hits` is how many long-term memories were recalled into the prompt for this reply.
 - Replies that don't come from the model arrive as ordinary tokens followed by `reply_end`. The
   main one is `"Local model unavailable. Please verify Ollama is running."` when Ollama is down
   before the reply starts; check `status.ollama_online` to tell the two apart.

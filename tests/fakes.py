@@ -1,9 +1,11 @@
-"""Shared test doubles: a scripted inference provider and an empty Chroma service."""
+"""Shared test doubles: a scripted inference provider, an empty Chroma service and a
+context provider that "recalls" fixed memories."""
 
 import threading
 from collections.abc import Iterator
 from typing import Any
 
+from vulcan.cognition.context import ContextPiece, IContextProvider
 from vulcan.core.exceptions import ModelError
 from vulcan.services.chroma import IChromaService
 from vulcan.services.inference import (
@@ -97,3 +99,22 @@ class EmptyChroma(IChromaService):
     def delete_collection(self, name: str) -> bool:
         _ = name
         return False
+
+
+class RecalledMemories(IContextProvider):
+    """Adds `count` long-term memories, plus one unrelated piece, to every prompt."""
+
+    def __init__(self, count: int) -> None:
+        self.count = count
+
+    @property
+    def name(self) -> str:
+        return "recalled_memories"
+
+    def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
+        _ = session_id, kwargs
+        pieces = [
+            ContextPiece(source=self.name, type="long_term_knowledge", content=f"memory {i}")
+            for i in range(self.count)
+        ]
+        return pieces + [ContextPiece(source=self.name, type="status", content="ok")]

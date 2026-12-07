@@ -333,6 +333,10 @@ class CognitiveRouter:
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
                 "latency_ms": (time.perf_counter() - start_time) * 1000.0,
+                # Long-term memories that were put into this turn's prompt.
+                "memory_hits": sum(
+                    1 for p in turn.context_pieces if p.type == "long_term_knowledge"
+                ),
             },
             latency_ms=(time.perf_counter() - start_time) * 1000.0,
             planner_decision=turn.decision.decision_type.value,

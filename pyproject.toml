@@ -76,5 +76,5 @@ filterwarnings = [
 include = ["vulcan*"]
 
 [tool.setuptools.package-data]
-# The bridge serves its test page from inside the package.
-"vulcan.bridge" = ["static/*.html"]
+# The bridge serves the browser HUD from inside the package.
+"vulcan.bridge" = ["static/*.html", "static/*.css", "static/*.js"]

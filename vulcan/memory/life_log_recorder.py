@@ -1,0 +1,109 @@
+"""Writes Vulcan's milestones to the Life Log (Constitution, Article VIII).
+
+The Life Log is a record of what Vulcan did and decided, not a debug log and not the chat
+transcript (that is saved separately). It listens on the event bus for:
+
+- a capability that ran, or was refused or failed (and why);
+- a memory the Memory Council saved or updated, or a turn it gave up extracting from.
+
+Chat replies themselves aren't logged. Writes go through `run` (the router's background
+worker), so logging never delays a reply.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+from vulcan.core.event_bus import IEventBus
+from vulcan.events import Event
+from vulcan.memory.interfaces import ILifeLogMemory
+from vulcan.utils.logging import get_logger
+
+logger = get_logger("life_log")
+
+
+class LifeLogRecorder:
+    def __init__(
+        self,
+        event_bus: IEventBus,
+        life_log: ILifeLogMemory,
+        run: Callable[[Callable[[], None]], None],
+    ) -> None:
+        self.life_log = life_log
+        self.run = run
+        event_bus.subscribe("Command.Executed", self._on_command_executed)
+        event_bus.subscribe("Capability.ExecutionFailed", self._on_capability_failed)
+        event_bus.subscribe("MemoryStored", self._on_memory_saved)
+        event_bus.subscribe("MemoryUpdated", self._on_memory_saved)
+        event_bus.subscribe("Memory.ExtractionAbandoned", self._on_extraction_abandoned)
+
+    def record(
+        self,
+        subsystem: str,
+        action: str,
+        result: str,
+        summary: str,
+        correlation_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        """Queues one Life Log entry. Never raises: a failed log write mustn't break a turn."""
+
+        def write() -> None:
+            try:
+                self.life_log.log_event(
+                    subsystem, action, result, summary, correlation_id, metadata or {}
+                )
+            except Exception as e:
+                logger.error(f"Couldn't write Life Log entry {action!r}: {e}")
+
+        try:
+            self.run(write)
+        except RuntimeError:
+            write()  # The background worker has shut down: write it here instead.
+
+    def _on_command_executed(self, event: Event) -> None:
+        capability = event.data.get("capability")
+        if event.data.get("command") != "ExecuteCapability" or not capability:
+            return
+        self.record(
+            "capabilities",
+            f"Ran {capability}",
+            "ok",
+            f"The '{capability}' capability ran.",
+            event.correlation_id,
+            {"capability": capability},
+        )
+
+    def _on_capability_failed(self, event: Event) -> None:
+        capability = event.data.get("capability", "?")
+        reason = str(event.data.get("reason", ""))
+        self.record(
+            "capabilities",
+            f"Did not run {capability}",
+            "refused",
+            reason or f"The '{capability}' capability didn't run.",
+            event.correlation_id,
+            {"capability": capability, "session_id": event.data.get("session_id")},
+        )
+
+    def _on_memory_saved(self, event: Event) -> None:
+        title = event.data.get("title", "?")
+        updated = event.name == "MemoryUpdated"
+        self.record(
+            "memory",
+            f"{'Updated' if updated else 'Saved'} memory: {title}",
+            "ok",
+            f"The Memory Council {'updated' if updated else 'saved'} '{title}' "
+            f"(version {event.data.get('version', 1)}).",
+            event.correlation_id,
+            {"uuid": event.data.get("uuid"), "version": event.data.get("version")},
+        )
+
+    def _on_extraction_abandoned(self, event: Event) -> None:
+        self.record(
+            "memory",
+            "Gave up extracting memories from a turn",
+            "abandoned",
+            "Memory extraction for one turn failed too many times, so it was dropped.",
+            event.correlation_id,
+            dict(event.data),
+        )

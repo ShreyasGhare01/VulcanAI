@@ -86,7 +86,7 @@ Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protoc
 
 Known leftovers, not urgent:
 - Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
-- The Life Log isn't written by the cognitive loop yet.
+- The Life Log (`memory/life_log_recorder.py`) records capabilities run or refused, skill toggles and memories saved; nothing shows it in the HUD yet (it's in SQLite and `LifeLog/Life_Log_Timeline.md` in Vulcan's own memory vault).
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
 - Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).

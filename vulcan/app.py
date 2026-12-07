@@ -29,6 +29,7 @@ from vulcan.core.registry import ICapabilityRegistry
 from vulcan.core.skills_loader import SkillLoader
 from vulcan.memory.interfaces import IMemoryManager
 from vulcan.memory.knowledge_vault import KnowledgeVault
+from vulcan.memory.life_log_recorder import LifeLogRecorder
 from vulcan.memory.manager import MemoryManager
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
@@ -47,6 +48,7 @@ class Core:
     memory_manager: MemoryManager
     router: CognitiveRouter
     permissions: PermissionGate
+    life_log: LifeLogRecorder
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
 
@@ -171,6 +173,11 @@ def build_core(
         disable_thinking=config.model.disable_thinking,
     )
 
+    # Milestones (capabilities run or refused, memories saved) go to the Life Log.
+    life_log = LifeLogRecorder(
+        event_bus, memory_manager.get_life_log_memory(), router.run_in_background
+    )
+
     # Drain the offline memory queue in the background so startup isn't blocked by model calls.
     router.run_in_background(memory_manager.council.process_pending_queue)
 
@@ -186,5 +193,6 @@ def build_core(
         memory_manager=memory_manager,
         router=router,
         permissions=permissions,
+        life_log=life_log,
         knowledge_vault=knowledge_vault,
     )

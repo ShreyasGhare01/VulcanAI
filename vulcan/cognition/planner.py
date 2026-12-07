@@ -73,6 +73,32 @@ class Planner:
                     reasoning=f"Heuristic mapped user intent directly to filesystem.write ({mode}).",
                 )
 
+        # Git (read-only): "git status|log|branches [repo]".
+        for verb in ("status", "log", "branches"):
+            phrase = f"git {verb}"
+            if cleaned.lower() == phrase or cleaned.lower().startswith(phrase + " "):
+                return PlannerDecision(
+                    decision_type=DecisionType.EXECUTE_CAPABILITY,
+                    capability_name="ExecuteCapability",
+                    arguments={"capability": f"git.{verb}", "repo": cleaned[len(phrase) :].strip()},
+                    reasoning=f"Heuristic mapped user intent directly to git.{verb}.",
+                )
+
+        # Terminal: "run command: <command>". The capability handler asks the user to approve it.
+        if cleaned.lower().startswith("run command:"):
+            command = cleaned[len("run command:") :].strip()
+            if not command:
+                return PlannerDecision(
+                    decision_type=DecisionType.REJECT_REQUEST,
+                    reasoning="Say it as 'run command: <command>'.",
+                )
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments={"capability": "shell.run", "command": command},
+                reasoning="Heuristic mapped user intent directly to shell.run.",
+            )
+
         # --- 2. Default: answer directly ---
         # There is no LLM planning call: on CPU-only hardware every model call costs seconds,
         # so each message gets exactly one (the reply). Tool selection will move into that same

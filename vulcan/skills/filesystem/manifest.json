@@ -3,7 +3,7 @@
   "name": "filesystem",
   "version": "0.1.0",
   "author": "Vulcan Core",
-  "description": "Reads text files in Vulcan's workspace folder.",
+  "description": "Reads text files in Vulcan's workspace folder. Say \"read file <path>\".",
   "required_permissions": [
     "filesystem.read"
   ],

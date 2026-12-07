@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "terminal",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Runs one shell command in Vulcan's workspace folder after you approve it. Say \"run command: <command>\". Stopped after 60 seconds.",
+  "required_permissions": [
+    "shell.exec"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "shell.run"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

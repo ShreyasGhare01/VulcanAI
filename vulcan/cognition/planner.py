@@ -5,6 +5,32 @@ from typing import Any
 from vulcan.cognition.models import DecisionType, PlannerDecision
 from vulcan.services.inference import IInferenceProvider
 
+# Phrases that ask Vulcan to read the screen. A question can follow after ":" (or ",").
+SCREEN_PHRASES = (
+    "read my screen",
+    "read the screen",
+    "explain my screen",
+    "explain the screen",
+    "look at my screen",
+    "what's on my screen",
+    "what is on my screen",
+    "what am i looking at",
+)
+
+
+def _screen_request(text: str) -> str | None:
+    """The question if text asks to read the screen ("" for none), otherwise None."""
+    lowered = text.lower().replace("\u2019", "'")
+    for phrase in SCREEN_PHRASES:
+        if not lowered.startswith(phrase):
+            continue
+        rest = text[len(phrase) :].strip()
+        if not rest.strip("?.!"):
+            return ""
+        if rest[0] in ":,":
+            return rest[1:].strip()
+    return None
+
 
 class Planner:
     """Routes messages with deterministic rules; anything unmatched is answered directly."""
@@ -109,6 +135,17 @@ class Planner:
                     arguments={"capability": "web.search", "query": cleaned[len(prefix) :]},
                     reasoning="Heuristic mapped user intent directly to web.search.",
                 )
+
+        # Screen: "read my screen" (optionally ": <question>") reads the window in front and the
+        # model explains it. The capability handler asks the user to approve each read.
+        screen_question = _screen_request(cleaned)
+        if screen_question is not None:
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments={"capability": "screen.read", "question": screen_question},
+                reasoning="Heuristic mapped user intent directly to screen.read.",
+            )
 
         # --- 2. Default: answer directly ---
         # There is no LLM planning call: on CPU-only hardware every model call costs seconds,

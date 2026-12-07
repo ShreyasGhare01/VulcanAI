@@ -119,3 +119,17 @@ class TaskInfo(BaseModel):
     name: str
     status: str
     assigned_agent: str | None = None
+
+
+class AskModel(BaseModel):
+    """A tool result for the model to answer from, instead of text shown to the user as-is.
+
+    The router sends `prompt` in place of the user's message in that turn's one model call (with
+    no tools offered), so a typed command such as "read my screen" still costs a single call.
+    `summary` says what the tool did, for the Life Log. Unless `remember` is True, nothing from
+    the reply goes to long-term memory (the prompt may hold private text, such as the screen's).
+    """
+
+    prompt: str
+    summary: str
+    remember: bool = False

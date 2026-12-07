@@ -69,7 +69,8 @@ class LifeLogRecorder:
             "capabilities",
             f"Ran {capability}",
             "ok",
-            f"The '{capability}' capability ran" + (", picked by Vulcan." if by_model else "."),
+            str(event.data.get("summary") or "")
+            or f"The '{capability}' capability ran" + (", picked by Vulcan." if by_model else "."),
             event.correlation_id,
             {"capability": capability, "chosen_by_model": by_model},
         )

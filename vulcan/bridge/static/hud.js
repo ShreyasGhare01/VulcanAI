@@ -15,6 +15,7 @@ const ui = {
   mic: $("mic"),
   speak: $("speak"),
   claude: $("claude"),
+  screen: $("screen"),
 };
 
 const state = {
@@ -110,6 +111,7 @@ function setLink(kind, text) {
   document.getElementById("link").dataset.state = kind;
   ui.send.disabled = kind !== "online";
   ui.claude.disabled = kind !== "online";
+  ui.screen.disabled = kind !== "online";
 }
 
 // ---------- connection ----------
@@ -560,6 +562,18 @@ function copyText(text) {
 
 ui.claude.addEventListener("click", requestHandoff);
 
+// ---------- read the screen ----------
+// Sends "read my screen" (with the typed text as the question). The server asks for approval,
+// then waits a few seconds so the user can bring the window to read to the front.
+
+ui.screen.addEventListener("click", () => {
+  const question = ui.input.value.trim();
+  if (sendMessage(question ? `read my screen: ${question}` : "read my screen")) {
+    ui.input.value = "";
+    autoGrow();
+  }
+});
+
 function autoGrow() {
   ui.input.style.height = "auto";
   ui.input.style.height = `${Math.min(ui.input.scrollHeight, 160)}px`;
@@ -757,6 +771,10 @@ function approvalResolved(m) {
     const why = { answered: "", timeout: " (no answer in time)", no_one_to_ask: "", shutdown: " (Vulcan shut down)" };
     const line = addLine("approval", "ACTION", `${request.capability} ${m.approved ? "approved" : "denied"}${why[m.reason] || ""}`);
     line.classList.add(m.approved ? "approved" : "denied");
+    if (m.approved && request.capability === "screen.read") {
+      const secs = Number((request.arguments || {}).delay_seconds ?? 3);
+      setMeta(line, `switch to the window you want read - reading it in ${secs}s`);
+    }
   }
   showApproval();
 }

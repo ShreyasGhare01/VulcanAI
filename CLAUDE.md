@@ -88,9 +88,7 @@ Known leftovers, not urgent:
 - Saved conversations are for display only: after a restart the HUD shows the last 50 exchanges, but the model's context starts empty (facts carry over through long-term memory).
 - The Life Log isn't written by the cognitive loop yet.
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
-- `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
-- Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).
+- mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
 - The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
 - No per-action approval flow yet (server asks, HUD shows approve/deny), so consequential capabilities are always refused. No skill needs one today.
-- The prompt's capability list (`AvailableCapabilitiesProvider`) still lists disabled skills' capabilities.
 - The PySide6 UI still uses the non-streaming `process_input`.

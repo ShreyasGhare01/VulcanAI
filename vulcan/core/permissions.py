@@ -3,8 +3,7 @@
 Rules (CLAUDE.md): every skill starts disabled, and a consequential action needs the user's
 approval. A permission is "<area>.<action>" (e.g. "filesystem.read"). Only read-only actions
 can run on an enabled skill alone; any other action (write, delete, shell, network, ...) is
-consequential. There is no per-action approval flow yet, so consequential capabilities are
-always refused.
+consequential and also needs the user's approval for each use (see vulcan/core/approvals.py).
 """
 
 import json
@@ -84,14 +83,21 @@ class PermissionGate:
                 f"The '{providers[0]}' skill is disabled. Enable it in the HUD toolbox to "
                 f"allow '{capability}'."
             )
-        manifest = self.manifests[enabled[0]]
-        consequential = [p for p in manifest.required_permissions if is_consequential(p)]
-        if consequential:
-            return (
-                f"'{capability}' needs approval for {', '.join(consequential)}, and per-action "
-                "approval isn't available yet."
-            )
         return None
+
+    def approval_needed(self, capability: str) -> list[str]:
+        """The consequential permissions a capability may use: if any, each use needs the
+        user's approval. Empty only for read-only capabilities.
+
+        Fails closed: it looks at every skill that provides the capability, enabled or not,
+        so neither a toggle between check() and this call nor a second provider can skip the
+        question. A provider with no manifest counts as consequential."""
+        needed: list[str] = []
+        for provider in self.registry.get_providers(capability):
+            manifest = self.manifests.get(provider)
+            permissions = manifest.required_permissions if manifest else [f"{provider}.unknown"]
+            needed += [p for p in permissions if is_consequential(p) and p not in needed]
+        return needed
 
     def list_skills(self) -> list[dict[str, Any]]:
         """Every discovered skill, its declared permissions and whether it's enabled."""

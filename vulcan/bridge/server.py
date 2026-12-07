@@ -196,6 +196,23 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
     # across all connections, in the order they arrive.
     turn_lock = asyncio.Lock()
 
+    # Connected HUDs, so an approval request (raised on a worker thread) reaches every open tab.
+    clients: set[_Client] = set()
+    loop_holder: dict[str, asyncio.AbstractEventLoop] = {}
+
+    def deliver(message: dict[str, Any]) -> bool:
+        """Sends a message to every connected HUD from any thread. False if none is connected,
+        in which case an approval request is denied straight away."""
+        loop = loop_holder.get("loop")
+        targets = [c for c in list(clients) if c.connected]
+        if loop is None or loop.is_closed() or not targets:
+            return False
+        for c in targets:
+            asyncio.run_coroutine_threadsafe(c.send(message), loop)
+        return True
+
+    core.approvals.set_listener(deliver)
+
     @app.get("/", response_model=None)
     async def index(request: Request) -> Response:
         given = request.query_params.get("token")
@@ -242,6 +259,11 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
         await client.send({"type": "status", **await asyncio.to_thread(get_status, core)})
         await client.send({"type": "history", "turns": await asyncio.to_thread(get_history, core)})
         await client.send(await asyncio.to_thread(get_toolbox, core))
+        loop_holder["loop"] = asyncio.get_running_loop()
+        clients.add(client)
+        # A reloaded HUD shows requests that are still waiting for an answer.
+        for request in core.approvals.pending_requests():
+            await client.send({"type": "approval_request", **request})
 
         # Messages wait here in order; one worker per connection takes them one at a time.
         inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -267,6 +289,20 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
                         continue
                     await client.send(toolbox)
                     continue
+                if message["type"] == "approval_response":
+                    # Handled right away: the action it answers is holding up a reply.
+                    resolved = await asyncio.to_thread(
+                        core.approvals.resolve, message["request_id"], message["approved"]
+                    )
+                    if not resolved:
+                        await client.send(
+                            {
+                                "type": "error",
+                                "id": message["id"],
+                                "message": "That request is no longer waiting for an answer.",
+                            }
+                        )
+                    continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
                     handoff = await asyncio.to_thread(build_claude_handoff, core, message["text"])
@@ -276,6 +312,7 @@ def create_app(core: Core, shut_down_core: bool = False, token: str | None = Non
         except WebSocketDisconnect:
             client.connected = False
         finally:
+            clients.discard(client)
             # Messages already received are still answered, so memory sees them; the replies
             # just have nowhere to go.
             await inbox.put(None)
@@ -321,6 +358,22 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "skill_toggle", "id": msg_id, "skill": skill, "enabled": enabled}
+    if data.get("type") == "approval_response":
+        request_id = data.get("request_id")
+        approved = data.get("approved")
+        if not isinstance(request_id, str) or not isinstance(approved, bool):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "approval_response needs a 'request_id' and a boolean 'approved'.",
+                }
+            }
+        return {
+            "type": "approval_response",
+            "id": msg_id,
+            "request_id": request_id,
+            "approved": approved,
+        }
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):
         return {"error": {"id": msg_id, "message": f"Unknown message type: {msg_type!r}."}}

@@ -17,6 +17,9 @@ from vulcan.memory.sqlite_store import SQLiteRepository
 from vulcan.services.chroma import IChromaService
 from vulcan.utils.logging import get_logger
 
+# The Chroma collection holding long-term memories.
+MEMORY_COLLECTION = "vulcan_memories"
+
 
 class WorkingMemory(IWorkingMemory):
     """Volatile, fast, task-specific memory store. Does not persist to Obsidian or DB."""
@@ -110,7 +113,7 @@ class KnowledgeMemory(IKnowledgeMemory):
         # 1. Prune from ChromaDB if online
         if v_id and self.chroma_service.is_available():
             try:
-                col = self.chroma_service.get_collection("vulcan_memories")
+                col = self.chroma_service.get_collection(MEMORY_COLLECTION)
                 if col:
                     col.delete(ids=[v_id])
             except Exception as e:
@@ -176,7 +179,7 @@ class KnowledgeMemory(IKnowledgeMemory):
         # 2. Add Vector embeddings to ChromaDB if service is online
         vector_id = None
         if self.chroma_service.is_available():
-            col = self.chroma_service.get_collection("vulcan_memories")
+            col = self.chroma_service.get_collection(MEMORY_COLLECTION)
             if col:
                 vector_id = f"vec_{cand.uuid}"
                 col.add(
@@ -273,7 +276,7 @@ class KnowledgeMemory(IKnowledgeMemory):
         # Gather semantic vector scores if ChromaDB is functional
         semantic_scores: dict[str, float] = {}
         if self.chroma_service.is_available() and query:
-            col = self.chroma_service.get_collection("vulcan_memories")
+            col = self.chroma_service.get_collection(MEMORY_COLLECTION)
             if col:
                 results = col.query(query_texts=[query], n_results=limit * 2)
                 if results and "ids" in results and results["ids"]:

@@ -1,0 +1,15 @@
+{
+  "manifest_version": 1,
+  "name": "vaultwriter",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Adds text to a note in your Obsidian vault (VULCAN_KNOWLEDGE_VAULT_PATH), creating the note if it's new, after you approve it. Say \"add to note <path>: <text>\". It never changes or deletes what's already there, and checks each write.",
+  "required_permissions": [
+    "vault.write"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "vault.append"
+  ],
+  "minimum_vulcan_version": "0.1.0"
+}

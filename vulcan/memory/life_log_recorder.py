@@ -4,7 +4,8 @@ The Life Log is a record of what Vulcan did and decided, not a debug log and not
 transcript (that is saved separately). It listens on the event bus for:
 
 - a capability that ran, or was refused or failed (and why);
-- a memory the Memory Council saved or updated, or a turn it gave up extracting from.
+- a memory the Memory Council saved or updated, or a turn it gave up extracting from;
+- a new summary of past conversations (memory consolidation).
 
 Chat replies themselves aren't logged. Writes go through `run` (the router's background
 worker), so logging never delays a reply.
@@ -35,6 +36,7 @@ class LifeLogRecorder:
         event_bus.subscribe("MemoryStored", self._on_memory_saved)
         event_bus.subscribe("MemoryUpdated", self._on_memory_saved)
         event_bus.subscribe("Memory.ExtractionAbandoned", self._on_extraction_abandoned)
+        event_bus.subscribe("Memory.Consolidated", self._on_consolidated)
 
     def record(
         self,
@@ -105,6 +107,17 @@ class LifeLogRecorder:
             "Gave up extracting memories from a turn",
             "abandoned",
             "Memory extraction for one turn failed too many times, so it was dropped.",
+            event.correlation_id,
+            dict(event.data),
+        )
+
+    def _on_consolidated(self, event: Event) -> None:
+        self.record(
+            "memory",
+            "Updated the conversation summary",
+            "ok",
+            f"Folded the latest {event.data.get('turns', '?')} turns into the summary of past "
+            "conversations.",
             event.correlation_id,
             dict(event.data),
         )

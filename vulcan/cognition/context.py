@@ -346,6 +346,32 @@ class MemoryContextProvider(IContextProvider):
         return pieces
 
 
+class ConversationSummaryProvider(IContextProvider):
+    """Contributes the rolling summary of past conversations (see memory/summaries.py), so
+    Vulcan keeps the thread after a restart. Adds nothing until a summary exists."""
+
+    def __init__(self, summarizer: Any):
+        self.summarizer = summarizer
+
+    @property
+    def name(self) -> str:
+        return "conversation_summary"
+
+    def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
+        _ = session_id, kwargs
+        summary = self.summarizer.latest_summary()
+        if not summary:
+            return []
+        return [
+            ContextPiece(
+                source=self.name,
+                type="conversation_summary",
+                priority=ContextPriority.NORMAL,
+                content=f"Summary of earlier conversations with the user:\n{summary}",
+            )
+        ]
+
+
 class VaultKnowledgeProvider(IContextProvider):
     """Contributes the few chunks of the user's personal Obsidian vault relevant to the request.
 

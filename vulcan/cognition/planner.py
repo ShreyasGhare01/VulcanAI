@@ -99,6 +99,22 @@ class Planner:
                 reasoning="Heuristic mapped user intent directly to shell.run.",
             )
 
+        # Vault: "add to note <path>: <text>" appends to a note in the user's Obsidian vault.
+        # The capability handler asks the user to approve it.
+        if cleaned.lower().startswith("add to note "):
+            note, sep, text = cleaned[len("add to note ") :].partition(": ")
+            if not sep or not note.strip() or not text.strip():
+                return PlannerDecision(
+                    decision_type=DecisionType.REJECT_REQUEST,
+                    reasoning="Say it as 'add to note <path>: <text>'.",
+                )
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments={"capability": "vault.append", "note": note.strip(), "text": text},
+                reasoning="Heuristic mapped user intent directly to vault.append.",
+            )
+
         # Web search: "search the web for <words>" opens a Google search in Chrome. The
         # capability handler asks the user to approve it.
         for prefix in ("search the web for ", "search google for "):

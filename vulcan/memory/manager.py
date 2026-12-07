@@ -24,6 +24,7 @@ from vulcan.memory.store import (
     ReflectionMemory,
     WorkingMemory,
 )
+from vulcan.memory.summaries import ConversationSummarizer
 from vulcan.services.chroma import IChromaService
 from vulcan.services.inference import IInferenceProvider
 from vulcan.utils.logging import get_logger
@@ -86,6 +87,16 @@ class MemoryManager(IMemoryManager):
 
         self.council.set_components(
             knowledge_memory=self.knowledge_memory, governance=MemoryGovernance(self.sqlite_repo)
+        )
+
+        # 5. Memory consolidation: a rolling summary of past conversations
+        self.summarizer = ConversationSummarizer(
+            sqlite_repo=self.sqlite_repo,
+            inference_provider=inference_provider,
+            model_name=config.model.default_model,
+            disable_thinking=config.model.disable_thinking,
+            reflection_memory=self.reflection_memory,
+            event_bus=event_bus,
         )
 
     def get_working_memory(self) -> IWorkingMemory:

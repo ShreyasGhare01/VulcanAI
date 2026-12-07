@@ -104,6 +104,10 @@ def test_status_reports_ollama_model_and_pending_memory(bridge: tuple[Core, Test
         "pending_memory": 0,
         "memories": 0,
         "saved_turns": 0,
+        # The test core has no Chroma and no personal vault.
+        "memory_vectors": None,
+        "vault_chunks": None,
+        "summary_updated": None,
         "life_log": [],
     }
 

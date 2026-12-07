@@ -5,15 +5,28 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from tests.fakes import EmptyChroma, FakeInference, RecalledMemories
+from tests.fakes import (
+    TEST_TOKEN,
+    EmptyChroma,
+    FakeInference,
+    RecalledMemories,
+    signed_in_client,
+)
 from vulcan.app import Core, build_core
 from vulcan.bridge import create_app
-from vulcan.bridge.server import is_local_origin
+from vulcan.bridge.server import (
+    COOKIE_NAME,
+    TOKEN_FILE,
+    is_local_origin,
+    load_or_create_token,
+    startup_url,
+)
 from vulcan.config import load_config
 
 WS_URL = "ws://localhost/ws"
@@ -31,7 +44,7 @@ def temp_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _start(fake: FakeInference) -> tuple[Core, TestClient]:
     core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
-    return core, TestClient(create_app(core), base_url="http://localhost")
+    return core, signed_in_client(create_app(core, token=TEST_TOKEN))
 
 
 @pytest.fixture
@@ -577,3 +590,70 @@ def test_claude_handoff_needs_text(bridge: tuple[Core, TestClient]) -> None:
         "id": "h1",
         "message": "claude_handoff needs a non-empty 'text'.",
     }
+
+
+# --- access token ---
+
+
+def _stranger(core: Core) -> TestClient:
+    """A local client that doesn't have the token."""
+    return TestClient(create_app(core, token=TEST_TOKEN), base_url="http://localhost")
+
+
+def test_without_the_token_nothing_but_health_and_static_files_is_served(
+    bridge: tuple[Core, TestClient],
+) -> None:
+    core, _ = bridge
+    client = _stranger(core)
+    assert client.get("/health").status_code == 200
+    assert client.get("/static/hud.js").status_code == 200  # no secrets in the HUD's code
+    page = client.get("/")
+    assert page.status_code == 401 and "Locked" in page.text
+    assert client.get("/status").status_code == 401
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect(WS_URL) as ws:
+            ws.receive_json()
+    assert refused.value.code == 1008
+
+
+def test_a_wrong_token_is_refused(bridge: tuple[Core, TestClient]) -> None:
+    core, _ = bridge
+    client = _stranger(core)
+    assert client.get("/?token=guess").status_code == 401
+    client.cookies.set(COOKIE_NAME, "guess")
+    assert client.get("/status").status_code == 401
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(WS_URL) as ws:
+            ws.receive_json()
+
+
+def test_the_startup_link_signs_the_browser_in(bridge: tuple[Core, TestClient]) -> None:
+    core, _ = bridge
+    client = _stranger(core)
+    response = client.get(f"/?token={TEST_TOKEN}", follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    cookie = response.headers["set-cookie"]
+    assert f"{COOKIE_NAME}={TEST_TOKEN}" in cookie
+    assert "HttpOnly" in cookie and "SameSite=strict" in cookie
+    # The client now holds the cookie: the HUD, /status and the WebSocket all work.
+    assert "VULCAN" in client.get("/").text
+    assert client.get("/status").status_code == 200
+    with client.websocket_connect(WS_URL) as ws:
+        assert ws.receive_json()["type"] == "status"
+
+
+def test_the_token_is_kept_across_restarts(tmp_path: Path) -> None:
+    path = tmp_path / "ws" / TOKEN_FILE
+    token = load_or_create_token(path)
+    assert len(token) >= 32
+    assert load_or_create_token(path) == token
+    path.write_text("short", encoding="utf-8")  # damaged: replaced with a fresh one
+    assert load_or_create_token(path) not in ("short", token)
+
+
+def test_startup_url_carries_the_workspace_token(bridge: tuple[Core, TestClient]) -> None:
+    core, _ = bridge
+    token = load_or_create_token(Path(core.config.app.workspace_dir) / TOKEN_FILE)
+    assert startup_url(core) == f"http://127.0.0.1:{core.config.bridge.port}/?token={token}"
+    client = TestClient(create_app(core), base_url="http://localhost")
+    assert client.get("/?" + urlsplit(startup_url(core)).query).status_code == 200

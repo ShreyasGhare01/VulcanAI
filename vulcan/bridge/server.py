@@ -5,6 +5,8 @@ Protocol and security rules: docs/architecture/bridge_protocol.md.
 
 import asyncio
 import json
+import os
+import secrets
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,8 +14,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
@@ -39,7 +41,19 @@ HISTORY_TURNS = 50
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
+# Access token: only a browser that opened the link Vulcan printed at startup (or a local tool
+# that read the token file) gets in. Kept in the workspace so a restart doesn't sign the HUD out.
+TOKEN_FILE = "bridge_token"
+COOKIE_NAME = "vulcan_token"
+COOKIE_MAX_AGE = 30 * 24 * 3600  # Opening the startup link again renews it.
+
 STATIC_DIR = Path(__file__).parent / "static"
+LOCKED_PAGE = (
+    "<!doctype html><meta charset='utf-8'><title>VULCAN - locked</title>"
+    "<body style='background:#0a0506;color:#e0242f;font-family:monospace;padding:3em'>"
+    "<h1>VULCAN</h1><p>Locked. Open the link Vulcan printed when it started "
+    "(it opens in your browser automatically).</p></body>"
+)
 _END = object()  # Marks the end of a reply stream.
 
 logger = get_logger("bridge")
@@ -58,6 +72,33 @@ def is_local_origin(origin: str | None) -> bool:
     except ValueError:
         return False
     return parts.scheme in ("http", "https") and (parts.hostname or "") in LOCAL_HOSTNAMES
+
+
+def load_or_create_token(path: Path) -> str:
+    """The bridge's access token, created on first use and kept in the workspace."""
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 32:
+            return token
+    except FileNotFoundError:
+        pass
+    token = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(token, encoding="utf-8")
+    os.replace(tmp, path)
+    try:
+        path.chmod(0o600)  # Owner only where the OS supports it (no effect on Windows).
+    except OSError:
+        pass
+    return token
+
+
+def startup_url(core: Core, token: str | None = None) -> str:
+    """The link that signs a browser in: opening it sets the token cookie."""
+    if token is None:
+        token = load_or_create_token(Path(core.config.app.workspace_dir) / TOKEN_FILE)
+    return f"http://{BIND_HOST}:{core.config.bridge.port}/?token={token}"
 
 
 class _RevalidatedStaticFiles(StaticFiles):
@@ -120,8 +161,10 @@ def build_claude_handoff(core: Core, text: str) -> dict[str, Any]:
     return {"prompt": prompt, "memories": len(memories), "vault_notes": len(notes)}
 
 
-def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
+def create_app(core: Core, shut_down_core: bool = False, token: str | None = None) -> FastAPI:
     """Builds the bridge app around an already-built core.
+
+    token: the access token. None loads it from (or creates) the workspace's token file.
 
     With shut_down_core, the app shuts the core down (letting memory extraction finish) as
     part of its own shutdown. That must happen there: after a signal-triggered shutdown,
@@ -141,13 +184,31 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
         title="Vulcan Bridge", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    if token is None:
+        token = load_or_create_token(Path(core.config.app.workspace_dir) / TOKEN_FILE)
+    expected = token.encode()
+
+    def signed_in(cookies: Any) -> bool:
+        return secrets.compare_digest(cookies.get(COOKIE_NAME, "").encode(), expected)
 
     # Ollama serves one request at a time, so the whole server handles one message at a time,
     # across all connections, in the order they arrive.
     turn_lock = asyncio.Lock()
 
-    @app.get("/")
-    async def index() -> FileResponse:
+    @app.get("/", response_model=None)
+    async def index(request: Request) -> Response:
+        given = request.query_params.get("token")
+        if given is not None:
+            # The startup link: set the cookie, then drop the token from the address bar.
+            if not secrets.compare_digest(given.encode(), expected):
+                return HTMLResponse(LOCKED_PAGE, status_code=401, headers=NO_CACHE)
+            response = RedirectResponse("/", status_code=303)
+            response.set_cookie(
+                COOKIE_NAME, token, max_age=COOKIE_MAX_AGE, httponly=True, samesite="strict"
+            )
+            return response
+        if not signed_in(request.cookies):
+            return HTMLResponse(LOCKED_PAGE, status_code=401, headers=NO_CACHE)
         return FileResponse(STATIC_DIR / "index.html", headers=NO_CACHE)
 
     # The HUD's CSS and JS. Same origin as the WebSocket, so the Origin check passes.
@@ -157,8 +218,10 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/status")
-    async def status() -> dict[str, Any]:
+    @app.get("/status", response_model=None)
+    async def status(request: Request) -> dict[str, Any] | Response:
+        if not signed_in(request.cookies):
+            return Response(status_code=401)
         return await asyncio.to_thread(get_status, core)
 
     @app.websocket("/ws")
@@ -166,6 +229,10 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
         origin = websocket.headers.get("origin")
         if not is_local_origin(origin):
             logger.warning(f"Refused WebSocket connection from origin {origin!r}")
+            await websocket.close(code=WS_POLICY_VIOLATION)
+            return
+        if not signed_in(websocket.cookies):
+            logger.warning("Refused WebSocket connection without a valid token")
             await websocket.close(code=WS_POLICY_VIOLATION)
             return
 

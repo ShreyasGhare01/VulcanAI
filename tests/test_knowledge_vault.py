@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.fakes import FakeInference, WordChroma
+from tests.fakes import TEST_TOKEN, FakeInference, WordChroma, signed_in_client
 from vulcan.app import Core, build_core
 from vulcan.bridge.server import create_app
 from vulcan.cognition.context import VaultKnowledgeProvider
@@ -193,7 +193,7 @@ def vault_bridge(
     core = _build()
     assert core.knowledge_vault is not None
     core.knowledge_vault.wait_for_index(timeout=10)
-    yield core, TestClient(create_app(core), base_url="http://localhost")
+    yield core, signed_in_client(create_app(core, token=TEST_TOKEN))
     core.shutdown()
 
 

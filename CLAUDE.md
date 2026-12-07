@@ -90,7 +90,7 @@ Known leftovers, not urgent:
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
 - Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).
-- The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
+- The bridge's access token (`<workspace>/bridge_token`) keeps out other programs and users that can't read your files, not programs running as you.
 - No per-action approval flow yet (server asks, HUD shows approve/deny), so consequential capabilities are always refused. No skill needs one today.
 - The prompt's capability list (`AvailableCapabilitiesProvider`) still lists disabled skills' capabilities.
 - The PySide6 UI still uses the non-streaming `process_input`.

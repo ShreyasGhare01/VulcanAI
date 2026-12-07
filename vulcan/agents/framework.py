@@ -32,6 +32,12 @@ class ITool(ABC):
         """Verbose description for the planner/agent showing how to use the tool."""
         pass
 
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        """The tool's inputs as a JSON Schema object, so the model can call it. None (the
+        default) means the model is never offered the tool; it runs only from fixed phrases."""
+        return None
+
     @abstractmethod
     def execute(self, arguments: dict[str, Any]) -> Any:
         """Synchronously execute the tool logic."""

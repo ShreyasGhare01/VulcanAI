@@ -31,6 +31,16 @@ class ReadFileTool(ITool):
     def description(self) -> str:
         return "Reads a text file inside Vulcan's workspace folder."
 
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        return {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path inside the workspace."}
+            },
+            "required": ["path"],
+        }
+
     def resolve(self, path: str) -> Path | None:
         """The file's real path if it's inside the workspace, otherwise None."""
         return resolve_in_workspace(self.root, path)

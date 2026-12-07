@@ -4,6 +4,11 @@ Rules (CLAUDE.md): every skill starts disabled, and a consequential action needs
 approval. A permission is "<area>.<action>" (e.g. "filesystem.read"). Only read-only actions
 can run on an enabled skill alone; any other action (write, delete, shell, network, ...) is
 consequential and also needs the user's approval for each use (see vulcan/core/approvals.py).
+
+When the model picks a tool itself (native tool calling), every use asks the user, read-only
+ones included, unless the user switched on "Let Vulcan pick tools" for this workspace
+(auto_tools, off by default). That switch only covers read-only tools: consequential ones
+always ask.
 """
 
 import json
@@ -35,28 +40,39 @@ class PermissionGate:
         self.manifests = {m.name: m for m in manifests}
         self.state_path = Path(state_path)
         self._lock = threading.Lock()
-        self._enabled: set[str] = self._load()
+        self._enabled: set[str] = set()
+        self._auto_tools = False
+        self._load()
 
-    def _load(self) -> set[str]:
+    def _load(self) -> None:
+        """Reads the saved state. A missing or damaged file enables nothing."""
         try:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
             names = data.get("enabled_skills", [])
-        except FileNotFoundError:
-            return set()
+            auto_tools = data.get("auto_tools", False)
         except (OSError, ValueError, AttributeError):
-            # A damaged file must not enable anything.
-            return set()
-        if not isinstance(names, list):
-            return set()
-        return {n for n in names if isinstance(n, str) and n in self.manifests}
+            return  # Missing or damaged: nothing enabled, the switch off.
+        if isinstance(names, list):
+            self._enabled = {n for n in names if isinstance(n, str) and n in self.manifests}
+        self._auto_tools = auto_tools is True
 
     def _save(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(
-            json.dumps({"enabled_skills": sorted(self._enabled)}, indent=2), encoding="utf-8"
-        )
+        state = {"enabled_skills": sorted(self._enabled), "auto_tools": self._auto_tools}
+        tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
         os.replace(tmp, self.state_path)
+
+    @property
+    def auto_tools(self) -> bool:
+        """True when the user lets the model run read-only tools it picks without asking."""
+        return self._auto_tools
+
+    def set_auto_tools(self, enabled: bool) -> None:
+        """Switches "Let Vulcan pick tools" on or off and saves the change."""
+        with self._lock:
+            self._auto_tools = enabled
+            self._save()
 
     def is_enabled(self, skill: str) -> bool:
         return skill in self._enabled
@@ -85,18 +101,24 @@ class PermissionGate:
             )
         return None
 
-    def approval_needed(self, capability: str) -> list[str]:
-        """The consequential permissions a capability may use: if any, each use needs the
-        user's approval. Empty only for read-only capabilities.
+    def approval_needed(self, capability: str, chosen_by_model: bool = False) -> list[str]:
+        """The permissions to ask the user about before this use: if any, it needs the user's
+        approval. Empty only for a read-only capability that the user asked for by name, or
+        that the model picked while "Let Vulcan pick tools" is on.
 
         Fails closed: it looks at every skill that provides the capability, enabled or not,
         so neither a toggle between check() and this call nor a second provider can skip the
         question. A provider with no manifest counts as consequential."""
         needed: list[str] = []
+        declared: list[str] = []
         for provider in self.registry.get_providers(capability):
             manifest = self.manifests.get(provider)
             permissions = manifest.required_permissions if manifest else [f"{provider}.unknown"]
             needed += [p for p in permissions if is_consequential(p) and p not in needed]
+            declared += [p for p in permissions if p not in declared]
+        if chosen_by_model and not needed and not self._auto_tools:
+            # The switch is off: what the model picks asks too, read-only or not.
+            needed = declared or [capability]
         return needed
 
     def list_skills(self) -> list[dict[str, Any]]:

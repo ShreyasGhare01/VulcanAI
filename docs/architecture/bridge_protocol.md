@@ -63,6 +63,15 @@ All messages are JSON objects with a `type`.
   switch a skill on.
 
 ```json
+{"type": "auto_tools", "id": "skill-auto-1", "enabled": true}
+```
+
+- Switches "Let Vulcan pick tools" on or off (see "Tools the model picks" below). Saved in
+  `<workspace>/toolbox.json` with the skills, so each workspace keeps its own setting; off by
+  default. Answered with a fresh `toolbox` message, or an `error` for a non-boolean `enabled`.
+  Handled right away, and only from clients that passed the Origin check.
+
+```json
 {"type": "claude_handoff", "id": "h1", "text": "Help me plan my thesis"}
 ```
 
@@ -88,8 +97,8 @@ All messages are JSON objects with a `type`.
 |---|---|
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0, ...}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
-| `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}]}` | Once, right after `history`, and in answer to each `skill_toggle`. Every discovered skill, its declared permissions and whether it's enabled. |
-| `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "timeout_s": 60, "expires_at": 1765000060.0}` | A consequential capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `expires_at` is Unix seconds. |
+| `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}], "auto_tools": false}` | Once, right after `history`, and in answer to each `skill_toggle` and `auto_tools`. Every discovered skill, its declared permissions and whether it's enabled, and whether "Let Vulcan pick tools" is on. |
+| `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "chosen_by_model": false, "timeout_s": 60, "expires_at": 1765000060.0}` | A capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `chosen_by_model` is true when the model picked the tool rather than the user's own words; `expires_at` is Unix seconds. |
 | `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2}` | In answer to a `claude_handoff`. `prompt` is the question, followed by a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
@@ -179,5 +188,28 @@ tools (`ExecuteCapability` on the command bus), so they hold whatever sends the 
 3. **`filesystem.read` stays inside the workspace** (`VULCAN_APP_WORKSPACE_DIR`). Absolute paths,
    `..` and symlinks that lead outside it are refused. Files are cut off at 4000 characters.
 
-Today the only skill is `filesystem`, which declares `filesystem.read`. Once enabled, "read file
-plan.txt" in the chat returns the file's text as the reply, without a model call.
+Fixed phrases run a skill without a model call: "read file plan.txt", "write file a.md: text",
+"append to file a.md: text", "git status|log|branches [repo]", "run command: dir" and
+"search the web for kilns" (`websearch` opens a Google search in Chrome; Vulcan doesn't read the
+results). The reply is the tool's output.
+
+### Tools the model picks
+
+When enabled skills have tools that describe their inputs (`ITool.parameters`, a JSON Schema),
+the reply's single model call offers them to the model (Ollama's `tools` field; tool names have
+`_` for `.`, e.g. `filesystem_read`). If the model asks for one, it runs through the same
+`ExecuteCapability` handler, marked `chosen_by_model`, and its output becomes the reply (after
+anything the model wrote first). Nothing else changes about the turn: still one model call, and
+the model doesn't see the tool's output.
+
+- Only enabled skills' tools are offered; a tool the model names that wasn't offered isn't run.
+- Only the tool's declared arguments are passed on, so the model can't set internal fields.
+- Only the first tool call of a reply runs; the reply says so if the model asked for more.
+- **"Let Vulcan pick tools" off (the default):** every tool the model picks asks for approval,
+  read-only ones included. The prompt says "Vulcan picked this tool itself".
+- **On:** read-only tools the model picks run without asking. Consequential ones still ask, every
+  time; the switch never covers them.
+- A tool's output isn't sent to memory extraction as something Vulcan said; the user's message
+  still is.
+- If the model has no tool support, Ollama refuses the `tools` field and the request is sent
+  again without it.

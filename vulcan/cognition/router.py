@@ -1,12 +1,13 @@
 """Cognitive Router (traffic controller) managing cognitive loop orchestration and state transitions."""
 
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from vulcan.agents.framework import ITool
 from vulcan.cognition.context import ContextAssemblyPipeline, ContextPiece
 from vulcan.cognition.models import (
     AssistantMessage,
@@ -24,7 +25,7 @@ from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
 from vulcan.core.exceptions import ModelError
 from vulcan.events import Event
-from vulcan.services.inference import IInferenceProvider, InferenceRequest
+from vulcan.services.inference import IInferenceProvider, InferenceRequest, ToolCall
 from vulcan.utils.logging import get_logger
 
 
@@ -41,6 +42,8 @@ class _Turn:
     context_pieces: list[ContextPiece]
     system_instructions: str
     decision: PlannerDecision
+    # Tools offered to the model this turn: function name -> (capability, argument names).
+    offered: dict[str, tuple[str, set[str]]] = field(default_factory=dict)
 
 
 class CognitiveRouter:
@@ -57,6 +60,7 @@ class CognitiveRouter:
         event_bus: IEventBus,
         memory_manager: Any = None,
         disable_thinking: bool = True,
+        tools: Callable[[], list[ITool]] | None = None,
     ):
         self.session_manager = session_manager
         self.context_pipeline = context_pipeline
@@ -67,6 +71,8 @@ class CognitiveRouter:
         self.event_bus = event_bus
         self.memory_manager = memory_manager
         self.disable_thinking = disable_thinking
+        # The tools the model may pick right now (those of enabled skills). None offers none.
+        self.tools = tools
         self.logger = get_logger("cognitive_router")
         # Memory extraction runs here, after the reply is returned, so it never delays the user.
         # One worker keeps memory writes in order.
@@ -104,6 +110,10 @@ class CognitiveRouter:
                 response = self.inference_provider.generate(req)
                 text = response.assistant_message
                 reply_generated = True
+                if response.tool_calls:
+                    text += self._tool_part(text, self._run_model_tool(turn, response.tool_calls))
+                    # The reply is the tool's output, not something the model said.
+                    reply_generated = False
 
                 prompt_tokens = response.metrics.prompt_tokens
                 completion_tokens = response.metrics.completion_tokens
@@ -144,16 +154,24 @@ class CognitiveRouter:
         prompt_tokens = 0
         completion_tokens = 0
         completed = False
+        used_tool = False
         error: Exception | None = None
         try:
             req = self._build_request(turn)
+            tool_calls: list[ToolCall] = []
             for chunk in self.inference_provider.stream(req):
                 if chunk.metrics is not None:
                     prompt_tokens = chunk.metrics.prompt_tokens
                     completion_tokens = chunk.metrics.completion_tokens
+                tool_calls += chunk.tool_calls
                 if chunk.content:
                     parts.append(chunk.content)
                     yield chunk.content
+            if tool_calls:
+                tool_part = self._tool_part("".join(parts), self._run_model_tool(turn, tool_calls))
+                parts.append(tool_part)
+                used_tool = True
+                yield tool_part
             completed = True
         except Exception as e:
             self.logger.error(f"Streaming inference failed: {e}")
@@ -167,7 +185,8 @@ class CognitiveRouter:
                     CognitiveState.UPDATING_SESSION, turn.session_id, turn.correlation_id
                 )
                 turn.session.update_metrics(prompt_tokens, completion_tokens, latency_ms)
-                self._finish_turn(turn, reply, True, prompt_tokens, completion_tokens)
+                # A tool's output isn't something the model said; don't extract memories from it.
+                self._finish_turn(turn, reply, not used_tool, prompt_tokens, completion_tokens)
             elif error is not None:
                 self._finish_turn(turn, f"Error generating response: {error}", False)
             else:
@@ -290,6 +309,59 @@ class CognitiveRouter:
             return f"{capability} isn't implemented yet."
         return f"{capability} failed: {result.get('message', result.get('status'))}"
 
+    def _offer_tools(self, turn: "_Turn") -> list[dict[str, Any]]:
+        """The tools the model may call this turn, in Ollama's format, recorded on the turn."""
+        specs: list[dict[str, Any]] = []
+        for tool in self.tools() if self.tools is not None else []:
+            parameters = tool.parameters
+            if parameters is None:
+                continue
+            # Function names can't contain dots everywhere: filesystem.read -> filesystem_read.
+            function_name = tool.name.replace(".", "_")
+            turn.offered[function_name] = (tool.name, set(parameters.get("properties", {})))
+            specs.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": function_name,
+                        "description": tool.description,
+                        "parameters": parameters,
+                    },
+                }
+            )
+        return specs
+
+    def _run_model_tool(self, turn: "_Turn", calls: list[ToolCall]) -> str:
+        """Runs the first tool the model asked for, through the command bus, so the permission
+        gate decides (and asks the user) exactly as for a typed command. Returns the text to
+        show. Only one tool runs per message: there is no second model call to use its output."""
+        call = calls[0]
+        offered = turn.offered.get(call.name)
+        if offered is None:
+            return f"The model asked for a tool that isn't available: {call.name}."
+        capability, argument_names = offered
+        self._transition_state(
+            CognitiveState.DISPATCHING_COMMAND, turn.session_id, turn.correlation_id
+        )
+        # Only the tool's declared arguments: the model can't set the internal fields.
+        payload: dict[str, Any] = {k: v for k, v in call.arguments.items() if k in argument_names}
+        payload.update(capability=capability, session_id=turn.session_id, chosen_by_model=True)
+        try:
+            result = self.command_bus.execute(Command(name="ExecuteCapability", payload=payload))
+        except Exception as e:
+            return f"Failed to run {capability}: {e}"
+        text = self._capability_reply(capability, result)
+        if isinstance(result, dict) and result.get("status") == "ok":
+            text = f"Used {capability}:\n{text}"
+        if len(calls) > 1:
+            text += f"\n(The model asked for {len(calls)} tools; only the first one ran.)"
+        return text
+
+    @staticmethod
+    def _tool_part(said: str, tool_text: str) -> str:
+        """The tool's result as it follows the model's own words (if it said anything)."""
+        return f"\n\n{tool_text}" if said.strip() else tool_text
+
     def _build_request(self, turn: "_Turn") -> InferenceRequest:
         """Builds the single chat request for this turn."""
         # Transition: GENERATING_RESPONSE
@@ -313,6 +385,7 @@ class CognitiveRouter:
             messages=formatted_messages,
             temperature=0.7,
             think=False if self.disable_thinking else None,
+            tools=self._offer_tools(turn) or None,
         )
 
     def _finish_turn(

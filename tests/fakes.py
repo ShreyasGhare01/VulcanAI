@@ -16,6 +16,7 @@ from vulcan.services.inference import (
     InferenceResponse,
     InferenceStreamChunk,
     ProviderCapabilities,
+    ToolCall,
 )
 
 
@@ -24,6 +25,7 @@ class FakeInference(IInferenceProvider):
 
     fail_after: raise ModelError after this many tokens of a chat reply (0 = before any).
     gate: if set, each chat token waits for gate.release(), so a test can act mid-reply.
+    tool_calls: tools the model "asks" to run, after its tokens (chat replies only).
     """
 
     def __init__(
@@ -32,11 +34,13 @@ class FakeInference(IInferenceProvider):
         online: bool = True,
         fail_after: int | None = None,
         gate: threading.Semaphore | None = None,
+        tool_calls: list[ToolCall] | None = None,
     ) -> None:
         self.tokens = tokens if tokens is not None else ["Hello", ", ", "world", "."]
         self.online = online
         self.fail_after = fail_after
         self.gate = gate
+        self.tool_calls = tool_calls or []
         self.chat_requests: list[InferenceRequest] = []
         self.extraction_requests: list[InferenceRequest] = []
         self.lock = threading.Lock()
@@ -64,7 +68,9 @@ class FakeInference(IInferenceProvider):
             self.chat_requests.append(request)
         if self.fail_after is not None:
             raise ModelError("model went away")
-        return InferenceResponse(assistant_message="".join(self.tokens))
+        return InferenceResponse(
+            assistant_message="".join(self.tokens), tool_calls=list(self.tool_calls)
+        )
 
     def stream(self, request: InferenceRequest) -> Iterator[InferenceStreamChunk]:
         with self.lock:
@@ -77,6 +83,8 @@ class FakeInference(IInferenceProvider):
             yield InferenceStreamChunk(content=token)
         if self.fail_after is not None and self.fail_after >= len(self.tokens):
             raise ModelError("model went away")
+        if self.tool_calls:
+            yield InferenceStreamChunk(content="", tool_calls=list(self.tool_calls))
         yield InferenceStreamChunk(
             content="",
             finish_reason="stop",

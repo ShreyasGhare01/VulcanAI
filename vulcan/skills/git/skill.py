@@ -45,6 +45,19 @@ class GitTool(ITool):
     def description(self) -> str:
         return f"Shows `git {' '.join(COMMANDS[self.capability][:1])}` for a listed repository."
 
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        names = ", ".join(sorted(self.repos)) or "none listed"
+        return {
+            "type": "object",
+            "properties": {
+                "repo": {
+                    "type": "string",
+                    "description": f"Repository folder name ({names}). Optional if only one.",
+                }
+            },
+        }
+
     def _pick(self, wanted: str) -> Path | str:
         """The repository's path, or a message saying why there isn't one."""
         if not self.repos:

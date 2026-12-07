@@ -153,14 +153,16 @@ def _write_command() -> Command:
 def test_handler_runs_a_consequential_action_only_after_approval(tmp_path: Path) -> None:
     asked: list[Any] = []
 
-    def approve(capability: str, permissions: list[str], arguments: dict[str, Any]) -> Any:
-        asked.append((capability, permissions, arguments))
+    def approve(
+        capability: str, permissions: list[str], arguments: dict[str, Any], by_model: bool
+    ) -> Any:
+        asked.append((capability, permissions, arguments, by_model))
         return True, "Approved."
 
     bus, ran = _scribe_bus(tmp_path, approve)
     assert bus.execute(_write_command())["status"] == "ok"
     # The user is shown the action's own arguments, not internal fields.
-    assert asked == [("notes.write", ["notes.write"], {"path": "a.md"})]
+    assert asked == [("notes.write", ["notes.write"], {"path": "a.md"}, False)]
     assert len(ran) == 1
 
 

@@ -99,10 +99,21 @@ class Planner:
                 reasoning="Heuristic mapped user intent directly to shell.run.",
             )
 
+        # Web search: "search the web for <words>" opens a Google search in Chrome. The
+        # capability handler asks the user to approve it.
+        for prefix in ("search the web for ", "search google for "):
+            if cleaned.lower().startswith(prefix):
+                return PlannerDecision(
+                    decision_type=DecisionType.EXECUTE_CAPABILITY,
+                    capability_name="ExecuteCapability",
+                    arguments={"capability": "web.search", "query": cleaned[len(prefix) :]},
+                    reasoning="Heuristic mapped user intent directly to web.search.",
+                )
+
         # --- 2. Default: answer directly ---
         # There is no LLM planning call: on CPU-only hardware every model call costs seconds,
-        # so each message gets exactly one (the reply). Tool selection will move into that same
-        # call via native tool calling when the skills framework lands.
+        # so each message gets exactly one (the reply). When enabled skills offer tools, the
+        # model may pick one in that same call (native tool calling, see the router).
         if not self.inference_provider.is_online():
             return PlannerDecision(
                 decision_type=DecisionType.MODEL_UNAVAILABLE,

@@ -139,7 +139,11 @@ def get_toolbox(core: Core) -> dict[str, Any]:
 def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
     """Enables or disables a skill (saved across restarts); returns the updated toolbox."""
     core.permissions.set_enabled(skill, enabled)
-    logger.info(f"Skill {skill!r} {'enabled' if enabled else 'disabled'} from the HUD")
+    state = "enabled" if enabled else "disabled"
+    logger.info(f"Skill {skill!r} {state} from the HUD")
+    core.life_log.record(
+        "toolbox", f"{state.capitalize()} skill {skill}", "ok", f"You {state} '{skill}' in the HUD."
+    )
     return get_toolbox(core)
 
 

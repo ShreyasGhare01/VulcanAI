@@ -332,3 +332,33 @@ class MemoryContextProvider(IContextProvider):
                 )
             )
         return pieces
+
+
+class VaultKnowledgeProvider(IContextProvider):
+    """Contributes the few chunks of the user's personal Obsidian vault relevant to the request.
+
+    Adds nothing when no chunk is relevant enough (see KnowledgeVault.search).
+    """
+
+    def __init__(self, knowledge_vault: Any):
+        self.knowledge_vault = knowledge_vault
+
+    @property
+    def name(self) -> str:
+        return "knowledge_vault"
+
+    def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
+        _ = session_id
+        query = kwargs.get("user_input", "")
+        if not query:
+            return []
+        return [
+            ContextPiece(
+                source=self.name,
+                type="vault_note",
+                priority=ContextPriority.NORMAL,
+                content=f'From the user\'s note "{snippet.title}": {snippet.text}',
+                metadata={"path": snippet.path, "similarity": snippet.similarity},
+            )
+            for snippet in self.knowledge_vault.search(query)
+        ]

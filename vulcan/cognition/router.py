@@ -348,6 +348,10 @@ class CognitiveRouter:
                 "memory_hits": sum(
                     1 for p in turn.context_pieces if p.type == "long_term_knowledge"
                 ),
+                # Notes from the user's personal vault that were put into this turn's prompt.
+                "vault_notes": len(
+                    {p.metadata.get("path") for p in turn.context_pieces if p.type == "vault_note"}
+                ),
             },
             latency_ms=(time.perf_counter() - start_time) * 1000.0,
             planner_decision=turn.decision.decision_type.value,

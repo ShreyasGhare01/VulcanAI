@@ -67,6 +67,16 @@ All messages are JSON objects with a `type`.
 - Makes no model call, sends nothing off the machine and isn't saved to the chat history. It is
   handled right away, not queued behind replies.
 
+```json
+{"type": "approval_response", "id": "a1", "request_id": "3f2c...", "approved": true}
+```
+
+- The user's answer to an `approval_request`. Handled right away (the action is holding up a
+  reply). An `error` comes back if `request_id`/`approved` are missing or wrong, or if that request
+  is no longer waiting (already answered, timed out).
+- Only clients that passed the Origin check can send it, so a web page on another site can't
+  approve anything.
+
 ### Server → client
 
 | Message | When |
@@ -74,6 +84,8 @@ All messages are JSON objects with a `type`.
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}]}` | Once, right after `history`, and in answer to each `skill_toggle`. Every discovered skill, its declared permissions and whether it's enabled. |
+| `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "timeout_s": 60, "expires_at": 1765000060.0}` | A consequential capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `expires_at` is Unix seconds. |
+| `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2}` | In answer to a `claude_handoff`. `prompt` is the question, followed by a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
@@ -142,8 +154,11 @@ tools (`ExecuteCapability` on the command bus), so they hold whatever sends the 
 1. **Every skill starts disabled.** A capability of a disabled skill is refused.
 2. **Only read-only permissions can run on an enabled skill alone.** A permission is
    `<area>.<action>`; only the action `read` counts as read-only. Anything else (write, delete,
-   shell, network, ...) is consequential and needs per-action approval. That approval flow doesn't
-   exist yet, so consequential capabilities are always refused.
+   shell, network, ...) is consequential and needs the user's approval **each time it runs**:
+   the capability waits while the HUD shows an Approve/Deny prompt. Nothing is approved
+   automatically. It is denied if the user denies it, if nobody answers within 60 s, if no HUD is
+   connected to ask, or if Vulcan shuts down while it waits. The reply that triggered it waits
+   too (one message at a time).
 3. **`filesystem.read` stays inside the workspace** (`VULCAN_APP_WORKSPACE_DIR`). Absolute paths,
    `..` and symlinks that lead outside it are refused. Files are cut off at 4000 characters.
 

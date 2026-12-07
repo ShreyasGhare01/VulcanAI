@@ -57,7 +57,7 @@
     <section class="panel toolbox">
       <h2>Toolbox</h2>
       <ul class="skills" id="skills"><li class="skills-empty">-</li></ul>
-      <p class="toolbox-note">Off until you enable them. Anything beyond reading needs approval and is refused for now.</p>
+      <p class="toolbox-note">Off until you enable them. Anything beyond reading also asks for your approval each time it runs.</p>
     </section>
   </aside>
 
@@ -96,6 +96,19 @@
       <button type="submit" id="send" disabled>Send</button>
     </form>
   </main>
+</div>
+<div class="approval" id="approval" role="alertdialog" aria-modal="true" aria-labelledby="approval-title" hidden>
+  <div class="approval-card">
+    <h2 id="approval-title">Approve this action?</h2>
+    <p class="approval-cap" id="approval-cap"></p>
+    <ul class="perms" id="approval-perms"></ul>
+    <pre class="approval-args" id="approval-args"></pre>
+    <p class="approval-timer" id="approval-timer"></p>
+    <div class="approval-buttons">
+      <button type="button" id="approval-deny">Deny</button>
+      <button type="button" id="approval-approve">Approve</button>
+    </div>
+  </div>
 </div>
 <script src="/static/hud.js" defer></script>
 </body>

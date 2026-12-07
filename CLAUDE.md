@@ -55,7 +55,7 @@ Run the tests and ruff before saying a change is done.
 - **Respect the layers:** UI → cognition → memory/services → core. Memory must never import UI code.
 - **Consequential actions need user approval**, enforced in the backend. Tools declare a permission category, and nothing is enabled by default.
   - `PermissionGate` (`vulcan/core/permissions.py`) is checked by the `ExecuteCapability` handler, the only place tools run. Don't add another way to run a tool.
-  - Only `<area>.read` permissions run on an enabled skill alone. Anything else is consequential and refused until a per-action approval flow exists.
+  - Only `<area>.read` permissions run on an enabled skill alone. Anything else is consequential and needs the user's approval each time it runs (`vulcan/core/approvals.py`; the HUD shows Approve/Deny). It's denied on Deny, after 60 s without an answer, when no HUD is connected, and at shutdown. Never add an auto-approve path.
   - Skills are switched on in the HUD toolbox (WebSocket `skill_toggle`), saved to `<workspace>/toolbox.json`.
   - A gate check is per skill: every capability of a skill needs all of the skill's permissions.
 - **Obsidian vault:** read freely, ask before editing, never delete.
@@ -90,5 +90,5 @@ Known leftovers, not urgent:
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
 - The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
-- No per-action approval flow yet (server asks, HUD shows approve/deny), so consequential capabilities are always refused. No skill needs one today.
+- No skill uses the approval flow yet: `filesystem` only reads.
 - The PySide6 UI still uses the non-streaming `process_input`.

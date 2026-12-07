@@ -4,7 +4,7 @@ This file is the working guide for Claude Code in this repo. For the full backgr
 
 ## What this is
 
-Vulcan is a personal Jarvis-style assistant. It has a Python core (cognitive loop + memory) and runs a local Qwen3 model through Ollama for everyday chat. Claude handles harder tasks. The interface is moving from PySide6 to a browser HUD (red and black) ported from adewaskar/jarvis.
+Vulcan is a personal Jarvis-style assistant. It has a Python core (cognitive loop + memory) and runs a local Qwen3 model through Ollama for everyday chat. For harder tasks, the HUD's "Claude" button prepares the question with relevant memories for the user to paste into claude.ai (no API use: Shreyas doesn't want API charges, and using his Pro login from Vulcan is against Anthropic's terms). The interface is moving from PySide6 to a browser HUD (red and black) ported from adewaskar/jarvis.
 
 ## Setup and checks (Windows, PowerShell)
 
@@ -78,9 +78,8 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 
 ## Current focus
 
-Saving conversations (the HUD shows the chat again after a reload or restart).
-Next, in parallel: Claude for harder tasks (a HUD switch, a spend cap), the Obsidian vault as a
-read-only knowledge base, and backend permission enforcement with a HUD toolbox of skills.
+Done since the HUD: saved conversations, the Obsidian vault as a read-only knowledge source,
+backend skill permissions with a HUD toolbox, and a "Send to Claude" handoff button.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
 `docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.

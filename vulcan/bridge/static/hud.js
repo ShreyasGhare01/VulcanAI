@@ -14,6 +14,7 @@ const ui = {
   core: $("core"),
   mic: $("mic"),
   speak: $("speak"),
+  claude: $("claude"),
 };
 
 const state = {
@@ -107,6 +108,7 @@ function setLink(kind, text) {
   ui.linkText.textContent = text;
   document.getElementById("link").dataset.state = kind;
   ui.send.disabled = kind !== "online";
+  ui.claude.disabled = kind !== "online";
 }
 
 // ---------- connection ----------
@@ -191,6 +193,9 @@ function handle(m) {
     case "toolbox":
       showToolbox(m.skills || []);
       break;
+    case "claude_handoff":
+      showHandoff(m);
+      break;
     case "reply_start": {
       if (!r) return;
       state.waiting = state.waiting.filter((id) => id !== m.id);
@@ -259,6 +264,7 @@ function showHistory(turns) {
     const reply = addLine("vulcan", "VULCAN", t.assistant);
     reply.classList.add("history");
     setMeta(reply, new Date(t.timestamp * 1000).toLocaleString());
+    lastQuestion = t.user;
   }
   ui.log.scrollTop = ui.log.scrollHeight;
 }
@@ -406,9 +412,77 @@ function sendMessage(text) {
   if (state.current !== null || state.waiting.length) setMeta(userLine, "queued");
   state.waiting.push(id);
   state.ws.send(JSON.stringify({ type: "user_message", id, text }));
+  lastQuestion = text;
   refreshMode();
   return true;
 }
+
+// ---------- send to Claude ----------
+// Vulcan can't call Claude on the user's plan, so it prepares the prompt and the user pastes it
+// into claude.ai themselves. Nothing leaves this machine until they do.
+
+let lastQuestion = "";
+const CLAUDE_URL = "https://claude.ai/new";
+
+function requestHandoff() {
+  const typed = ui.input.value.trim();
+  const text = typed || lastQuestion;
+  if (!state.connected || !text) {
+    ui.input.focus();
+    return;
+  }
+  state.ws.send(JSON.stringify({ type: "claude_handoff", id: `h${state.nextId++}`, text }));
+  if (typed) {
+    ui.input.value = "";
+    autoGrow();
+  }
+}
+
+function showHandoff(m) {
+  const line = addLine("claude", "FOR CLAUDE", m.prompt);
+  const parts = [];
+  if (m.memories) parts.push(`${m.memories} memor${m.memories === 1 ? "y" : "ies"}`);
+  if (m.vault_notes) parts.push(`${m.vault_notes} vault note${m.vault_notes === 1 ? "" : "s"}`);
+  const added = parts.length ? `adds ${parts.join(" and ")}` : "no extra context found";
+  setMeta(line, `${added} - nothing is sent until you paste it`);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "handoff";
+  button.textContent = "Copy & open Claude";
+  button.addEventListener("click", () => {
+    // Copy first, while this page still has focus; then open Claude in a new tab.
+    copyText(m.prompt).then(
+      () => setMeta(line, "copied - paste it into Claude"),
+      () => setMeta(line, "couldn't copy automatically - select the text above and copy it"),
+    );
+    window.open(CLAUDE_URL, "_blank", "noopener");
+  });
+  line.append(button);
+}
+
+// The older copy command works inside the click without asking for clipboard permission;
+// the Clipboard API is the fallback.
+function copyText(text) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  ui.input.focus();
+  if (copied) return Promise.resolve();
+  return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject();
+}
+
+ui.claude.addEventListener("click", requestHandoff);
 
 function autoGrow() {
   ui.input.style.height = "auto";

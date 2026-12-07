@@ -136,6 +136,35 @@ body::after {
 .panel dd.hot { color: var(--gold); }
 .panel dd.bad { color: var(--red); }
 
+/* ---------- toolbox ---------- */
+
+.skills { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 12px; }
+.skills-empty { color: var(--muted); }
+.skill { padding-left: 8px; border-left: 2px solid var(--red-dim); }
+.skill.on { border-left-color: var(--gold); }
+.skill-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.skill-name { letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; }
+.skill.on .skill-name { color: var(--gold); }
+.switch {
+  flex: none;
+  min-width: 46px;
+  padding: 2px 8px;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  font: 600 10px var(--mono);
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+.switch:hover:not(:disabled) { color: var(--text); background: rgba(224, 36, 47, 0.12); }
+.switch[aria-pressed="true"] { color: #120303; background: var(--gold); border-color: var(--gold); }
+.switch:disabled { opacity: 0.45; cursor: default; }
+.skill-desc { margin: 4px 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.perms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.perm { padding: 0 5px; border: 1px solid var(--line); color: var(--muted); font-size: 10px; }
+.perm.consequential { color: var(--red); border-color: var(--line-strong); }
+.toolbox-note { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+
 /* ---------- stage ---------- */
 
 .stage {
@@ -351,6 +380,7 @@ body::after {
     scrollbar-color: var(--red-dim) transparent;
   }
   .panel { flex: 1 0 170px; padding: 8px 10px; }
+  .toolbox-note, .skill-desc { display: none; }
   .stage { padding: 10px 14px 14px; }
   :root { --core-size: clamp(90px, 16vh, 150px); }
 }

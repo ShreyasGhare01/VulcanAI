@@ -128,6 +128,7 @@ def test_tokens_arrive_in_order_then_reply_end_with_metrics(
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
+        ws.receive_json()  # toolbox
         _send(ws, "m1", "What's my favorite language?")
         received = _read_until(ws, "reply_end", "m1")
 
@@ -156,6 +157,7 @@ def test_chat_survives_a_reload_and_a_server_restart(temp_memory: Path) -> None:
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
+        ws.receive_json()  # toolbox
         _send(ws, "m1", "Hello")
         _read_until(ws, "reply_end", "m1")
 
@@ -202,6 +204,7 @@ def test_reply_end_reports_memory_hits(bridge: tuple[Core, TestClient]) -> None:
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
+        ws.receive_json()  # toolbox
         _send(ws, "m1", "Hello")
         assert _read_until(ws, "reply_end", "m1")[-1]["metrics"]["memory_hits"] == 0
 
@@ -217,6 +220,7 @@ def test_model_error_is_reported_with_the_message_id(temp_memory: Path) -> None:
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
             ws.receive_json()  # history
+            ws.receive_json()  # toolbox
             _send(ws, "m1", "Hello")
             received = _read_until(ws, "error", "m1")
     finally:
@@ -234,6 +238,7 @@ def test_invalid_messages_get_an_error_and_the_connection_stays_open(
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
+        ws.receive_json()  # toolbox
         ws.send_text("not json")
         assert ws.receive_json()["type"] == "error"
         ws.send_json({"type": "user_message", "id": "m0", "text": "   "})
@@ -286,6 +291,7 @@ def test_two_messages_are_answered_in_order(
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
+        ws.receive_json()  # toolbox
         _send(ws, "first", "One")
         _send(ws, "second", "Two")  # sent mid-reply: waits, isn't dropped
         received = _read_until(ws, "reply_end", "second")
@@ -309,6 +315,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
             ws.receive_json()  # history
+            ws.receive_json()  # toolbox
             _send(ws, "m1", "My favorite color is red")
             gate.release()  # let one token through
             assert ws.receive_json()["type"] == "reply_start"
@@ -328,6 +335,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
         with client.websocket_connect(WS_URL) as ws:
             ws.receive_json()  # status
             ws.receive_json()  # history
+            ws.receive_json()  # toolbox
             _send(ws, "m2", "Hello again")
             assert _read_until(ws, "reply_end", "m2")[-1]["type"] == "reply_end"
     finally:
@@ -413,3 +421,80 @@ def test_hud_files_are_revalidated_so_updates_are_not_served_stale(
     response = client.get(path)
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-cache"
+
+
+# --- toolbox ---
+
+
+def _connect_and_read_toolbox(ws: Any) -> dict[str, Any]:
+    ws.receive_json()  # status
+    ws.receive_json()  # history
+    return ws.receive_json()
+
+
+def test_toolbox_lists_skills_disabled_by_default(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        toolbox = _connect_and_read_toolbox(ws)
+    assert toolbox["type"] == "toolbox"
+    fs = next(s for s in toolbox["skills"] if s["name"] == "filesystem")
+    assert fs["enabled"] is False
+    assert fs["capabilities"] == ["filesystem.read"]
+    assert fs["permissions"] == [{"name": "filesystem.read", "consequential": False}]
+
+
+def test_skill_toggle_enables_the_skill_and_persists(
+    bridge: tuple[Core, TestClient], temp_memory: Path
+) -> None:
+    core, client = bridge
+    (temp_memory / "workspace" / "plan.txt").write_text("forge", encoding="utf-8")
+    with client.websocket_connect(WS_URL) as ws:
+        _connect_and_read_toolbox(ws)
+        _send(ws, "m1", "read file plan.txt")
+        reply = "".join(m.get("text", "") for m in _read_until(ws, "reply_end", "m1"))
+        assert reply.startswith("Not allowed:")
+
+        ws.send_json({"type": "skill_toggle", "id": "t1", "skill": "filesystem", "enabled": True})
+        toolbox = ws.receive_json()
+        assert toolbox["type"] == "toolbox"
+        assert toolbox["skills"][0]["enabled"] is True
+
+        _send(ws, "m2", "read file plan.txt")
+        reply = "".join(m.get("text", "") for m in _read_until(ws, "reply_end", "m2"))
+        assert reply == "forge"
+
+    # A restarted server reads the saved state.
+    core.shutdown()
+    restarted, _client = _start(FakeInference())
+    try:
+        assert restarted.permissions.is_enabled("filesystem")
+    finally:
+        restarted.shutdown()
+
+
+def test_skill_toggle_rejects_bad_input(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        _connect_and_read_toolbox(ws)
+        ws.send_json({"type": "skill_toggle", "id": "t1", "skill": "nope", "enabled": True})
+        assert ws.receive_json() == {
+            "type": "error",
+            "id": "t1",
+            "message": "Unknown skill: 'nope'",
+        }
+        ws.send_json({"type": "skill_toggle", "id": "t2", "skill": "filesystem", "enabled": "yes"})
+        error = ws.receive_json()
+        assert error["type"] == "error" and error["id"] == "t2"
+    assert not core.permissions.is_enabled("filesystem")
+
+
+def test_a_foreign_page_cannot_toggle_a_skill(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect(WS_URL, headers={"origin": "http://evil.example"}) as ws:
+            ws.send_json(
+                {"type": "skill_toggle", "id": "t1", "skill": "filesystem", "enabled": True}
+            )
+            ws.receive_json()
+    assert refused.value.code == 1008
+    assert not core.permissions.is_enabled("filesystem")

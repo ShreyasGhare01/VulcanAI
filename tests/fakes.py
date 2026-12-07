@@ -1,0 +1,99 @@
+"""Shared test doubles: a scripted inference provider and an empty Chroma service."""
+
+import threading
+from collections.abc import Iterator
+from typing import Any
+
+from vulcan.core.exceptions import ModelError
+from vulcan.services.chroma import IChromaService
+from vulcan.services.inference import (
+    IInferenceProvider,
+    InferenceMetrics,
+    InferenceRequest,
+    InferenceResponse,
+    InferenceStreamChunk,
+    ProviderCapabilities,
+)
+
+
+class FakeInference(IInferenceProvider):
+    """Streams a scripted reply token by token and records every model call.
+
+    fail_after: raise ModelError after this many tokens of a chat reply (0 = before any).
+    gate: if set, each chat token waits for gate.release(), so a test can act mid-reply.
+    """
+
+    def __init__(
+        self,
+        tokens: list[str] | None = None,
+        online: bool = True,
+        fail_after: int | None = None,
+        gate: threading.Semaphore | None = None,
+    ) -> None:
+        self.tokens = tokens if tokens is not None else ["Hello", ", ", "world", "."]
+        self.online = online
+        self.fail_after = fail_after
+        self.gate = gate
+        self.chat_requests: list[InferenceRequest] = []
+        self.extraction_requests: list[InferenceRequest] = []
+        self.lock = threading.Lock()
+
+    def _is_extraction(self, request: InferenceRequest) -> bool:
+        return "memory extractor" in (request.system_prompt or "").lower()
+
+    def is_online(self) -> bool:
+        return self.online
+
+    def get_version(self) -> str | None:
+        return "fake"
+
+    def get_installed_models(self) -> list[Any]:
+        return []
+
+    def get_running_models(self) -> list[Any]:
+        return []
+
+    def generate(self, request: InferenceRequest) -> InferenceResponse:
+        with self.lock:
+            if self._is_extraction(request):
+                self.extraction_requests.append(request)
+                return InferenceResponse(assistant_message="[]")
+            self.chat_requests.append(request)
+        if self.fail_after is not None:
+            raise ModelError("model went away")
+        return InferenceResponse(assistant_message="".join(self.tokens))
+
+    def stream(self, request: InferenceRequest) -> Iterator[InferenceStreamChunk]:
+        with self.lock:
+            self.chat_requests.append(request)
+        for i, token in enumerate(self.tokens):
+            if self.fail_after is not None and i >= self.fail_after:
+                raise ModelError("model went away")
+            if self.gate is not None:
+                self.gate.acquire()
+            yield InferenceStreamChunk(content=token)
+        if self.fail_after is not None and self.fail_after >= len(self.tokens):
+            raise ModelError("model went away")
+        yield InferenceStreamChunk(
+            content="",
+            finish_reason="stop",
+            metrics=InferenceMetrics(prompt_tokens=3, completion_tokens=len(self.tokens)),
+        )
+
+    def get_capabilities(self) -> ProviderCapabilities:
+        return ProviderCapabilities()
+
+
+class EmptyChroma(IChromaService):
+    """A Chroma service that is never available (memory search falls back to SQLite)."""
+
+    def is_available(self) -> bool:
+        return False
+
+    def get_collection(self, name: str) -> Any | None:
+        _ = name
+        return None
+
+    def delete_collection(self, name: str) -> bool:
+        _ = name
+        return False

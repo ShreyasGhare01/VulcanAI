@@ -1,0 +1,295 @@
+"""Tests for the bridge server (vulcan/bridge) with a fake inference provider."""
+
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from tests.fakes import EmptyChroma, FakeInference
+from vulcan.app import Core, build_core
+from vulcan.bridge import create_app
+from vulcan.bridge.server import is_local_origin
+from vulcan.config import load_config
+
+WS_URL = "ws://localhost/ws"
+
+
+@pytest.fixture
+def temp_memory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Points every memory store at a temp folder so the real one is never touched."""
+    monkeypatch.setenv("VULCAN_SQLITE_DB_PATH", str(tmp_path / "vulcan.db"))
+    monkeypatch.setenv("VULCAN_CHROMA_PERSIST_DIRECTORY", str(tmp_path / "chroma"))
+    monkeypatch.setenv("VULCAN_OBSIDIAN_VAULT_PATH", str(tmp_path / "vault"))
+    monkeypatch.setenv("VULCAN_APP_WORKSPACE_DIR", str(tmp_path / "workspace"))
+    return tmp_path
+
+
+def _start(fake: FakeInference) -> tuple[Core, TestClient]:
+    core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
+    return core, TestClient(create_app(core), base_url="http://localhost")
+
+
+@pytest.fixture
+def fake() -> FakeInference:
+    return FakeInference(tokens=["Your", " favorite", " is", " Python."])
+
+
+@pytest.fixture
+def bridge(temp_memory: Path, fake: FakeInference) -> Iterator[tuple[Core, TestClient]]:
+    _ = temp_memory
+    core, client = _start(fake)
+    yield core, client
+    core.shutdown()
+
+
+def _send(ws: Any, msg_id: str, text: str) -> None:
+    ws.send_json({"type": "user_message", "id": msg_id, "text": text})
+
+
+def _read_until(ws: Any, msg_type: str, msg_id: str) -> list[dict[str, Any]]:
+    """Collects server messages up to and including the given type for the given id."""
+    received = []
+    while True:
+        message = ws.receive_json()
+        received.append(message)
+        if message["type"] == msg_type and message.get("id") == msg_id:
+            return received
+
+
+def _wait_for(condition: Any, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+# --- HTTP ---
+
+
+def test_health(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_status_reports_ollama_model_and_pending_memory(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    status = client.get("/status").json()
+    assert status == {
+        "ollama_online": True,
+        "model": core.config.model.default_model,
+        "pending_memory": 0,
+    }
+
+
+def test_test_page_is_served(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "VULCAN" in response.text
+
+
+def test_requests_for_other_host_names_are_refused(bridge: tuple[Core, TestClient]) -> None:
+    """A DNS-rebound attacker domain still arrives with its own Host header."""
+    _, client = bridge
+    assert client.get("/status", headers={"host": "attacker.example"}).status_code == 400
+
+
+def test_port_comes_from_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load_config().bridge.port == 8765
+    monkeypatch.setenv("VULCAN_BRIDGE_PORT", "9123")
+    assert load_config().bridge.port == 9123
+
+
+# --- WebSocket ---
+
+
+def test_status_message_on_connect(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        message = ws.receive_json()
+    assert message["type"] == "status"
+    assert message["model"] == core.config.model.default_model
+    assert message["ollama_online"] is True
+
+
+def test_tokens_arrive_in_order_then_reply_end_with_metrics(
+    bridge: tuple[Core, TestClient], fake: FakeInference
+) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        _send(ws, "m1", "What's my favorite language?")
+        received = _read_until(ws, "reply_end", "m1")
+
+    assert received[0] == {"type": "reply_start", "id": "m1"}
+    tokens = [m["text"] for m in received if m["type"] == "token"]
+    assert tokens == ["Your", " favorite", " is", " Python."]
+    assert all(m["id"] == "m1" for m in received)
+
+    metrics = received[-1]["metrics"]
+    assert metrics["time_to_first_token_ms"] >= 0
+    assert metrics["total_ms"] >= metrics["time_to_first_token_ms"]
+    assert len(fake.chat_requests) == 1
+    assert fake.chat_requests[0].think is False
+
+
+def test_model_error_is_reported_with_the_message_id(temp_memory: Path) -> None:
+    _ = temp_memory
+    core, client = _start(FakeInference(tokens=["Par", "tial"], fail_after=1))
+    try:
+        with client.websocket_connect(WS_URL) as ws:
+            ws.receive_json()  # status
+            _send(ws, "m1", "Hello")
+            received = _read_until(ws, "error", "m1")
+    finally:
+        core.shutdown()
+
+    assert [m["type"] for m in received] == ["reply_start", "token", "error"]
+    assert received[1]["text"] == "Par"
+    assert "model went away" in received[2]["message"]
+
+
+def test_invalid_messages_get_an_error_and_the_connection_stays_open(
+    bridge: tuple[Core, TestClient],
+) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        ws.send_text("not json")
+        assert ws.receive_json()["type"] == "error"
+        ws.send_json({"type": "user_message", "id": "m0", "text": "   "})
+        assert ws.receive_json() == {
+            "type": "error",
+            "id": "m0",
+            "message": "user_message needs a non-empty 'text'.",
+        }
+        _send(ws, "m1", "Still there?")
+        assert _read_until(ws, "reply_end", "m1")[-1]["type"] == "reply_end"
+
+
+def test_foreign_origin_is_refused(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    with pytest.raises(WebSocketDisconnect) as refused:
+        with client.websocket_connect(WS_URL, headers={"origin": "http://evil.example"}) as ws:
+            ws.receive_json()
+    assert refused.value.code == 1008
+
+
+def test_local_origin_is_accepted(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL, headers={"origin": "http://localhost:8765"}) as ws:
+        assert ws.receive_json()["type"] == "status"
+
+
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [
+        (None, True),
+        ("http://localhost:8765", True),
+        ("http://127.0.0.1:3000", True),
+        ("http://[::1]:8765", True),
+        ("https://localhost", True),
+        ("http://evil.example", False),
+        ("http://localhost.evil.example", False),
+        ("http://127.0.0.1.nip.io", False),
+        ("file://", False),
+        ("null", False),
+    ],
+)
+def test_origin_rules(origin: str | None, allowed: bool) -> None:
+    assert is_local_origin(origin) is allowed
+
+
+def test_two_messages_are_answered_in_order(
+    bridge: tuple[Core, TestClient], fake: FakeInference
+) -> None:
+    _, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        _send(ws, "first", "One")
+        _send(ws, "second", "Two")  # sent mid-reply: waits, isn't dropped
+        received = _read_until(ws, "reply_end", "second")
+
+    sequence = [(m["type"], m["id"]) for m in received if m["type"] != "token"]
+    assert sequence == [
+        ("reply_start", "first"),
+        ("reply_end", "first"),
+        ("reply_start", "second"),
+        ("reply_end", "second"),
+    ]
+    assert [r.messages[-1]["content"] for r in fake.chat_requests] == ["One", "Two"]
+
+
+def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: Path) -> None:
+    _ = temp_memory
+    gate = threading.Semaphore(0)
+    fake = FakeInference(tokens=["A", "B", "C"], gate=gate)
+    core, client = _start(fake)
+    try:
+        with client.websocket_connect(WS_URL) as ws:
+            ws.receive_json()  # status
+            _send(ws, "m1", "My favorite color is red")
+            gate.release()  # let one token through
+            assert ws.receive_json()["type"] == "reply_start"
+            assert ws.receive_json() == {"type": "token", "id": "m1", "text": "A"}
+            # Release the rest only after the client has gone.
+            threading.Timer(0.3, lambda: gate.release(2)).start()
+        # The client is gone: the reply still finishes and the turn reaches memory.
+        assert _wait_for(
+            lambda: any(
+                "My favorite color is red" in r.messages[-1]["content"]
+                for r in fake.extraction_requests
+            )
+        )
+
+        # And the server keeps serving new connections.
+        fake.gate = None
+        with client.websocket_connect(WS_URL) as ws:
+            ws.receive_json()  # status
+            _send(ws, "m2", "Hello again")
+            assert _read_until(ws, "reply_end", "m2")[-1]["type"] == "reply_end"
+    finally:
+        core.shutdown()
+
+
+# --- Shutdown ---
+
+
+def test_app_shutdown_finishes_memory_work_when_it_owns_the_core(temp_memory: Path) -> None:
+    """Regression: uvicorn re-raises Ctrl+Break after shutting down, which ends the process on
+    Windows, so the core must be shut down inside the app's own shutdown, not after it."""
+    _ = temp_memory
+    core = build_core(inference_provider=FakeInference(), chroma_service=EmptyChroma())
+    finished = threading.Event()
+
+    def slow_memory_work() -> None:
+        time.sleep(0.3)
+        finished.set()
+
+    with TestClient(create_app(core, shut_down_core=True), base_url="http://localhost") as client:
+        assert client.get("/health").status_code == 200
+        core.router.run_in_background(slow_memory_work)
+    # Leaving the block ran the app's shutdown, which waited for the memory worker.
+    assert finished.is_set()
+    with pytest.raises(RuntimeError):
+        core.router.run_in_background(lambda: None)
+
+
+def test_app_leaves_the_core_running_by_default(temp_memory: Path) -> None:
+    _ = temp_memory
+    core = build_core(inference_provider=FakeInference(), chroma_service=EmptyChroma())
+    try:
+        with TestClient(create_app(core), base_url="http://localhost") as client:
+            client.get("/health")
+        core.router.run_in_background(lambda: None)  # still accepts work
+    finally:
+        core.shutdown()

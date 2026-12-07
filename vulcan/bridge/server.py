@@ -1,0 +1,212 @@
+"""Bridge server: HTTP + WebSocket between the browser HUD and the cognitive loop.
+
+Protocol and security rules: docs/architecture/bridge_protocol.md.
+"""
+
+import asyncio
+import json
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from vulcan.app import Core
+from vulcan.utils.logging import get_logger
+
+# The server only ever listens on the loopback interface.
+BIND_HOST = "127.0.0.1"
+# Host names a local page or client may use. Anything else (e.g. a DNS-rebound attacker
+# domain that resolves to 127.0.0.1) is refused.
+LOCAL_HOSTNAMES = {"localhost", "127.0.0.1", "::1"}
+# Starlette's TrustedHostMiddleware matches the Host header without its port.
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+# WebSocket close code for "policy violation" (a forbidden Origin).
+WS_POLICY_VIOLATION = 1008
+
+STATIC_DIR = Path(__file__).parent / "static"
+_END = object()  # Marks the end of a reply stream.
+
+logger = get_logger("bridge")
+
+
+def is_local_origin(origin: str | None) -> bool:
+    """True when a WebSocket Origin header is absent or names this machine.
+
+    Browsers always send Origin, so a missing one means a local script or tool, not a web
+    page. A page served from any other host is refused (DNS-rebinding protection).
+    """
+    if origin is None:
+        return True
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and (parts.hostname or "") in LOCAL_HOSTNAMES
+
+
+def get_status(core: Core) -> dict[str, Any]:
+    """Ollama availability, the configured model and the memory work still waiting."""
+    return {
+        "ollama_online": core.inference_provider.is_online(),
+        "model": core.config.model.default_model,
+        "pending_memory": len(core.memory_manager.sqlite_repo.get_pending_extractions()),
+    }
+
+
+def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
+    """Builds the bridge app around an already-built core.
+
+    With shut_down_core, the app shuts the core down (letting memory extraction finish) as
+    part of its own shutdown. That must happen there: after a signal-triggered shutdown,
+    uvicorn re-raises the signal, and on Windows Ctrl+Break (or SIGTERM elsewhere) then ends
+    the process before any code after uvicorn.run() would run.
+    """
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        yield
+        if shut_down_core:
+            logger.info("Waiting for background memory work to finish...")
+            await asyncio.to_thread(core.shutdown)
+            logger.info("Memory work finished.")
+
+    app = FastAPI(
+        title="Vulcan Bridge", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
+    )
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+    # Ollama serves one request at a time, so the whole server handles one message at a time,
+    # across all connections, in the order they arrive.
+    turn_lock = asyncio.Lock()
+
+    @app.get("/")
+    async def index() -> FileResponse:
+        return FileResponse(STATIC_DIR / "index.html")
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/status")
+    async def status() -> dict[str, Any]:
+        return await asyncio.to_thread(get_status, core)
+
+    @app.websocket("/ws")
+    async def websocket_endpoint(websocket: WebSocket) -> None:
+        origin = websocket.headers.get("origin")
+        if not is_local_origin(origin):
+            logger.warning(f"Refused WebSocket connection from origin {origin!r}")
+            await websocket.close(code=WS_POLICY_VIOLATION)
+            return
+
+        await websocket.accept()
+        client = _Client(websocket)
+        await client.send({"type": "status", **await asyncio.to_thread(get_status, core)})
+
+        # Messages wait here in order; one worker per connection takes them one at a time.
+        inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        worker = asyncio.create_task(_process_messages(core, client, inbox, turn_lock))
+        try:
+            while True:
+                raw = await websocket.receive_text()
+                message = _parse_message(raw)
+                if "error" in message:
+                    await client.send({"type": "error", **message["error"]})
+                    continue
+                await inbox.put(message)
+        except WebSocketDisconnect:
+            client.connected = False
+        finally:
+            # Messages already received are still answered, so memory sees them; the replies
+            # just have nowhere to go.
+            await inbox.put(None)
+            await worker
+
+    return app
+
+
+class _Client:
+    """A WebSocket that turns into a no-op once the client has gone."""
+
+    def __init__(self, websocket: WebSocket) -> None:
+        self.websocket = websocket
+        self.connected = True
+
+    async def send(self, payload: dict[str, Any]) -> None:
+        if not self.connected:
+            return
+        try:
+            await self.websocket.send_json(payload)
+        except Exception:
+            # The client disconnected; keep going so the turn and its memory work complete.
+            self.connected = False
+
+
+def _parse_message(raw: str) -> dict[str, Any]:
+    """Validates a client message. Returns it, or {"error": {...}} describing the problem."""
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return {"error": {"id": None, "message": "Message is not valid JSON."}}
+    if not isinstance(data, dict):
+        return {"error": {"id": None, "message": "Message must be a JSON object."}}
+    msg_id = data.get("id")
+    if data.get("type") != "user_message":
+        return {"error": {"id": msg_id, "message": f"Unknown message type: {data.get('type')!r}."}}
+    text = data.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return {"error": {"id": msg_id, "message": "user_message needs a non-empty 'text'."}}
+    return {"id": msg_id, "text": text}
+
+
+async def _process_messages(
+    core: Core,
+    client: _Client,
+    inbox: "asyncio.Queue[dict[str, Any] | None]",
+    turn_lock: asyncio.Lock,
+) -> None:
+    while (message := await inbox.get()) is not None:
+        async with turn_lock:
+            await _reply(core, client, message["id"], message["text"])
+
+
+async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
+    """Streams one reply. The stream is always read to the end, even if the client is gone,
+    so the turn is recorded and memory extraction runs on the complete reply."""
+    await client.send({"type": "reply_start", "id": msg_id})
+    start = time.perf_counter()
+    first_token_ms: float | None = None
+
+    stream = core.router.process_input_stream(text)
+    try:
+        while True:
+            # Each step of the stream blocks on Ollama, so it runs off the event loop.
+            chunk = await asyncio.to_thread(next, stream, _END)
+            if chunk is _END:
+                break
+            if first_token_ms is None:
+                first_token_ms = (time.perf_counter() - start) * 1000.0
+            await client.send({"type": "token", "id": msg_id, "text": chunk})
+    except Exception as e:
+        logger.error(f"Reply {msg_id!r} failed: {e}")
+        await client.send({"type": "error", "id": msg_id, "message": str(e)})
+        return
+
+    await client.send(
+        {
+            "type": "reply_end",
+            "id": msg_id,
+            "metrics": {
+                "time_to_first_token_ms": (
+                    round(first_token_ms, 1) if first_token_ms is not None else None
+                ),
+                "total_ms": round((time.perf_counter() - start) * 1000.0, 1),
+            },
+        }
+    )

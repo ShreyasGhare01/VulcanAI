@@ -27,6 +27,36 @@ thinking-only build that reasons for minutes before answering on a CPU, so repli
 Vulcan asks Qwen3 to answer without its "thinking" pass; set `VULCAN_MODEL_DISABLE_THINKING=false`
 to turn that off.
 
+### Run the bridge
+The bridge is a local FastAPI + WebSocket server that browser front ends (the coming HUD) use to
+talk to Vulcan. It uses the same memory and model as the desktop app.
+
+```bash
+python -m vulcan.server
+```
+
+Then open http://127.0.0.1:8765 for a minimal test page that streams replies and shows the time to
+first token. Set `VULCAN_BRIDGE_PORT` to change the port. The server only listens on 127.0.0.1 and
+refuses WebSocket connections from pages that aren't served from localhost. Message format and
+security rules: [docs/architecture/bridge_protocol.md](architecture/bridge_protocol.md).
+
+Stop it with Ctrl+C; it waits for memory extraction of the last reply to finish before exiting.
+
+To try it without touching your real memory, point the stores at a temp folder first:
+
+```powershell
+$env:VULCAN_SQLITE_DB_PATH="$env:TEMP\vulcan-try\vulcan.db"
+$env:VULCAN_CHROMA_PERSIST_DIRECTORY="$env:TEMP\vulcan-try\chroma"
+$env:VULCAN_OBSIDIAN_VAULT_PATH="$env:TEMP\vulcan-try\vault"
+python -m vulcan.server
+```
+
+### Windows: long folder paths
+If the project lives in a deeply nested folder, Qt can fail to load its platform plugin (the path
+to `qoffscreen.dll` / `qwindows.dll` inside `.venv` passes Windows' 260-character limit) and shows
+"no Qt platform plugin could be initialized". Keep the project (or at least `.venv`) at a short
+path such as `C:\dev\VulcanAI`.
+
 ---
 
 ## 2. Code Quality & Standards

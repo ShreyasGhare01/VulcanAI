@@ -26,11 +26,13 @@ Run the tests and ruff before saying a change is done.
 
 ## Layout
 
+- `vulcan/app.py`: `build_core()`, the composition shared by the PySide6 app and the bridge
 - `vulcan/core/`: bootstrap, DI container, event bus, command bus, capability registry
 - `vulcan/cognition/`: router (the cognitive loop), planner, context pipeline, prompt builder, sessions
 - `vulcan/memory/`: MemoryManager, Memory Council, SQLite store, Obsidian vault, Chroma
 - `vulcan/services/`: Ollama inference provider, Chroma client
 - `vulcan/skills/`: skill packages (`manifest.json` + code)
+- `vulcan/bridge/`: FastAPI + WebSocket bridge for the browser HUD (`python -m vulcan.server`)
 - `vulcan/ui/`: PySide6 UI (**being retired**: don't extend it)
 - `docs/architecture/`: Constitution, specs, ADRs
 
@@ -71,12 +73,15 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 
 ## Current focus
 
-Step 2: the Python bridge, a FastAPI + WebSocket server between the browser HUD and the cognitive loop. Step 1 (Phase 2 fixes) is done.
+Step 3: the browser HUD (red and black) ported from adewaskar/jarvis, talking to the bridge.
+Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
+`docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.
 
-Known leftovers from Phase 2, not urgent:
-- Replies don't stream to the UI yet. That comes with the bridge.
-- Conversations aren't persisted: `ConversationMemory` exists but the router never writes to it, so the `conversations` tables stay empty.
+Known leftovers, not urgent:
+- Conversations aren't persisted: `ConversationMemory` exists but the router never writes to it, so the `conversations` tables stay empty. A restart keeps memories but not the chat history.
 - The Life Log isn't written by the cognitive loop yet.
-- `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly.
+- `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - `memory/council.py` and `memory/sqlite_store.py` aren't black-formatted.
 - Pre-existing mypy errors in `ui/main_window.py` (PySide6, being retired).
+- The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host).
+- The PySide6 UI still uses the non-streaming `process_input`.

@@ -7,7 +7,7 @@ write waits for the user's approval in the HUD (vulcan/core/approvals.py).
 from pathlib import Path
 from typing import Any
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 from vulcan.skills.filesystem.skill import resolve_in_workspace
 
 # Largest text one write may add.
@@ -95,3 +95,8 @@ class FileWriterSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [WriteFileTool(self.workspace_dir, self.protected)]
+
+
+def create_skill(context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return FileWriterSkill(context.config.app.workspace_dir, protected=context.protected_files)

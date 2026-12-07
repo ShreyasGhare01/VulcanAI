@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 from vulcan.core.models import AskModel
 from vulcan.skills.screen import capture
 from vulcan.skills.screen.capture import ScreenError, Window
@@ -110,3 +110,8 @@ class ScreenSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [ReadScreenTool(self.reader)]
+
+
+def create_skill(_context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return ScreenSkill()

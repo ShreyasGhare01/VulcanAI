@@ -1,6 +1,7 @@
 """Agent and AI operation framework abstract base classes as defined in Phase 0 design rules."""
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel
@@ -57,6 +58,16 @@ class ISkill(ABC):
     def tools(self) -> list[ITool]:
         """Provides internal tools encapsulated in this skill package."""
         pass
+
+
+@dataclass
+class SkillContext:
+    """What a skill's entry point gets to build itself: Vulcan's settings (typed loosely so this
+    module doesn't depend on the config package) and Vulcan's own files, which no skill may
+    write."""
+
+    config: Any
+    protected_files: list[str] = field(default_factory=list)
 
 
 class IPlanner(ABC):

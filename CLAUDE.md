@@ -31,7 +31,7 @@ Run the tests and ruff before saying a change is done.
 - `vulcan/cognition/`: router (the cognitive loop), planner, context pipeline, prompt builder, sessions
 - `vulcan/memory/`: MemoryManager, Memory Council, SQLite store, Obsidian vault, Chroma
 - `vulcan/services/`: Ollama inference provider, Chroma client
-- `vulcan/skills/`: skill packages (`manifest.json` + code)
+- `vulcan/skills/`: skill packages (`manifest.json` + code). A folder with a valid manifest is loaded at startup; its `entry_point` (`"skill:create_skill"`) builds its code (`vulcan/agents/plugins.py`). No list to edit, and every skill still starts disabled.
 - `vulcan/bridge/`: FastAPI + WebSocket bridge for the browser HUD (`python -m vulcan.server`)
 - `vulcan/ui/`: PySide6 UI (**being retired**: don't extend it)
 - `docs/architecture/`: Constitution, specs, ADRs

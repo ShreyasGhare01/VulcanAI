@@ -13,5 +13,6 @@
     "git.log",
     "git.branches"
   ],
-  "minimum_vulcan_version": "0.1.0"
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
 }

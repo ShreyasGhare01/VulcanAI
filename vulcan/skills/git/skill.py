@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 
 MAX_CHARS = 4000
 TIMEOUT_SECONDS = 15
@@ -118,3 +118,8 @@ class GitSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [GitTool(capability, self.repos) for capability in COMMANDS]
+
+
+def create_skill(context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return GitSkill(context.config.git.repos)

@@ -1,6 +1,14 @@
 import json
+from pathlib import Path
 from typing import Any
 
+import pytest
+from pydantic import ValidationError
+
+from vulcan.agents.framework import SkillContext
+from vulcan.agents.plugins import build_skills
+from vulcan.config import VulcanConfig
+from vulcan.core.models import SkillManifest
 from vulcan.core.registry import CapabilityRegistry
 from vulcan.core.skills_loader import SkillLoader
 
@@ -89,3 +97,110 @@ def test_the_shipped_skills_have_valid_manifests() -> None:
     discovered = SkillLoader(registry=registry).discover_and_register_all()
     assert {m.name for m in discovered} >= {"filesystem", "filewriter"}
     assert registry.has_capability("filesystem.write")
+
+
+# --- skill code from entry points (vulcan/agents/plugins.py) ---
+
+PLUGIN_CODE = """
+from vulcan.agents.framework import ISkill, ITool
+
+
+class Tool(ITool):
+    def __init__(self, name):
+        self._name = name
+
+    @property
+    def name(self):
+        return self._name
+
+    @property
+    def description(self):
+        return "test tool"
+
+    def execute(self, arguments):
+        return "ran " + self._name
+
+
+class Skill(ISkill):
+    def __init__(self, name, tools):
+        self._name = name
+        self._tools = tools
+
+    @property
+    def name(self):
+        return self._name
+
+    @property
+    def tools(self):
+        return [Tool(t) for t in self._tools]
+
+
+def create_skill(context):
+    return Skill(SKILL, TOOLS)
+
+
+def broken(context):
+    raise RuntimeError("no luck")
+"""
+
+
+def _plugin(root: Path, folder: str, code_name: str, tools: list[str], entry: str) -> None:
+    (root / folder).mkdir(parents=True)
+    manifest = {
+        "manifest_version": 1,
+        "name": folder,
+        "version": "1.0.0",
+        "author": "t",
+        "description": "d",
+        "required_permissions": [f"{folder}.read"],
+        "exposed_capabilities": [f"{folder}.look"],
+        "entry_point": entry,
+    }
+    (root / folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    code = PLUGIN_CODE.replace("SKILL, TOOLS", f"{code_name!r}, {tools!r}")
+    (root / folder / "skill.py").write_text(code, encoding="utf-8")
+
+
+def test_a_new_skill_folder_is_loaded_without_editing_any_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "myskills"
+    _plugin(root, "kiln", "kiln", ["kiln.look"], "skill:create_skill")
+    _plugin(root, "thief", "thief", ["filesystem.read"], "skill:create_skill")  # not its own
+    _plugin(root, "liar", "someone", ["liar.look"], "skill:create_skill")  # wrong name
+    _plugin(root, "flaky", "flaky", ["flaky.look"], "skill:broken")  # raises
+    _plugin(root, "ghost", "ghost", ["ghost.look"], "missing:create_skill")  # no such module
+    monkeypatch.syspath_prepend(str(tmp_path))
+    registry = CapabilityRegistry()
+    manifests = SkillLoader(registry, skills_dir=str(root)).discover_and_register_all()
+    assert len(manifests) == 5
+
+    skills = build_skills(manifests, SkillContext(config=None), package="myskills")
+    assert [s.name for s in skills] == ["kiln"]
+    assert skills[0].tools[0].execute({}) == "ran kiln.look"
+
+
+def test_two_skills_cannot_provide_the_same_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "dupskills"
+    _plugin(root, "anvil", "anvil", ["anvil.look"], "skill:create_skill")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    manifests = SkillLoader(CapabilityRegistry(), skills_dir=str(root)).discover_and_register_all()
+    twice = [manifests[0], manifests[0]]
+    assert len(build_skills(twice, SkillContext(config=None), package="dupskills")) == 1
+
+
+@pytest.mark.parametrize("entry", ["skill", "skill:create:x", "../skill:create", "Skill:Create"])
+def test_entry_points_must_be_module_and_function(entry: str) -> None:
+    with pytest.raises(ValidationError):
+        SkillManifest(name="x", version="1", author="a", description="d", entry_point=entry)
+
+
+def test_every_shipped_skill_builds_from_its_manifest() -> None:
+    manifests = SkillLoader(CapabilityRegistry()).discover_and_register_all()
+    context = SkillContext(config=VulcanConfig(), protected_files=[])
+    skills = build_skills(manifests, context, package="vulcan.skills")
+    assert sorted(s.name for s in skills) == sorted(m.name for m in manifests)
+    tools = {t.name for s in skills for t in s.tools}
+    assert tools == {c for m in manifests for c in m.exposed_capabilities}

@@ -11,6 +11,8 @@ SUPPORTED_MANIFEST_VERSIONS = {1}
 _SKILL_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 # "<area>.<action>", e.g. "filesystem.read". Used for permissions and capability names.
 _DOTTED_NAME = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+# "<module>:<function>" inside the skill's folder, e.g. "skill:create_skill".
+_ENTRY_POINT = re.compile(r"[a-z_][a-z0-9_]*:[a-z_][a-z0-9_]*")
 
 
 class HealthState(StrEnum):
@@ -43,6 +45,18 @@ class SkillManifest(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     exposed_capabilities: list[str] = Field(default_factory=list)
     minimum_vulcan_version: str = "0.1.0"
+    # The function in the skill's folder that builds its code ("<module>:<function>"). Without
+    # one, the skill's capabilities are listed but have nothing to run.
+    entry_point: str | None = None
+
+    @field_validator("entry_point")
+    @classmethod
+    def _valid_entry_point(cls, value: str | None) -> str | None:
+        if value is not None and not _ENTRY_POINT.fullmatch(value):
+            raise ValueError(
+                "entry_point must look like '<module>:<function>', e.g. 'skill:create_skill'"
+            )
+        return value
 
     @field_validator("manifest_version")
     @classmethod

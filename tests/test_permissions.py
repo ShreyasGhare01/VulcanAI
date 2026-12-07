@@ -98,11 +98,13 @@ def test_damaged_or_foreign_state_file_enables_nothing(tmp_path: Path) -> None:
     assert _gate(tmp_path, READER).list_skills()[0]["enabled"] is False
 
 
-def test_consequential_capability_is_refused_even_when_enabled(tmp_path: Path) -> None:
-    gate = _gate(tmp_path, SHELL)
+def test_consequential_capability_needs_approval_even_when_enabled(tmp_path: Path) -> None:
+    gate = _gate(tmp_path, SHELL, READER)
     gate.set_enabled("shell", True)
-    reason = gate.check("shell.run")
-    assert reason is not None and "shell.exec" in reason and "approval" in reason
+    gate.set_enabled("reader", True)
+    assert gate.check("shell.run") is None
+    assert gate.approval_needed("shell.run") == ["shell.exec"]
+    assert gate.approval_needed("notes.read") == []
 
 
 def test_list_skills_reports_permissions_and_their_category(tmp_path: Path) -> None:

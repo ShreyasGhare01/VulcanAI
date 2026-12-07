@@ -196,6 +196,12 @@ function handle(m) {
     case "claude_handoff":
       showHandoff(m);
       break;
+    case "approval_request":
+      queueApproval(m);
+      break;
+    case "approval_resolved":
+      approvalResolved(m);
+      break;
     case "reply_start": {
       if (!r) return;
       state.waiting = state.waiting.filter((id) => id !== m.id);
@@ -315,7 +321,7 @@ function showToolbox(skills) {
     for (const p of s.permissions || []) {
       const chip = el("li", `perm${p.consequential ? " consequential" : ""}`, p.name);
       chip.title = p.consequential
-        ? "Consequential: needs your approval, which isn't available yet, so it's refused"
+        ? "Consequential: asks for your approval each time it runs"
         : "Read-only";
       perms.append(chip);
     }
@@ -610,10 +616,89 @@ if (voice.Recognition) {
   ui.mic.addEventListener("click", startListening);
 }
 
+// ---------- approvals ----------
+// A consequential action waits on the server until the user answers here. Deny is the
+// default: it has focus, Esc picks it, and no answer before the timer runs out means denied.
+
+const approval = {
+  box: $("approval"),
+  cap: $("approval-cap"),
+  perms: $("approval-perms"),
+  args: $("approval-args"),
+  timer: $("approval-timer"),
+  deny: $("approval-deny"),
+  approve: $("approval-approve"),
+  queue: [], // requests waiting for an answer, oldest first
+  tick: null,
+};
+
+function queueApproval(request) {
+  if (approval.queue.some((r) => r.request_id === request.request_id)) return;
+  approval.queue.push(request);
+  if (approval.queue.length === 1) showApproval();
+}
+
+function showApproval() {
+  clearInterval(approval.tick);
+  const request = approval.queue[0];
+  if (!request) {
+    approval.box.hidden = true;
+    ui.input.focus();
+    return;
+  }
+  approval.cap.textContent = request.capability;
+  approval.perms.replaceChildren(
+    ...request.permissions.map((p) => {
+      const chip = document.createElement("li");
+      chip.className = "perm consequential";
+      chip.textContent = p;
+      return chip;
+    }),
+  );
+  const args = request.arguments || {};
+  approval.args.textContent = Object.keys(args).length ? JSON.stringify(args, null, 2) : "(no arguments)";
+  const countdown = () => {
+    const secs = Math.max(0, Math.ceil(request.expires_at - Date.now() / 1000));
+    approval.timer.textContent = `denied automatically in ${secs}s`;
+  };
+  countdown();
+  approval.tick = setInterval(countdown, 250);
+  approval.box.hidden = false;
+  approval.deny.focus();
+}
+
+function answerApproval(approved) {
+  const request = approval.queue[0];
+  if (!request || !state.connected) return;
+  state.ws.send(
+    JSON.stringify({
+      type: "approval_response",
+      id: `a${state.nextId++}`,
+      request_id: request.request_id,
+      approved,
+    }),
+  );
+}
+
+function approvalResolved(m) {
+  const request = approval.queue.find((r) => r.request_id === m.request_id);
+  approval.queue = approval.queue.filter((r) => r.request_id !== m.request_id);
+  if (request) {
+    const why = { answered: "", timeout: " (no answer in time)", no_one_to_ask: "", shutdown: " (Vulcan shut down)" };
+    const line = addLine("approval", "ACTION", `${request.capability} ${m.approved ? "approved" : "denied"}${why[m.reason] || ""}`);
+    line.classList.add(m.approved ? "approved" : "denied");
+  }
+  showApproval();
+}
+
+approval.deny.addEventListener("click", () => answerApproval(false));
+approval.approve.addEventListener("click", () => answerApproval(true));
+
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     stopSpeaking();
     stopListening();
+    if (!approval.box.hidden) answerApproval(false);
   }
 });
 

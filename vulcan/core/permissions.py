@@ -3,8 +3,7 @@
 Rules (CLAUDE.md): every skill starts disabled, and a consequential action needs the user's
 approval. A permission is "<area>.<action>" (e.g. "filesystem.read"). Only read-only actions
 can run on an enabled skill alone; any other action (write, delete, shell, network, ...) is
-consequential. There is no per-action approval flow yet, so consequential capabilities are
-always refused.
+consequential and also needs the user's approval for each use (see vulcan/core/approvals.py).
 """
 
 import json
@@ -84,14 +83,21 @@ class PermissionGate:
                 f"The '{providers[0]}' skill is disabled. Enable it in the HUD toolbox to "
                 f"allow '{capability}'."
             )
-        manifest = self.manifests[enabled[0]]
-        consequential = [p for p in manifest.required_permissions if is_consequential(p)]
-        if consequential:
-            return (
-                f"'{capability}' needs approval for {', '.join(consequential)}, and per-action "
-                "approval isn't available yet."
-            )
         return None
+
+    def approval_needed(self, capability: str) -> list[str]:
+        """The consequential permissions an enabled capability uses: if any, each use needs
+        the user's approval. Empty for read-only capabilities."""
+        # The same skill check() picked: the first enabled provider.
+        enabled = [
+            p
+            for p in self.registry.get_providers(capability)
+            if p in self._enabled and p in self.manifests
+        ]
+        if not enabled:
+            return []
+        manifest = self.manifests[enabled[0]]
+        return [p for p in manifest.required_permissions if is_consequential(p)]
 
     def list_skills(self) -> list[dict[str, Any]]:
         """Every discovered skill, its declared permissions and whether it's enabled."""

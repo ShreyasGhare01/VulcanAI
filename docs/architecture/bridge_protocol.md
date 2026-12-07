@@ -15,7 +15,7 @@ python -m vulcan.server           # http://127.0.0.1:8765
 
 Open http://127.0.0.1:8765 for the browser HUD: streamed chat, a live "forging" timer while the
 model works on its first token, telemetry (model, latency, recalled memories, queue), a toolbox of skills you can switch on and
-off, and optional voice input and read-aloud where the browser supports them.
+off, a "Claude" button that prepares a question for you to paste into claude.ai, and optional voice input and read-aloud where the browser supports them.
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -57,6 +57,16 @@ All messages are JSON objects with a `type`.
 - Only clients that passed the Origin check can send it, so a web page on another site can't
   switch a skill on.
 
+```json
+{"type": "claude_handoff", "id": "h1", "text": "Help me plan my thesis"}
+```
+
+- Builds a prompt for the user to paste into claude.ai (the HUD's "Claude" button): the question
+  plus the long-term memories and vault snippets relevant to it. The server answers with a
+  `claude_handoff` message, or an `error` for empty `text`.
+- Makes no model call, sends nothing off the machine and isn't saved to the chat history. It is
+  handled right away, not queued behind replies.
+
 ### Server → client
 
 | Message | When |
@@ -64,6 +74,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}]}` | Once, right after `history`, and in answer to each `skill_toggle`. Every discovered skill, its declared permissions and whether it's enabled. |
+| `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2}` | In answer to a `claude_handoff`. `prompt` is the question, followed by a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |

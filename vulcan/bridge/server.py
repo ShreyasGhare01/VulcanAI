@@ -19,6 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from vulcan.app import Core
+from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
 from vulcan.utils.logging import get_logger
 
 # The HUD's files are small and local: make the browser check for a newer copy on each load
@@ -100,6 +101,25 @@ def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
     return get_toolbox(core)
 
 
+def build_claude_handoff(core: Core, text: str) -> dict[str, Any]:
+    """A prompt for the user to paste into claude.ai: the question plus what Vulcan knows that
+    bears on it (recalled memories and vault snippets). Makes no model call and sends nothing
+    anywhere; the user sees the prompt and decides whether to paste it."""
+    memories = MemoryContextProvider(core.memory_manager).provide_context("", user_input=text)
+    notes = (
+        VaultKnowledgeProvider(core.knowledge_vault).provide_context("", user_input=text)
+        if core.knowledge_vault is not None
+        else []
+    )
+    prompt = text.strip()
+    if memories or notes:
+        lines = [str(p.content) for p in memories + notes]
+        prompt += "\n\n---\nContext about me from my personal assistant:\n" + "\n".join(
+            f"- {line}" for line in lines
+        )
+    return {"prompt": prompt, "memories": len(memories), "vault_notes": len(notes)}
+
+
 def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
     """Builds the bridge app around an already-built core.
 
@@ -179,6 +199,11 @@ def create_app(core: Core, shut_down_core: bool = False) -> FastAPI:
                         continue
                     await client.send(toolbox)
                     continue
+                if message["type"] == "claude_handoff":
+                    # No model call, so it isn't queued behind replies.
+                    handoff = await asyncio.to_thread(build_claude_handoff, core, message["text"])
+                    await client.send({"type": "claude_handoff", "id": message["id"], **handoff})
+                    continue
                 await inbox.put(message)
         except WebSocketDisconnect:
             client.connected = False
@@ -228,12 +253,13 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "skill_toggle", "id": msg_id, "skill": skill, "enabled": enabled}
-    if data.get("type") != "user_message":
-        return {"error": {"id": msg_id, "message": f"Unknown message type: {data.get('type')!r}."}}
+    msg_type = data.get("type")
+    if msg_type not in ("user_message", "claude_handoff"):
+        return {"error": {"id": msg_id, "message": f"Unknown message type: {msg_type!r}."}}
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
-        return {"error": {"id": msg_id, "message": "user_message needs a non-empty 'text'."}}
-    return {"type": "user_message", "id": msg_id, "text": text}
+        return {"error": {"id": msg_id, "message": f"{msg_type} needs a non-empty 'text'."}}
+    return {"type": msg_type, "id": msg_id, "text": text}
 
 
 async def _process_messages(

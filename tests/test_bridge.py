@@ -498,3 +498,82 @@ def test_a_foreign_page_cannot_toggle_a_skill(bridge: tuple[Core, TestClient]) -
             ws.receive_json()
     assert refused.value.code == 1008
     assert not core.permissions.is_enabled("filesystem")
+
+
+# --- Send to Claude ---
+
+
+class _Snippet:
+    def __init__(self, title: str, text: str) -> None:
+        self.title, self.text, self.path, self.similarity = title, text, f"{title}.md", 0.9
+
+
+class _FakeVault:
+    def search(self, _query: str) -> list[_Snippet]:
+        return [_Snippet("Courses", "BME 301 on Tuesdays.")]
+
+    def stop(self) -> None:
+        pass
+
+
+def _handoff(client: TestClient, text: str) -> dict[str, Any]:
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        ws.receive_json()  # history
+        ws.receive_json()  # toolbox
+        ws.send_json({"type": "claude_handoff", "id": "h1", "text": text})
+        message: dict[str, Any] = ws.receive_json()
+        return message
+
+
+def test_claude_handoff_without_context_is_just_the_question(
+    bridge: tuple[Core, TestClient], fake: FakeInference
+) -> None:
+    core, client = bridge
+    message = _handoff(client, "  Explain Fourier transforms  ")
+    assert message == {
+        "type": "claude_handoff",
+        "id": "h1",
+        "prompt": "Explain Fourier transforms",
+        "memories": 0,
+        "vault_notes": 0,
+    }
+    # No model call, and nothing is added to the saved chat.
+    assert fake.chat_requests == []
+    assert core.memory_manager.get_conversation_memory().get_recent_turns(10) == []
+
+
+def test_claude_handoff_adds_memories_and_vault_notes(
+    bridge: tuple[Core, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, client = bridge
+
+    class _Memories:
+        def __init__(self, _manager: Any) -> None:
+            pass
+
+        def provide_context(self, _session_id: str, **_kwargs: Any) -> list[Any]:
+            pieces = RecalledMemories(1).provide_context("")
+            return [p for p in pieces if p.type == "long_term_knowledge"]
+
+    monkeypatch.setattr("vulcan.bridge.server.MemoryContextProvider", _Memories)
+    monkeypatch.setattr(core, "knowledge_vault", _FakeVault())
+
+    message = _handoff(client, "Plan my week")
+    assert message["memories"] == 1
+    assert message["vault_notes"] == 1
+    prompt = message["prompt"]
+    assert prompt.startswith(
+        "Plan my week\n\n---\nContext about me from my personal assistant:\n- "
+    )
+    assert 'From the user\'s note "Courses": BME 301 on Tuesdays.' in prompt
+
+
+def test_claude_handoff_needs_text(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    message = _handoff(client, "   ")
+    assert message == {
+        "type": "error",
+        "id": "h1",
+        "message": "claude_handoff needs a non-empty 'text'.",
+    }

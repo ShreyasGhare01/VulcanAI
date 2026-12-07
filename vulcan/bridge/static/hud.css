@@ -295,6 +295,20 @@ body::after {
 .msg.interrupted { border-left-style: dashed; opacity: 0.75; }
 .msg.interrupted .meta, .msg.failed .meta { color: var(--red); }
 .msg.history { opacity: 0.65; }
+.msg-claude { border-left: 2px solid var(--gold); }
+.msg-claude .who { color: var(--gold); }
+.msg .handoff {
+  margin-top: 8px;
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--gold);
+  border: 1px solid var(--gold);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.msg .handoff:hover { background: rgba(255, 190, 80, 0.12); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes shimmer { 50% { opacity: 0.45; } }

@@ -147,6 +147,7 @@ function connect() {
     interruptInFlight();
     showToolbox(state.skills); // switches only work while linked
     refreshMode();
+    if (!wasConnected) checkSignedIn();
     // Count down to the next attempt so the user can see the HUD is still trying.
     const retryAt = performance.now() + state.retryDelayMs;
     const prefix = wasConnected ? "LINK LOST" : "OFFLINE";
@@ -160,6 +161,21 @@ function connect() {
     state.reconnectTimer = setTimeout(connect, state.retryDelayMs);
     state.retryDelayMs = Math.min(state.retryDelayMs * 2, RETRY_MAX_MS);
   };
+}
+
+// The bridge refuses a browser without its access cookie (e.g. the token file was replaced).
+// Retrying can't fix that, so say what will: the link Vulcan prints at startup.
+async function checkSignedIn() {
+  let response;
+  try {
+    response = await fetch("/status", { cache: "no-store" });
+  } catch {
+    return; // the bridge is down: keep retrying
+  }
+  if (response.status !== 401) return;
+  clearTimeout(state.reconnectTimer);
+  clearInterval(state.countdownTimer);
+  setLink("offline", "LOCKED - OPEN THE LINK VULCAN PRINTED");
 }
 
 // Replies in progress are lost when the link drops. The bridge still finishes them (and their

@@ -89,6 +89,6 @@ Known leftovers, not urgent:
 - The Life Log isn't written by the cognitive loop yet.
 - `memory/manager.py` and `memory/store.py` reach into `sqlite_repo._get_connection()` directly. The bridge's `/status` reads the pending queue through `memory_manager.sqlite_repo`.
 - mypy reports 4 errors in `ui/main_window.py` (PySide6, being retired); everything else is clean, as are ruff and black.
-- The bridge has no authentication: any local process can connect (it is loopback-only and checks Origin/Host). That includes sending `skill_toggle`.
+- The bridge's access token (`<workspace>/bridge_token`) keeps out other programs and users that can't read your files, not programs running as you.
 - No skill uses the approval flow yet: `filesystem` only reads.
 - The PySide6 UI still uses the non-streaming `process_input`.

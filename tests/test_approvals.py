@@ -7,9 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
-from tests.fakes import EmptyChroma, FakeInference
+from tests.fakes import TEST_TOKEN, EmptyChroma, FakeInference, signed_in_client
 from vulcan.app import Core, build_core
 from vulcan.bridge import create_app
 from vulcan.core.approvals import ApprovalBroker
@@ -204,7 +203,7 @@ def _ask(core: Core) -> tuple[threading.Thread, list[Any]]:
 
 
 def test_hud_is_asked_and_its_answer_is_used(core: Core) -> None:
-    client = TestClient(create_app(core), base_url="http://localhost")
+    client = signed_in_client(create_app(core, token=TEST_TOKEN))
     with client.websocket_connect(WS_URL) as ws:
         _skip_greeting(ws)
         thread, result = _ask(core)
@@ -228,7 +227,7 @@ def test_hud_is_asked_and_its_answer_is_used(core: Core) -> None:
 
 
 def test_a_reloaded_hud_sees_requests_still_waiting(core: Core) -> None:
-    client = TestClient(create_app(core), base_url="http://localhost")
+    client = signed_in_client(create_app(core, token=TEST_TOKEN))
     with client.websocket_connect(WS_URL) as first:
         _skip_greeting(first)
         thread, result = _ask(core)
@@ -253,7 +252,7 @@ def test_without_a_connected_hud_the_action_is_denied(core: Core) -> None:
 
 
 def test_bad_or_stale_approval_responses_get_an_error(core: Core) -> None:
-    client = TestClient(create_app(core), base_url="http://localhost")
+    client = signed_in_client(create_app(core, token=TEST_TOKEN))
     with client.websocket_connect(WS_URL) as ws:
         _skip_greeting(ws)
         ws.send_json({"type": "approval_response", "id": "a1", "request_id": "x", "approved": 1})
@@ -285,7 +284,7 @@ def test_whole_core_asks_before_running_a_consequential_capability(core: Core) -
 
     handler.tools["notes.write"] = write
 
-    client = TestClient(create_app(core), base_url="http://localhost")
+    client = signed_in_client(create_app(core, token=TEST_TOKEN))
     with client.websocket_connect(WS_URL) as ws:
         _skip_greeting(ws)
         result: list[Any] = []

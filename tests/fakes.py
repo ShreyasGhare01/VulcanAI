@@ -189,3 +189,18 @@ class RecalledMemories(IContextProvider):
             for i in range(self.count)
         ]
         return pieces + [ContextPiece(source=self.name, type="status", content="ok")]
+
+
+# The bridge's access token in tests, and a client that is signed in with it.
+TEST_TOKEN = "test-token-" + "x" * 32
+
+
+def signed_in_client(app: Any) -> Any:
+    """A TestClient for a bridge app built with token=TEST_TOKEN, holding its cookie."""
+    from fastapi.testclient import TestClient
+
+    from vulcan.bridge.server import COOKIE_NAME
+
+    client = TestClient(app, base_url="http://localhost")
+    client.cookies.set(COOKIE_NAME, TEST_TOKEN)
+    return client

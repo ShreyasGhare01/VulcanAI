@@ -10,10 +10,12 @@ the cognitive-loop rules are identical in both.
 
 ```powershell
 ollama serve                      # if Ollama isn't already running
-python -m vulcan.server           # http://127.0.0.1:8765
+python -m vulcan.server           # prints the HUD link and opens it
 ```
 
-Open http://127.0.0.1:8765 for the browser HUD: streamed chat, a live "forging" timer while the
+The server prints a link like `http://127.0.0.1:8765/?token=...` and opens it in your browser.
+That link signs the browser in (see "Access token" below); after that, http://127.0.0.1:8765 opens
+the browser HUD: streamed chat, a live "forging" timer while the
 model works on its first token, telemetry (model, latency, recalled memories, queue), a toolbox of skills you can switch on and
 off, a "Claude" button that prepares a question for you to paste into claude.ai, and optional voice input and read-aloud where the browser supports them.
 
@@ -24,10 +26,11 @@ memory extraction for the last reply finish before exiting.
 
 | Method and path | Response |
 |---|---|
-| `GET /` | The HUD (`vulcan/bridge/static/index.html`). |
+| `GET /` | The HUD (`vulcan/bridge/static/index.html`) for a signed-in browser; otherwise HTTP 401 and a "locked" page. |
+| `GET /?token=...` | Signs the browser in: sets the access cookie and redirects (303) to `/`, so the token leaves the address bar. A wrong token gets 401. |
 | `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
-| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` |
+| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int}` for a signed-in client; otherwise HTTP 401. |
 
 `pending_memory` is the number of turns waiting in the offline memory queue (turns whose memory
 extraction failed and will be retried, at most 3 times).
@@ -143,8 +146,20 @@ The bridge exposes a local model and personal memory, so it only talks to this m
 
 The idea of refusing non-local origins comes from adewaskar/jarvis; no code was copied.
 
-There is no authentication: any local process can connect. That matches the current single-user,
-single-machine setup.
+4. **Access token.** The bridge keeps a random token (32 bytes, URL-safe) in
+   `<workspace>/bridge_token`, created on first start and kept across restarts. `GET /`,
+   `GET /status` and the WebSocket need the `vulcan_token` cookie with that token (compared in
+   constant time); without it, `/` and `/status` give 401 and the WebSocket is closed with code
+   1008 before it's accepted. The cookie is set by opening the startup link: it is `HttpOnly`,
+   `SameSite=Strict` and lasts 30 days (opening the link again renews it). `/health` and the
+   HUD's CSS and JS hold nothing private and need no token. A HUD whose cookie no longer matches
+   (e.g. the token file was deleted) shows "LOCKED - OPEN THE LINK VULCAN PRINTED" instead of
+   retrying.
+
+   What this protects against: other programs and other users on the machine that can reach
+   127.0.0.1 but can't read your workspace folder or your browser's cookies. A program running
+   as you can read the token file, so it is not a defence against malware you are already
+   running. Local tools that need the bridge can read the token file and send the cookie.
 
 ## Skill permissions
 

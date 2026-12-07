@@ -2,6 +2,7 @@
 
 import os
 import stat
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -119,6 +120,38 @@ def test_changed_and_deleted_notes_are_picked_up_on_restart(vault: Path) -> None
     assert restarted.search("optics exam") == []
     # Unchanged notes aren't re-embedded on the next restart.
     assert KnowledgeVault(str(vault), chroma).build_index() == 0
+
+
+def test_a_running_server_picks_up_edited_and_new_notes(vault: Path) -> None:
+    knowledge = KnowledgeVault(str(vault), WordChroma())
+    knowledge.start_indexing(refresh_seconds=0.05)
+    try:
+        knowledge.wait_for_index(timeout=10)
+        assert knowledge.search("roses pruning") == []
+
+        _write(vault, "Garden.md", "The roses need pruning in spring.")
+        os.utime(vault / "Garden.md", (1, 1))  # a different modified time
+        _write(vault, "Music.md", "Guitar practice scales daily.")
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not knowledge.search("guitar scales"):
+            time.sleep(0.05)
+        assert knowledge.search("guitar scales")[0].path == "Music.md"
+        assert knowledge.search("roses pruning")[0].path == "Garden.md"
+        assert knowledge.search("tomatoes water") == []
+    finally:
+        knowledge.stop()
+    assert knowledge._thread is not None and not knowledge._thread.is_alive()
+
+
+def test_stop_ends_background_indexing_promptly(vault: Path) -> None:
+    knowledge = KnowledgeVault(str(vault), WordChroma())
+    knowledge.start_indexing(refresh_seconds=3600)
+    knowledge.wait_for_index(timeout=10)
+    started = time.monotonic()
+    knowledge.stop()
+    assert time.monotonic() - started < 2
+    assert knowledge._thread is not None and not knowledge._thread.is_alive()
 
 
 def test_chunks_are_short() -> None:

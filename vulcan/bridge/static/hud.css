@@ -233,7 +233,7 @@ body::after {
 .wf.status-failed .wf-badge { color: var(--red); }
 .wf.status-done .wf-badge { color: var(--gold); }
 .wf-goal { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf-controls { display: flex; gap: 6px; margin: 6px 0; }
+.wf-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .wf-steps { gap: 6px; margin-top: 6px; }
 .wf-step { position: relative; padding-left: 14px; }
 /* The line joining each step to the next: the plan runs top to bottom. */

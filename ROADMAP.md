@@ -45,7 +45,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │       Phase 7: Development Agent       │  ⬜ Planned
+                      │       Phase 7: Development Agent       │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -350,7 +350,43 @@ Introduce agent specialization and task delegation. Transition Vulcan from a sin
 ## Phase 7 — Development Agent
 
 ### Status
-⬜ Planned
+✅ Completed. "develop: <goal>" (with the `developer` skill enabled) runs a fixed plan, with no
+planning call, that has the agents build a new first-party skill:
+1. Clone the repository Vulcan runs from into the workflow's sandbox,
+   `<workspace>/agents/<id>/repo`, on a branch `vulcan/dev-<id>`. That's the isolated
+   workspace: a folder, not Docker.
+2. The Coder writes the skill and its tests (shown a small example skill and the rules).
+3. Write the files into the clone. Only new files, only under `vulcan/skills/<new skill>/` and
+   `tests/test_<name>.py`, compared case-insensitively.
+4. Run ruff, black, mypy, pytest and Vulcan's own skill loader on the new files, inside the
+   clone.
+5. When writing or a check fails, the errors go back to the Coder, which tries again (2 more
+   tries).
+6. The Tester reviews the change against Vulcan's rules (the self-critic review).
+7. **Claude's final inspection** (Shreyas's addition): Vulcan prepares a prompt with the goal,
+   the rules, the files, the check results and the Tester's review. You paste it into claude.ai
+   ("Copy & open Claude"), then paste Claude's answer back: "LGTM", or fixed files, which are
+   written and checked again. This happens every time, even when the first try passes. Vulcan
+   never calls Claude itself (no API).
+8. Commit on the sandbox branch, refusing if any of Vulcan's own files changed.
+9. The Tech Writer writes the pull request, saved as `<workspace>/agents/<id>/PULL_REQUEST.md`
+   with the commands to fetch the branch.
+
+If the Coder still fails after its tries, "Ask Claude" skips to the Claude step with the
+failure in the prompt. Every developer step asks for approval (the checks run code an agent
+wrote), and you review everything the agents write. Nothing is pushed or merged: you fetch the
+branch and merge it yourself.
+
+Measured on this PC: the Coder (qwen3 4B instruct, CPU) took about 3 to 4 minutes per try for a
+calculator skill. In the first run it didn't get all checks to pass in 3 tries: a wrong class
+name in its tests, then a stray `===` line, which the parser now ignores. That is where "Ask
+Claude" comes in.
+
+Left out:
+- Docker isolation: the clone runs checks with your Python, after your approval.
+- A git hook or CI.
+- Changes to existing files: only new skills.
+- Automatic merging: merging is always your step.
 
 ### Objective
 Equip Vulcan with the capabilities to safely maintain and evolve its own codebase under strict human supervision. Enable the AI to develop, test, and package new first-party skills.

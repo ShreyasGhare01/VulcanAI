@@ -86,7 +86,9 @@ switch, off by default), memory consolidation (rolling conversation summary), se
 in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
 Workflows panel in the HUD), and agents ("delegate: <goal>": personas in `vulcan/agents/personas/`,
 agent writing steps run as background model calls only while chat is idle, and wait for review in
-the Workflows panel). ROADMAP Phases 0 to 6 are done; the ROADMAP lists what each one
+the Workflows panel), and the development agent ("develop: <goal>": the `developer` skill builds a
+new skill in a sandbox clone with checks, self-repair and a Claude hand-off before the commit;
+nothing is pushed or merged). ROADMAP Phases 0 to 7 are done; the ROADMAP lists what each one
 does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

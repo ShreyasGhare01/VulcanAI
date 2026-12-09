@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 
 # A reply is shown in the chat and saved to the transcript, so keep it to a readable size.
 MAX_CHARS = 4000
@@ -73,3 +73,8 @@ class FilesystemSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [ReadFileTool(self.workspace_dir)]
+
+
+def create_skill(context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return FilesystemSkill(context.config.app.workspace_dir)

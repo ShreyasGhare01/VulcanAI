@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 
 MAX_CHARS = 4000
 MAX_COMMAND_CHARS = 2000
@@ -107,3 +107,8 @@ class TerminalSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [RunCommandTool(self.workspace_dir)]
+
+
+def create_skill(context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return TerminalSkill(context.config.app.workspace_dir)

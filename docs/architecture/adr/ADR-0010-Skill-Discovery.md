@@ -20,6 +20,9 @@ We implement a dynamic `SkillsLoader` (in `vulcan/core/skills_loader.py`) that s
 *   The loader validates the manifest against a Pydantic `SkillManifest` model (enforcing `manifest_version >= 1`).
 *   It registers exposed capabilities directly in the `CapabilityRegistry`.
 
+### Update (2026-12-07)
+Until now only the manifests were discovered; `vulcan/app.py` still listed the skill classes by hand. Manifests now name an `entry_point` (`"<module>:<function>"` inside the skill's folder, e.g. `"skill:create_skill"`), and `vulcan/agents/plugins.py` builds each skill from it at startup with a `SkillContext` (config and Vulcan's own protected files). A skill is left out (logged) if its entry point fails, returns a skill with another name, has tools that aren't capabilities in its own manifest, or repeats another skill's tool. Building a skill doesn't enable it. A skill folder's code runs at startup, so only trusted code belongs there.
+
 ### Alternatives Considered
 *   **Python Entry Points (setuptools)**: Highly robust but requires compiling, installing, and managing pip packages for every added skill, complicating simple development.
 *   **Hardcoded Skill Lists**: Highly rigid and prevents dynamic runtime addition of capabilities.

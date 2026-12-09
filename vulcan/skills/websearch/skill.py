@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 
 MAX_QUERY_CHARS = 500
 SEARCH_URL = "https://www.google.com/search?q="
@@ -106,3 +106,8 @@ class WebSearchSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [WebSearchTool(self.opener)]
+
+
+def create_skill(_context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return WebSearchSkill()

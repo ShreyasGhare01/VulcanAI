@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from vulcan.agents.framework import ISkill, ITool
+from vulcan.agents.framework import ISkill, ITool, SkillContext
 
 MAX_WRITE_CHARS = 5000
 
@@ -120,3 +120,8 @@ class VaultWriterSkill(ISkill):
     @property
     def tools(self) -> list[ITool]:
         return [AppendNoteTool(self.vault_path)]
+
+
+def create_skill(context: SkillContext) -> ISkill:
+    """The entry point named in manifest.json."""
+    return VaultWriterSkill(context.config.knowledge.vault_path or None)

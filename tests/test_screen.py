@@ -12,6 +12,7 @@ from vulcan.app import Core, build_core
 from vulcan.cognition.models import DecisionType
 from vulcan.cognition.planner import Planner
 from vulcan.core.models import AskModel
+from vulcan.skills.screen import capture as screen_capture
 from vulcan.skills.screen import skill as screen_skill
 from vulcan.skills.screen.capture import ScreenError, Window
 from vulcan.skills.screen.skill import MAX_TEXT_CHARS, ReadScreenTool
@@ -86,11 +87,11 @@ def test_failures_and_empty_windows_are_reported_not_explained() -> None:
 def test_the_hud_itself_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
     grabbed: list[Any] = []
     monkeypatch.setattr(
-        screen_skill.capture,
+        screen_capture,
         "foreground_window",
         lambda: Window("VULCAN - Google Chrome", (0, 0, 10, 10)),
     )
-    monkeypatch.setattr(screen_skill.capture, "grab", grabbed.append)
+    monkeypatch.setattr(screen_capture, "grab", grabbed.append)
     reply = ReadScreenTool(sleep=lambda _s: None).execute({})
     assert "Vulcan's own window was still in front" in reply
     assert grabbed == []
@@ -135,7 +136,7 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("VULCAN_CHROMA_PERSIST_DIRECTORY", str(tmp_path / "chroma"))
     monkeypatch.setenv("VULCAN_OBSIDIAN_VAULT_PATH", str(tmp_path / "vault"))
     monkeypatch.setenv("VULCAN_APP_WORKSPACE_DIR", str(tmp_path / "workspace"))
-    monkeypatch.setattr(screen_skill.time, "sleep", lambda _s: None)
+    monkeypatch.setattr("vulcan.skills.screen.skill.time.sleep", lambda _s: None)
     return tmp_path
 
 

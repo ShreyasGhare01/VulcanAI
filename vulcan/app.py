@@ -3,6 +3,8 @@
 import os
 from dataclasses import dataclass
 
+from vulcan.agents.framework import SkillContext
+from vulcan.agents.plugins import build_skills
 from vulcan.cognition.context import (
     ActiveTaskProvider,
     AvailableCapabilitiesProvider,
@@ -35,13 +37,6 @@ from vulcan.memory.life_log_recorder import LifeLogRecorder
 from vulcan.memory.manager import MemoryManager
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
-from vulcan.skills.filesystem import FilesystemSkill
-from vulcan.skills.filewriter import FileWriterSkill
-from vulcan.skills.git import GitSkill
-from vulcan.skills.screen import ScreenSkill
-from vulcan.skills.terminal import TerminalSkill
-from vulcan.skills.vaultwriter import VaultWriterSkill
-from vulcan.skills.websearch import WebSearchSkill
 from vulcan.utils.logging import get_logger
 
 
@@ -147,15 +142,8 @@ def build_core(
         os.path.join(config.app.workspace_dir, "toolbox.json"),
         os.path.join(config.app.workspace_dir, "bridge_token"),
     ]
-    skills = [
-        FilesystemSkill(config.app.workspace_dir),
-        FileWriterSkill(config.app.workspace_dir, protected=own_files),
-        GitSkill(config.git.repos),
-        TerminalSkill(config.app.workspace_dir),
-        WebSearchSkill(),
-        VaultWriterSkill(config.knowledge.vault_path or None),
-        ScreenSkill(),
-    ]
+    # Each skill's code comes from its manifest's entry point (vulcan/agents/plugins.py).
+    skills = build_skills(manifests, SkillContext(config, own_files), package="vulcan.skills")
     tool_list = [t for s in skills for t in s.tools]
     tools = {t.name: t.execute for t in tool_list}
 

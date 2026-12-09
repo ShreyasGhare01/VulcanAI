@@ -559,13 +559,13 @@ class _FakeVault:
         pass
 
 
-def _handoff(client: TestClient, text: str) -> dict[str, Any]:
+def _handoff(client: TestClient, text: str, **extra: Any) -> dict[str, Any]:
     with client.websocket_connect(WS_URL) as ws:
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
         ws.receive_json()  # workflows
-        ws.send_json({"type": "claude_handoff", "id": "h1", "text": text})
+        ws.send_json({"type": "claude_handoff", "id": "h1", "text": text, **extra})
         message: dict[str, Any] = ws.receive_json()
         return message
 
@@ -581,6 +581,7 @@ def test_claude_handoff_without_context_is_just_the_question(
         "prompt": "Explain Fourier transforms",
         "memories": 0,
         "vault_notes": 0,
+        "chat_turns": 0,
     }
     # No model call, and nothing is added to the saved chat.
     assert fake.chat_requests == []
@@ -611,6 +612,47 @@ def test_claude_handoff_adds_memories_and_vault_notes(
         "Plan my week\n\n---\nContext about me from my personal assistant:\n- "
     )
     assert 'From the user\'s note "Courses": BME 301 on Tuesdays.' in prompt
+
+
+def test_claude_handoff_leaves_the_chat_out_unless_asked(bridge: tuple[Core, TestClient]) -> None:
+    core, client = bridge
+    core.memory_manager.get_conversation_memory().record_turn("s1", "model", "q", "a")
+    message = _handoff(client, "Help")
+    assert message["prompt"] == "Help"
+    assert message["chat_turns"] == 0
+
+
+def test_claude_handoff_includes_the_latest_exchanges(
+    bridge: tuple[Core, TestClient], fake: FakeInference, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    core, client = bridge
+    monkeypatch.setattr("vulcan.bridge.server.HANDOFF_CHAT_TURNS", 2)
+    monkeypatch.setattr("vulcan.bridge.server.HANDOFF_CHAT_CHARS", 10)
+    conversations = core.memory_manager.get_conversation_memory()
+    conversations.record_turn("s1", "model", "q0", "a0")
+    conversations.record_turn("s1", "model", "What is a Fourier series?", "A sum of sines.")
+    conversations.record_turn("s1", "model", "q2", "a2")
+
+    message = _handoff(client, "Pick this up", include_chat=True)
+    assert message["chat_turns"] == 2
+    assert message["prompt"] == (
+        "Pick this up\n\n---\nMy conversation so far with my local assistant, Vulcan:\n"
+        "Me: What is a [...]\nVulcan: A sum of s [...]\n"
+        "Me: q2\nVulcan: a2"
+    )
+    # Still no model call, and the hand-off isn't saved as an exchange.
+    assert fake.chat_requests == []
+    assert len(conversations.get_recent_turns(10)) == 3
+
+
+def test_claude_handoff_include_chat_must_be_a_bool(bridge: tuple[Core, TestClient]) -> None:
+    _, client = bridge
+    message = _handoff(client, "Help", include_chat="yes")
+    assert message == {
+        "type": "error",
+        "id": "h1",
+        "message": "'include_chat' must be true or false.",
+    }
 
 
 def test_claude_handoff_needs_text(bridge: tuple[Core, TestClient]) -> None:

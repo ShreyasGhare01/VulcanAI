@@ -424,7 +424,7 @@ def test_hud_page_links_its_css_and_js(bridge: tuple[Core, TestClient]) -> None:
     _, client = bridge
     page = client.get("/").text
     assert '<link rel="stylesheet" href="/static/hud.css">' in page
-    assert '<script src="/static/hud.js" defer></script>' in page
+    assert '<script type="module" src="/static/hud.js"></script>' in page
 
 
 @pytest.mark.parametrize(

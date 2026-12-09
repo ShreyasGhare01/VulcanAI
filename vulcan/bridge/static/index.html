@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-motion="full" data-density="comfortable" data-accent="forge" data-font="m">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,166 +7,443 @@
 <title>VULCAN</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/hud.css">
+<link rel="stylesheet" href="/static/views.css">
 </head>
-<body class="state-offline">
-<div class="hud">
-  <header class="topbar">
-    <div class="brand">
-      <span class="wordmark">VULCAN</span>
-      <span class="subtitle">FORGE INTERFACE</span>
-    </div>
-    <div class="link" id="link" role="status">
-      <span class="link-dot"></span><span id="link-text">OFFLINE</span>
-    </div>
-    <time class="clock" id="clock">--:--:-- --</time>
-  </header>
+<body data-op="offline">
+<!-- Icons: one sprite, drawn with currentColor. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-overview" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="8" fill="none"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></symbol>
+    <symbol id="i-assistant" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z" fill="none"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
+    <symbol id="i-workflows" viewBox="0 0 24 24"><rect x="3" y="3.5" width="6" height="5" fill="none"/><rect x="15" y="9.5" width="6" height="5" fill="none"/><rect x="3" y="15.5" width="6" height="5" fill="none"/><path d="M9 6h3v12H9M12 12h3"/></symbol>
+    <symbol id="i-agents" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3" fill="none"/><circle cx="17" cy="9.5" r="2.4" fill="none"/><path d="M2.5 20c.6-4 2.8-6 5.5-6s4.9 2 5.5 6M14 15.2c.9-.6 1.9-.9 3-.9 2.2 0 4 1.6 4.5 5.2" fill="none"/></symbol>
+    <symbol id="i-memory" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="8" ry="2.8" fill="none"/><path d="M4 5.5v13c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8v-13M4 12c0 1.5 3.6 2.8 8 2.8s8-1.3 8-2.8" fill="none"/></symbol>
+    <symbol id="i-capabilities" viewBox="0 0 24 24"><path d="M14.5 3.5a5 5 0 0 0-5.9 6.4L3 15.5 5 20l4.5-1.5 5.6-5.6a5 5 0 0 0 6.4-5.9l-3 3-3-1-1-3z" fill="none"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" fill="none"/><path d="M5.5 12.5l3-3 2.5 2.5 3.5-4.5 4 4M8 20.5h8"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M2.5 12h4l2.5-7 5 14 2.5-7h5" fill="none"/></symbol>
+    <symbol id="i-voice" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="none"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5" fill="none"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2.5h-15zM10 21h4" fill="none"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none"/><path d="M15 15l5.5 5.5"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.5l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10v-6z" fill="none"/><path d="M8.5 12l2.5 2.5 4.5-5" fill="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  </defs>
+</svg>
 
-  <aside class="telemetry" aria-label="Telemetry">
-    <section class="panel">
-      <h2>Link</h2>
-      <dl>
-        <dt>Bridge</dt><dd id="t-link">offline</dd>
-        <dt>Ollama</dt><dd id="t-ollama">-</dd>
-        <dt>Model</dt><dd id="t-model">-</dd>
-      </dl>
-    </section>
-    <section class="panel">
-      <h2>Last reply</h2>
-      <dl>
-        <dt>First token</dt><dd id="t-ttft">-</dd>
-        <dt>Total</dt><dd id="t-total">-</dd>
-        <dt>Chunks</dt><dd id="t-chunks">-</dd>
-        <dt>Recalled</dt><dd id="t-recall">-</dd>
-        <dt>Vault notes</dt><dd id="t-vault">-</dd>
-      </dl>
-    </section>
-    <section class="panel">
-      <h2>Queue</h2>
-      <dl>
-        <dt>Waiting</dt><dd id="t-waiting">0</dd>
-        <dt>Memory retry</dt><dd id="t-pending">-</dd>
-      </dl>
-    </section>
-    <section class="panel">
-      <h2>Session</h2>
-      <dl>
-        <dt>Messages</dt><dd id="t-messages">0</dd>
-        <dt>Uptime</dt><dd id="t-uptime">00:00</dd>
-      </dl>
-    </section>
-    <section class="panel">
-      <h2>Memory</h2>
-      <dl>
-        <dt>Memories</dt><dd id="t-memories">-</dd>
-        <dt>Saved turns</dt><dd id="t-turns">-</dd>
-        <dt>Database</dt><dd id="t-db">-</dd>
-        <dt>Search index</dt><dd id="t-vectors">-</dd>
-        <dt>Vault chunks</dt><dd id="t-vault">-</dd>
-        <dt>Summary</dt><dd id="t-summary">-</dd>
-      </dl>
-    </section>
-    <section class="panel lifelog">
-      <h2>Life Log</h2>
-      <ol class="lifelog-list" id="lifelog"><li class="lifelog-empty">-</li></ol>
-    </section>
-    <section class="panel workflows" aria-label="Workflows">
-      <h2>Workflows</h2>
-      <ol class="wf-list" id="workflows"><li class="wf-empty">-</li></ol>
-      <p class="toolbox-note">Type "plan: &lt;goal&gt;" to plan one from the enabled skills, or "delegate: &lt;goal&gt;" to hand its steps to agents (Researcher, Coder, Tech Writer, Tester), who can also write. Steps ask for approval like any tool Vulcan picks, and you review what agents write before it's used.</p>
-    </section>
-    <section class="panel reflection" aria-label="Reflection">
-      <h2>Reflection</h2>
-      <div class="wf-controls"><button type="button" class="switch" id="reflect" title="Look back over the Life Log, workflows and memories">REFLECT</button></div>
-      <div id="reflection"><p class="wf-empty">Looks for repeated failures and duplicate memories, and suggests changes. No model call, and nothing changes unless you apply it.</p></div>
-    </section>
-    <section class="panel voice-panel" id="voice-panel" hidden>
-      <h2>Voice</h2>
-      <div class="voice-state" id="voice-state" data-state="off" role="status">MIC OFF</div>
-      <div class="meter" id="mic-meter" role="meter" aria-label="Mic level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-        <div class="meter-fill" id="mic-level"></div>
-        <div class="meter-mark" id="mic-threshold" title="Speech starts above this line"></div>
-      </div>
-      <div class="auto-tools wake-row" id="wake-row" hidden>
-        <div class="skill-head">
-          <span class="skill-name" id="wake-label">Wake word</span>
-          <button type="button" class="switch" id="wake" aria-pressed="false" aria-labelledby="wake-label">OFF</button>
-        </div>
-        <p class="skill-desc" id="wake-desc">Keeps the mic open and waits for the phrase. Its audio is checked on this computer and never kept; nothing before the phrase becomes text.</p>
-      </div>
-      <dl>
-        <dt>Speech to text</dt><dd id="t-stt">-</dd>
-        <dt>Speech start</dt><dd id="t-voice-lag" title="From a reply's text being ready to its voice starting">-</dd>
-      </dl>
-    </section>
-    <section class="panel toolbox">
-      <h2>Toolbox</h2>
-      <div class="auto-tools">
-        <div class="skill-head">
-          <span class="skill-name" id="auto-tools-label">Let Vulcan pick tools</span>
-          <button type="button" class="switch" id="auto-tools" aria-pressed="false" aria-labelledby="auto-tools-label" disabled>OFF</button>
-        </div>
-        <p class="skill-desc">Vulcan can choose a tool from the enabled skills on its own. Off: it asks you every time. On: reading runs without asking; anything else still asks.</p>
-      </div>
-      <ul class="skills" id="skills"><li class="skills-empty">-</li></ul>
-      <p class="toolbox-note">Off until you enable them. Anything beyond reading also asks for your approval each time it runs.</p>
-    </section>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar" aria-label="Modules">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text"><span class="wordmark">VULCAN</span><span class="brand-sub">COMMAND CENTER</span></span>
+    </div>
+    <nav>
+      <ol class="nav" id="nav">
+        <li><a href="#overview" data-nav="overview"><svg><use href="#i-overview"/></svg><span class="nav-num">01</span><span class="nav-label">Overview</span></a></li>
+        <li><a href="#assistant" data-nav="assistant"><svg><use href="#i-assistant"/></svg><span class="nav-num">02</span><span class="nav-label">Assistant</span><span class="nav-badge" id="nav-badge-assistant" hidden></span></a></li>
+        <li><a href="#workflows" data-nav="workflows"><svg><use href="#i-workflows"/></svg><span class="nav-num">03</span><span class="nav-label">Workflows</span><span class="nav-badge" id="nav-badge-workflows" hidden></span></a></li>
+        <li><a href="#agents" data-nav="agents"><svg><use href="#i-agents"/></svg><span class="nav-num">04</span><span class="nav-label">Agents</span></a></li>
+        <li><a href="#memory" data-nav="memory"><svg><use href="#i-memory"/></svg><span class="nav-num">05</span><span class="nav-label">Memory</span></a></li>
+        <li><a href="#capabilities" data-nav="capabilities"><svg><use href="#i-capabilities"/></svg><span class="nav-num">06</span><span class="nav-label">Capabilities</span><span class="nav-badge warn" id="nav-badge-capabilities" hidden></span></a></li>
+        <li><a href="#monitor" data-nav="monitor"><svg><use href="#i-monitor"/></svg><span class="nav-num">07</span><span class="nav-label">System Monitor</span></a></li>
+        <li><a href="#activity" data-nav="activity"><svg><use href="#i-activity"/></svg><span class="nav-num">08</span><span class="nav-label">Activity</span></a></li>
+        <li><a href="#voice" data-nav="voice"><svg><use href="#i-voice"/></svg><span class="nav-num">09</span><span class="nav-label">Voice Studio</span></a></li>
+        <li><a href="#settings" data-nav="settings"><svg><use href="#i-settings"/></svg><span class="nav-num">10</span><span class="nav-label">Settings</span></a></li>
+      </ol>
+    </nav>
+    <div class="sidebar-foot">
+      <button type="button" class="ghost collapse" id="collapse" aria-label="Collapse the sidebar" title="Collapse the sidebar"><svg><use href="#i-collapse"/></svg></button>
+      <span class="sidebar-ver" id="sidebar-ver">v-</span>
+    </div>
   </aside>
 
-  <main class="stage">
-    <div class="core-wrap" aria-hidden="true">
-      <svg class="core" id="core" viewBox="0 0 200 200">
-        <defs>
-          <radialGradient id="ember-heat" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="#fff3d6"/>
-            <stop offset="22%" stop-color="#ffb347"/>
-            <stop offset="55%" stop-color="#ff5a1f"/>
-            <stop offset="85%" stop-color="#b3121b"/>
-            <stop offset="100%" stop-color="#b3121b" stop-opacity="0"/>
-          </radialGradient>
-        </defs>
-        <circle class="halo" cx="100" cy="100" r="98"/>
-        <g class="spin spin-slow"><circle class="ring ring-dash" cx="100" cy="100" r="92"/></g>
-        <g class="spin spin-rev"><circle class="ring ring-arcs" cx="100" cy="100" r="78"/></g>
-        <g class="spin spin-mid"><circle class="ring ring-ticks" cx="100" cy="100" r="66"/></g>
-        <circle class="ring ring-inner" cx="100" cy="100" r="52"/>
-        <circle class="ember" cx="100" cy="100" r="40"/>
-      </svg>
-      <div class="core-label" id="core-label">OFFLINE</div>
+  <header class="topbar">
+    <div class="crumbs"><span class="crumb-num" id="crumb-num">01</span><h1 id="crumb">Overview</h1></div>
+    <div class="pills" role="status" aria-label="System status">
+      <span class="pill pill-state" id="pill-state" data-tone="off" title="What Vulcan is doing right now"><i></i><b>State</b><span>OFFLINE</span></span>
+      <span class="pill" id="pill-bridge" data-tone="off" title="The link between this page and Vulcan"><i></i><b>Bridge</b><span>offline</span></span>
+      <span class="pill" id="pill-model" data-tone="off" title="Ollama and the configured model"><i></i><b>Model</b><span>-</span></span>
+      <span class="pill" id="pill-voice" data-tone="off" title="Local voice"><i></i><b>Voice</b><span>-</span></span>
     </div>
+    <div class="top-actions">
+      <button type="button" class="palette-hint" id="open-palette" title="Command palette (Ctrl+K)"><svg><use href="#i-search"/></svg><span>Search or run</span><kbd>Ctrl K</kbd></button>
+      <button type="button" class="icon-btn" id="open-notes" aria-label="Notifications" title="Notifications"><svg><use href="#i-bell"/></svg><span class="bell-count" id="bell-count" hidden>0</span></button>
+      <a class="icon-btn" href="#settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></a>
+      <time class="clock" id="clock">--:--:-- --</time>
+    </div>
+  </header>
 
-    <section class="transcript" id="log" aria-live="polite" aria-label="Conversation"></section>
+  <main class="views" id="views">
+    <!-- 01 OVERVIEW -->
+    <section class="view" data-view="overview" aria-label="Overview">
+      <div class="hero">
+        <div class="hero-side hero-status">
+          <p class="eyebrow">Operating state</p>
+          <p class="hero-state" id="hero-state">Offline</p>
+          <p class="hero-detail" id="hero-detail">Waiting for the bridge.</p>
+          <dl class="hero-facts">
+            <dt>Model</dt><dd id="hero-model">-</dd>
+            <dt>Last reply</dt><dd id="hero-last">-</dd>
+            <dt>Session</dt><dd id="hero-uptime">00:00</dd>
+          </dl>
+        </div>
+        <div class="core-wrap">
+          <svg class="core" id="core" viewBox="0 0 200 200" aria-hidden="true">
+            <defs>
+              <radialGradient id="ember-heat" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#fff3d6"/>
+                <stop offset="22%" style="stop-color:var(--hi)"/>
+                <stop offset="55%" style="stop-color:var(--accent-2)"/>
+                <stop offset="85%" style="stop-color:var(--accent-deep)"/>
+                <stop offset="100%" style="stop-color:var(--accent-deep);stop-opacity:0"/>
+              </radialGradient>
+            </defs>
+            <circle class="halo" cx="100" cy="100" r="98"/>
+            <g class="spin spin-slow"><circle class="ring ring-dash" cx="100" cy="100" r="92"/></g>
+            <g class="spin spin-rev"><circle class="ring ring-arcs" cx="100" cy="100" r="78"/></g>
+            <g class="spin spin-mid"><circle class="ring ring-ticks" cx="100" cy="100" r="66"/></g>
+            <circle class="ring ring-level" id="core-level" cx="100" cy="100" r="58"/>
+            <circle class="ring ring-inner" cx="100" cy="100" r="52"/>
+            <circle class="ember" cx="100" cy="100" r="40"/>
+            <text class="core-id" x="100" y="104" text-anchor="middle">VULCAN</text>
+          </svg>
+          <div class="core-label" id="core-label">OFFLINE</div>
+          <form class="command-bar" id="command-bar" autocomplete="off">
+            <input id="command-input" type="text" placeholder="Ask Vulcan anything..." aria-label="Ask Vulcan">
+            <button type="submit" class="primary" id="command-send" disabled>Send</button>
+          </form>
+        </div>
+        <div class="hero-side hero-actions">
+          <p class="eyebrow">Quick actions</p>
+          <div class="quick" id="quick">
+            <button type="button" data-action="new-conversation">New conversation</button>
+            <button type="button" data-action="voice">Start voice</button>
+            <button type="button" data-action="plan">Create workflow</button>
+            <button type="button" data-action="delegate">Delegate a task</button>
+            <button type="button" data-action="search-memory">Search memory</button>
+            <button type="button" data-action="capabilities">Capabilities</button>
+            <button type="button" data-action="diagnostics">Diagnostics</button>
+          </div>
+        </div>
+      </div>
+      <div class="widgets" id="widgets"></div>
+    </section>
 
-    <p class="partial" id="partial" hidden></p>
+    <!-- 02 ASSISTANT -->
+    <section class="view" data-view="assistant" aria-label="Assistant" hidden>
+      <div class="assistant">
+        <div class="chat panel">
+          <div class="chat-head">
+            <div>
+              <h2>Conversation</h2>
+              <p class="muted small" id="chat-sub">Current conversation. Vulcan's memories carry over between conversations.</p>
+            </div>
+            <div class="row">
+              <span class="mini-core" aria-hidden="true"></span>
+              <span class="chat-state" id="chat-state">OFFLINE</span>
+              <button type="button" id="new-conversation" title="Start a new conversation (Alt+N)">New conversation</button>
+            </div>
+          </div>
+          <section class="transcript" id="log" aria-live="polite" aria-label="Conversation"></section>
+          <p class="partial" id="partial" hidden></p>
+          <form class="composer" id="composer" autocomplete="off">
+            <textarea id="input" rows="1" placeholder="Speak to the forge...  (Enter to send, Shift+Enter for a new line)" aria-label="Message"></textarea>
+            <div class="composer-tools">
+              <button type="button" class="tool" id="mic" aria-pressed="false" hidden
+                title="Talk to Vulcan hands-free. Your speech is turned into text on this computer.">Mic</button>
+              <button type="button" class="tool" id="speak" aria-pressed="false" hidden
+                title="Read replies aloud with a voice that runs on this computer. Talk over it or press Esc to stop it.">Voice</button>
+              <button type="button" class="tool" id="screen" disabled
+                title="Read the window in front of you and explain it (asks first; uses what you've typed as the question). Needs the screen skill on in Capabilities.">Screen</button>
+              <button type="button" class="tool" id="claude" disabled
+                title="Hand this question (or, with an empty box, the chat) to Claude on your own plan: Vulcan adds the recent chat and what it knows, you check it, then open it in claude.ai. Nothing is sent until you press send there.">Claude</button>
+              <button type="submit" class="primary" id="send" disabled>Send</button>
+            </div>
+          </form>
+        </div>
+        <aside class="archive panel" aria-label="Conversation archive">
+          <div class="panel-head"><h2>Archive</h2><button type="button" class="ghost small" id="archive-refresh">Refresh</button></div>
+          <input type="search" id="archive-search" placeholder="Search saved chats" aria-label="Search saved chats">
+          <ol class="list archive-list" id="archive-list"><li class="empty">-</li></ol>
+          <p class="note">Saved chats are read-only here. After a restart the model doesn't see old chats word for word, only your memories and the rolling summary, so there is no "resume".</p>
+        </aside>
+      </div>
+    </section>
 
-    <form class="composer" id="composer" autocomplete="off">
-      <textarea id="input" rows="1" placeholder="Speak to the forge..." aria-label="Message"></textarea>
-      <button type="button" class="tool" id="mic" aria-pressed="false" hidden
-        title="Talk to Vulcan hands-free. Your speech is turned into text on this computer.">Mic</button>
-      <button type="button" class="tool" id="speak" aria-pressed="false" hidden
-        title="Read replies aloud with a voice that runs on this computer. Talk over it or press Esc to stop it.">Voice</button>
-      <button type="button" class="tool" id="claude" disabled
-        title="Hand this question (or, with an empty box, the chat) to Claude on your own plan: Vulcan adds the recent chat and what it knows, you check it, then open it in claude.ai. Nothing is sent until you press send there.">Claude</button>
-      <button type="button" class="tool" id="screen" disabled
-        title="Read the window in front of you and explain it (asks first; uses what you've typed as the question). Needs the screen skill on in the toolbox.">Screen</button>
-      <button type="submit" id="send" disabled>Send</button>
-    </form>
+    <!-- 03 WORKFLOWS -->
+    <section class="view" data-view="workflows" aria-label="Workflows" hidden>
+      <div class="split">
+        <div class="col">
+          <form class="panel goal-form" id="goal-form" autocomplete="off">
+            <h2>New goal</h2>
+            <div class="seg" role="radiogroup" aria-label="How Vulcan should handle it">
+              <label><input type="radio" name="goal-kind" value="plan" checked><span>Plan</span></label>
+              <label><input type="radio" name="goal-kind" value="delegate"><span>Delegate</span></label>
+              <label><input type="radio" name="goal-kind" value="develop"><span>Develop</span></label>
+            </div>
+            <p class="note" id="goal-explain"></p>
+            <textarea id="goal-text" rows="3" placeholder="Describe the goal" aria-label="Goal"></textarea>
+            <div class="row end"><button type="submit" class="primary" id="goal-send" disabled>Start</button></div>
+          </form>
+          <div class="panel">
+            <div class="panel-head"><h2>Workflows</h2></div>
+            <div class="chips" id="wf-filter"></div>
+            <ol class="list wf-index" id="wf-index"><li class="empty">-</li></ol>
+          </div>
+        </div>
+        <div class="panel col-wide" id="wf-detail"><p class="empty">Select a workflow to see its steps.</p></div>
+      </div>
+    </section>
+
+    <!-- 04 AGENTS -->
+    <section class="view" data-view="agents" aria-label="Agents" hidden>
+      <div class="tabs" data-tabs="agents" role="tablist">
+        <button type="button" data-tab="directory" role="tab">Directory</button>
+        <button type="button" data-tab="delegation" role="tab">Delegation</button>
+        <button type="button" data-tab="reflection" role="tab">Reflection &amp; lessons</button>
+      </div>
+      <div data-panel="directory">
+        <p class="note">Agents don't run on their own. Each one is a set of instructions that a "delegate:" workflow step runs as a single background model call, only while chat is idle. You review what it writes before it's used.</p>
+        <div class="cards" id="agent-cards"><p class="empty">-</p></div>
+        <div class="panel" id="agent-detail" hidden></div>
+      </div>
+      <div data-panel="delegation" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2>Delegated work</h2><select id="deleg-select" aria-label="Workflow"></select></div>
+          <div id="deleg-flow" class="flow"><p class="empty">No delegated workflows yet. Start one with "delegate: &lt;goal&gt;" in Workflows.</p></div>
+        </div>
+      </div>
+      <div data-panel="reflection" hidden>
+        <div class="panel reflection">
+          <div class="panel-head"><h2>Reflection</h2><button type="button" id="reflect" title="Look back over the Life Log, workflows and memories">Reflect now</button></div>
+          <div id="reflection"><p class="note">Looks for repeated failures and duplicate memories, and suggests changes. No model call, and nothing changes unless you apply it.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 MEMORY -->
+    <section class="view" data-view="memory" aria-label="Memory" hidden>
+      <div class="tabs" data-tabs="memory" role="tablist">
+        <button type="button" data-tab="overview" role="tab">Overview</button>
+        <button type="button" data-tab="long-term" role="tab">Long-term memory</button>
+        <button type="button" data-tab="conversations" role="tab">Conversations</button>
+        <button type="button" data-tab="vault" role="tab">Knowledge vault</button>
+        <button type="button" data-tab="diagnostics" role="tab">Diagnostics</button>
+      </div>
+      <div data-panel="overview"><div class="stat-grid" id="mem-overview"></div></div>
+      <div data-panel="long-term" hidden>
+        <div class="split">
+          <div class="panel col">
+            <div class="panel-head"><h2>Memories</h2><button type="button" class="ghost small" id="mem-refresh">Refresh</button></div>
+            <input type="search" id="mem-search" placeholder="Search memories" aria-label="Search memories">
+            <div class="chips" id="mem-cats"></div>
+            <ol class="list" id="mem-list"><li class="empty">-</li></ol>
+          </div>
+          <div class="panel col-wide" id="mem-detail"><p class="empty">Select a memory to read it.</p></div>
+        </div>
+        <p class="note">Read-only. Memories change only through Vulcan's Memory Council, and duplicates are archived through Reflection (Agents, Reflection &amp; lessons).</p>
+      </div>
+      <div data-panel="conversations" hidden>
+        <div class="split">
+          <div class="panel col">
+            <div class="panel-head"><h2>Saved conversations</h2></div>
+            <input type="search" id="conv-search" placeholder="Search every saved message" aria-label="Search saved conversations">
+            <ol class="list" id="conv-list"><li class="empty">-</li></ol>
+          </div>
+          <div class="panel col-wide" id="conv-detail"><p class="empty">Select a conversation to read it.</p></div>
+        </div>
+      </div>
+      <div data-panel="vault" hidden><div class="stat-grid" id="mem-vault"></div></div>
+      <div data-panel="diagnostics" hidden><div class="stat-grid" id="mem-diag"></div><div class="panel"><h2>Memory events that didn't go well</h2><ol class="list" id="mem-errors"><li class="empty">-</li></ol></div></div>
+    </section>
+
+    <!-- 06 CAPABILITIES -->
+    <section class="view" data-view="capabilities" aria-label="Capabilities" hidden>
+      <div class="tabs" data-tabs="capabilities" role="tablist">
+        <button type="button" data-tab="skills" role="tab">Skills</button>
+        <button type="button" data-tab="approvals" role="tab">Approval center <span class="tab-count" id="tab-approvals-count" hidden></span></button>
+      </div>
+      <div data-panel="skills">
+        <div class="panel auto-tools">
+          <div class="panel-head">
+            <div>
+              <h2 id="auto-tools-label">Let Vulcan pick tools</h2>
+              <p class="muted small">Vulcan can choose a tool from the enabled skills on its own. <b>Off</b>: it asks you before every tool it picks. <b>On</b>: read-only tools run without asking. Anything consequential (writing, running commands, the web...) still asks every time, whatever this switch says.</p>
+            </div>
+            <button type="button" class="switch" id="auto-tools" aria-pressed="false" aria-labelledby="auto-tools-label" disabled>OFF</button>
+          </div>
+        </div>
+        <div class="legend" id="perm-legend"></div>
+        <div class="cards" id="skills"><p class="empty">-</p></div>
+        <p class="note">Every skill is off until you enable it. The rules are enforced by Vulcan's Python backend; this page only shows them and sends your choices.</p>
+      </div>
+      <div data-panel="approvals" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2>Waiting for you</h2></div>
+          <ol class="list" id="approval-center"><li class="empty">Nothing is waiting for approval.</li></ol>
+        </div>
+        <div class="panel">
+          <h2>Answered this session</h2>
+          <ol class="list" id="approval-history"><li class="empty">None yet.</li></ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 SYSTEM MONITOR -->
+    <section class="view" data-view="monitor" aria-label="System Monitor" hidden>
+      <div class="tabs" data-tabs="monitor" role="tablist">
+        <button type="button" data-tab="overview" role="tab">System</button>
+        <button type="button" data-tab="model" role="tab">Model</button>
+        <button type="button" data-tab="resources" role="tab">Resources</button>
+        <button type="button" data-tab="diagnostics" role="tab">Diagnostics</button>
+      </div>
+      <div data-panel="overview"><div class="stat-grid" id="mon-system"></div></div>
+      <div data-panel="model" hidden><div class="stat-grid" id="mon-model"></div>
+        <div class="panel"><h2>Replies this session</h2><div id="mon-replies" class="bars"><p class="empty">No replies yet.</p></div></div>
+      </div>
+      <div data-panel="resources" hidden><div class="stat-grid" id="mon-resources"></div><p class="note">Read every 5 seconds, only while this tab is open.</p></div>
+      <div data-panel="diagnostics" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2>Problems this session</h2><button type="button" id="copy-diag">Copy diagnostics</button></div>
+          <ol class="list" id="diag-list"><li class="empty">No problems seen since this page opened.</li></ol>
+          <p class="note">"Copy diagnostics" copies versions, configuration, status and the problems above. It never includes the access token.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 08 ACTIVITY -->
+    <section class="view" data-view="activity" aria-label="Activity" hidden>
+      <div class="split">
+        <div class="panel col-wide">
+          <div class="panel-head"><h2>Life Log</h2><button type="button" class="ghost small" id="act-refresh">Refresh</button></div>
+          <div class="row wrap">
+            <input type="search" id="act-search" placeholder="Search the Life Log" aria-label="Search the Life Log">
+            <div class="seg" id="act-result" role="radiogroup" aria-label="Result">
+              <label><input type="radio" name="act-result" value="all" checked><span>All</span></label>
+              <label><input type="radio" name="act-result" value="ok"><span>OK</span></label>
+              <label><input type="radio" name="act-result" value="bad"><span>Not OK</span></label>
+            </div>
+          </div>
+          <div class="chips" id="act-cats"></div>
+          <ol class="list timeline" id="act-list"><li class="empty">-</li></ol>
+        </div>
+        <div class="panel col" id="act-detail"><p class="empty">Select an event to inspect it.</p></div>
+      </div>
+    </section>
+
+    <!-- 09 VOICE STUDIO -->
+    <section class="view" data-view="voice" aria-label="Voice Studio" hidden>
+      <div class="voice-unavailable panel" id="voice-missing" hidden>
+        <h2>Voice isn't installed</h2>
+        <p>Install it with <code>pip install -e .[voice]</code> and restart Vulcan. Everything runs on this computer: faster-whisper for speech to text, Piper for the voice.</p>
+      </div>
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Microphone</h2>
+          <div class="voice-state" id="voice-state" data-state="off" role="status">MIC OFF</div>
+          <div class="meter" id="mic-meter" role="meter" aria-label="Mic level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="meter-fill" id="mic-level"></div>
+            <div class="meter-mark" id="mic-threshold" title="Speech starts above this line"></div>
+          </div>
+          <div class="row"><button type="button" id="vs-mic" disabled>Start mic</button><button type="button" id="vs-speak" disabled>Read replies aloud: off</button></div>
+          <dl class="kv">
+            <dt>Last transcript</dt><dd id="vs-last">-</dd>
+            <dt>Speech to text took</dt><dd id="t-stt">-</dd>
+          </dl>
+        </div>
+        <div class="panel">
+          <h2>Wake word</h2>
+          <div class="panel-head" id="wake-row" hidden>
+            <div>
+              <b id="wake-label">Wake word</b>
+              <p class="muted small" id="wake-desc">Keeps the mic open and waits for the word. Its audio is checked on this computer and never kept; nothing before the word becomes text.</p>
+            </div>
+            <button type="button" class="switch" id="wake" aria-pressed="false" aria-labelledby="wake-label">OFF</button>
+          </div>
+          <p class="muted" id="wake-missing">The wake word isn't available (it needs the voice packages).</p>
+          <dl class="kv" id="vs-wake-kv"></dl>
+        </div>
+        <div class="panel">
+          <h2>Speech recognition</h2>
+          <dl class="kv" id="vs-stt"></dl>
+        </div>
+        <div class="panel">
+          <h2>Voice output</h2>
+          <dl class="kv" id="vs-tts"></dl>
+          <dl class="kv"><dt>Speech start</dt><dd id="t-voice-lag" title="From a reply's text being ready to its voice starting">-</dd><dt>Playback</dt><dd id="vs-playing">idle</dd></dl>
+        </div>
+      </div>
+      <p class="note">All audio is handled on this computer and never saved. No cloud speech services are used.</p>
+    </section>
+
+    <!-- 10 SETTINGS -->
+    <section class="view" data-view="settings" aria-label="Settings" hidden>
+      <div class="tabs" data-tabs="settings" role="tablist">
+        <button type="button" data-tab="appearance" role="tab">Appearance</button>
+        <button type="button" data-tab="dashboard" role="tab">Dashboard</button>
+        <button type="button" data-tab="ai" role="tab">AI</button>
+        <button type="button" data-tab="voice" role="tab">Voice</button>
+        <button type="button" data-tab="workspace" role="tab">Workspace</button>
+        <button type="button" data-tab="about" role="tab">About</button>
+      </div>
+      <div data-panel="appearance"><div class="panel" id="set-appearance"></div></div>
+      <div data-panel="dashboard" hidden><div class="panel"><h2>Dashboard widgets</h2><p class="muted small">Show, hide and reorder the widgets on Overview. Saved in this browser only.</p><ol class="list" id="set-widgets"></ol></div></div>
+      <div data-panel="ai" hidden><div class="panel"><h2>Model</h2><dl class="kv" id="set-ai"></dl><p class="note">Read-only here. Change the model with <code>VULCAN_MODEL_DEFAULT_MODEL</code> (see MANUAL.md) and restart Vulcan. Local models must be instruct (non-thinking) builds.</p></div></div>
+      <div data-panel="voice" hidden><div class="panel"><h2>Voice</h2><dl class="kv" id="set-voice"></dl><p class="note">The wake word and read-aloud switches are in Voice Studio. Models and voices are set with <code>VULCAN_VOICE_*</code> settings (MANUAL.md).</p></div></div>
+      <div data-panel="workspace" hidden><div class="panel"><h2>Workspace</h2><dl class="kv" id="set-workspace"></dl></div></div>
+      <div data-panel="about" hidden><div class="panel"><h2>About Vulcan</h2><dl class="kv" id="set-about"></dl>
+        <p>Vulcan is a local, Jarvis-style assistant: a Python core with long-term memory, a local Qwen model through Ollama, skills that are off until you enable them, and approvals enforced in the backend. This HUD only shows Vulcan's state and sends your choices.</p>
+        <p class="muted small">Docs in the repository: README.md, MANUAL.md, ROADMAP.md, docs/architecture/ (Constitution, bridge_protocol.md).</p>
+        <h3>Keyboard shortcuts</h3>
+        <dl class="kv" id="set-keys"></dl>
+      </div></div>
+    </section>
   </main>
 </div>
-<div class="approval" id="approval" role="alertdialog" aria-modal="true" aria-labelledby="approval-title" hidden>
-  <div class="approval-card">
+
+<!-- Approval: a consequential action waits on the server until it's answered here. -->
+<div class="overlay" id="approval" role="alertdialog" aria-modal="true" aria-labelledby="approval-title" hidden>
+  <div class="dialog approval-card">
+    <p class="eyebrow"><svg class="ico"><use href="#i-shield"/></svg> Approval needed <span id="approval-queue"></span></p>
     <h2 id="approval-title">Approve this action?</h2>
     <p class="approval-cap" id="approval-cap"></p>
     <p class="approval-why" id="approval-why" hidden>Vulcan picked this tool itself.</p>
     <ul class="perms" id="approval-perms"></ul>
     <pre class="approval-args" id="approval-args"></pre>
     <p class="approval-timer" id="approval-timer"></p>
-    <div class="approval-buttons">
+    <div class="row end">
       <button type="button" id="approval-deny">Deny</button>
-      <button type="button" id="approval-approve">Approve</button>
+      <button type="button" class="primary" id="approval-approve">Approve</button>
     </div>
   </div>
 </div>
+
+<!-- Command palette (Ctrl+K). -->
+<div class="overlay palette-overlay" id="palette" hidden>
+  <div class="dialog palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input type="text" id="palette-input" placeholder="Go to, search skills, workflows, chats... or run a command" aria-label="Command" autocomplete="off" role="combobox" aria-controls="palette-list" aria-expanded="true">
+    <ol class="palette-list" id="palette-list" role="listbox"></ol>
+    <p class="palette-foot"><kbd>&uarr;</kbd><kbd>&darr;</kbd> move <kbd>Enter</kbd> run <kbd>Esc</kbd> close</p>
+  </div>
+</div>
+
+<!-- Notification center. -->
+<aside class="drawer" id="notes" aria-label="Notifications" hidden>
+  <div class="panel-head"><h2>Notifications</h2><button type="button" class="ghost small" id="notes-clear">Clear</button></div>
+  <ol class="list" id="notes-list"><li class="empty">Nothing new.</li></ol>
+</aside>
+
+<!-- Read-only viewer for a saved conversation (Assistant archive). -->
+<div class="overlay" id="viewer" hidden>
+  <div class="dialog viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+    <div class="panel-head"><h2 id="viewer-title">Saved conversation</h2><button type="button" class="ghost" id="viewer-close">Close</button></div>
+    <div class="transcript" id="viewer-body"></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
 <script src="/static/voice.js" defer></script>
-<script src="/static/hud.js" defer></script>
+<script type="module" src="/static/hud.js"></script>
 </body>
 </html>

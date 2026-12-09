@@ -10,7 +10,7 @@ Contents
 2. [What you need](#2-what-you-need)
 3. [Install from a fresh clone](#3-install-from-a-fresh-clone)
 4. [First run](#4-first-run)
-5. [The HUD, panel by panel](#5-the-hud-panel-by-panel)
+5. [The HUD, module by module](#5-the-hud-module-by-module)
 6. [Talking to Vulcan](#6-talking-to-vulcan)
 7. [Skills and permissions](#7-skills-and-permissions)
 8. [Memory, chat history and the Life Log](#8-memory-chat-history-and-the-life-log)
@@ -184,119 +184,205 @@ A different port lets it run next to your normal Vulcan. It has its own token, s
 it prints. Browsers share cookies between ports, so signing in to one signs the other out: open
 the other one's link again when you go back to it.
 
-## 5. The HUD, panel by panel
+## 5. The HUD, module by module
 
-The HUD has a top bar, a column of panels on the left, and the conversation on the right.
+The HUD is Vulcan's command center. It has a **sidebar** with ten modules on the left, a **top
+bar**, and the module you picked in the middle. The modules only show what Vulcan reports and
+send your choices; every rule (skills, approvals, one message at a time) is enforced by Vulcan
+itself, not by the page. Each module has an address, so `http://127.0.0.1:8765/#memory/long-term`
+opens that tab directly, and the browser's Back button works.
 
 ### Top bar
 
-- **VULCAN / FORGE INTERFACE**: the name.
-- **Link status**: `LINKED` when the HUD is connected to the server, `CONNECTING`, `LINK LOST`
-  with a retry countdown while it reconnects on its own after the server stops, or `LOCKED` when the browser
-  isn't signed in.
+- **Module name** on the left.
+- **Status pills**: **State** (what Vulcan is doing, see [Operating states](#operating-states)),
+  **Bridge** (`linked`, `connecting`, a retry countdown after the server stops, or `locked` when
+  the browser isn't signed in), **Model** (the model, or `Ollama offline`) and **Voice**
+  (`ready`, `listening`, `speaking`, `wake word` or `not installed`). Smaller windows hide the
+  labels and then the Voice pill.
+- **Search or run** (Ctrl+K): the [command palette](#command-palette).
+- **Bell**: the [notification center](#notifications). The number is what you haven't seen.
+- **Gear**: Settings.
 - **Clock**: your local time, in 12-hour time (AM/PM).
 
-### The core
+The **sidebar** collapses to icons with the arrow at its bottom (remembered in this browser), and
+does so on its own in narrow windows. A badge on **Workflows** counts workflows waiting for you;
+an amber badge on **Capabilities** counts approvals waiting.
 
-The ring in the middle shows what Vulcan is doing:
+### Operating states
 
-| Label | Meaning |
+The State pill, the AI core on Overview and the line at the top of Assistant all show the same
+state. Each comes from something real that happened (the link, the reply queue, an approval, a
+workflow, the mic), never from an animation for show. In order of priority:
+
+| State | Meaning |
 |---|---|
-| `STANDBY` | Ready. |
-| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up. |
-| `SPEAKING` | A reply is streaming in. |
+| `OFFLINE` / `CONNECTING` / `LOCKED` | No link to the server (it retries on its own), or the browser isn't signed in. The core is grey and still. |
+| `AWAITING APPROVAL` | An action is waiting for your yes or no. The core turns amber. |
+| `TRANSCRIBING` / `HEARING YOU` | The mic heard you and your speech is being turned into text. |
+| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core speeds up. |
+| `RESPONDING` | A reply is streaming in. The core flares once per piece. |
+| `SPEAKING` | Vulcan is reading a reply aloud. |
+| `MODEL OFFLINE` | Ollama isn't answering. Replies will fail until it's back. |
+| `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). |
 | `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
-| `OFFLINE` | Not connected to the server. |
+| `WORKFLOW` | A workflow step is running in the background. |
+| `NEEDS YOU` | A workflow is waiting for you: an agent's output to review, or a failed step. |
+| `LISTENING` / `WAKE WORD` | The mic is open, or waiting for "Vulcan". The core's inner ring moves with the mic level. |
+| `STANDBY` | Ready. |
 
-### Link panel
+### 01 Overview
 
-- **Bridge**: whether the HUD is connected.
-- **Ollama**: `online` or `offline` (red). If it's offline, replies say "Local model
-  unavailable. Please verify Ollama is running."
-- **Model**: the model Vulcan uses.
+The AI core with the operating state and what it means, the model and the last reply's time, a
+box to ask Vulcan something (it opens Assistant), and **quick actions**: new conversation, start
+voice, create a workflow, delegate a task, search memory, capabilities and diagnostics.
 
-### Last reply panel
+Below are **widgets**: System overview, AI performance (the last reply's numbers), Pending
+approvals (with Approve and Deny), Memory, Workflows, Agents and Recent activity (the latest
+Life Log entries). Show, hide and reorder them in **Settings > Dashboard**. Status numbers refresh
+every 15 seconds, and right after a reply or a switch.
 
-Numbers for the latest reply:
+### 02 Assistant
 
-- **First token**: how long until the first word appeared.
-- **Total**: how long the whole reply took.
-- **Chunks**: how many pieces it streamed in.
-- **Recalled**: how many long-term memories were added to the prompt.
-- **Vault notes**: how many notes from your Obsidian vault were used (0 unless you
-  [connected one](#9-your-obsidian-vault)).
-
-### Queue panel
-
-- **Waiting**: your messages that haven't been answered yet.
-- **Memory retry**: past turns whose memory extraction failed (usually because Ollama was busy
-  or down) and will be retried, up to 3 times.
-
-### Session panel
-
-- **Messages**: messages sent from this page.
-- **Uptime**: how long this page has been connected.
-
-### Memory panel
-
-This panel and the Life Log refresh by themselves every 15 seconds. What Vulcan has stored (see [Memory](#8-memory-chat-history-and-the-life-log)):
-
-- **Memories**: long-term facts it has saved about you.
-- **Saved turns**: saved exchanges in the chat history.
-- **Database**: the size of its SQLite database.
-- **Search index**: memories in the search index (Chroma). `-` means the index isn't available
-  and memory search falls back to the database.
-- **Vault chunks**: pieces of your Obsidian vault that are indexed; `-` when that feature is off.
-- **Summary**: when the running summary of past conversations was last updated.
-
-### Life Log panel
-
-The latest 8 things Vulcan did or decided, newest first: tools run or refused, skills switched on
-or off, memories saved, screens read, workflows, reflections and changed files in watched folders.
-See [the Life Log](#the-life-log).
-
-### Workflows panel
-
-The latest workflows from `plan:`, `delegate:` and `develop:`, with their steps, buttons and
-review boxes. See [Workflows and agents](#12-workflows-and-agents).
-
-### Reflection panel
-
-The **REFLECT** button, what Vulcan's history shows, and suggested changes to apply or dismiss.
-See [Reflection](#14-reflection).
-
-### Voice panel
-
-Only shown when voice is installed. See [Voice](#11-voice).
-
-### Toolbox panel
-
-Every skill Vulcan found, what it does, the permissions it declares, and an **ON/OFF** switch.
-At the top is the **Let Vulcan pick tools** switch. See [Skills and permissions](#7-skills-and-permissions).
-
-### Conversation
-
-Your messages (`YOU`), Vulcan's replies (`VULCAN`), approved or denied actions (`ACTION`) and
-Claude prompts (`FOR CLAUDE`). When you open the HUD, the latest 50 saved exchanges are shown
-again, dimmed, so you can see what was said before.
-
-### The message box and its buttons
+The conversation: your messages (`YOU`), Vulcan's replies (`VULCAN`), approved or denied actions
+(`ACTION`) and Claude prompts (`FOR CLAUDE`), each with its time. When you open the HUD, the
+latest 50 saved exchanges are shown again, dimmed, under "Saved chat". It keeps scrolling with
+new messages unless you've scrolled up to read.
 
 | Control | What it does |
 |---|---|
 | Message box | Type here. **Enter** sends; **Shift+Enter** starts a new line. |
 | **Mic** | Hands-free talking (voice only). |
 | **Voice** | Read replies aloud (voice only). |
-| **Claude** | Hand your question and the recent chat to claude.ai. See [Asking Claude](#10-asking-claude). |
 | **Screen** | Read the window in front of you and explain it. Needs the `screen` skill switched on. |
+| **Claude** | Hand your question and the recent chat to claude.ai. See [Asking Claude](#10-asking-claude). |
 | **Send** | Send the message. |
-| **Esc** (key) | Stops Vulcan speaking, stops the mic, and denies an open approval pop-up. |
+| **New conversation** (Alt+N) | Starts a fresh conversation after the reply in progress: the model no longer sees the messages above, as after a restart. Your long-term memories, the rolling summary and the saved chat are kept. |
+
+The **Archive** on the right lists saved conversations (one per server run or new conversation),
+newest first, and searches every saved message. Click one to read it. Archived chats are
+read-only: after a restart the model sees your memories and the rolling summary, not old chats
+word for word, so there's no "resume".
+
+### 03 Workflows
+
+On the left, **New goal**: pick **Plan**, **Delegate** or **Develop**, describe the goal and
+press **Start** (Ctrl+Enter). It's the same as typing `plan: <goal>`, `delegate: <goal>` or
+`develop: <goal>` in the chat; Vulcan's answer appears in Assistant. Below it, the latest 10
+workflows, with filters (active, needs you, done, aborted).
+
+On the right, the selected workflow: its status, a progress bar, **Pause**, **Resume** and
+**Abort**, and a timeline of steps with their agent, tool, what they wait for, their arguments,
+time taken and output. A step waiting for review has a box with what the agent wrote, to edit
+before **Approve**, or **Reject**. A failed step has its error, a suggested fix, **Retry**,
+**Skip** and, where Claude can help, **Ask Claude**. A Claude hand-off step has **Copy & open
+Claude** and a box for Claude's answer. See [Workflows and agents](#12-workflows-and-agents).
+
+### 04 Agents
+
+- **Directory**: a card for each agent (Researcher, Coder, Tech Writer, Tester): its
+  instructions, the tools its steps may use, and its state in the latest workflows (`WORKING`
+  while its step runs, `AWAITING REVIEW`, `ASSIGNED` or `IDLE`). Click one for its full
+  instructions and every step it was given, with outputs. Agents aren't programs running on their
+  own: a "delegate:" step runs an agent as one background model call, only while chat is idle.
+- **Delegation**: a delegated workflow drawn as a flow, from your goal through each step and its
+  agent to your review.
+- **Reflection & lessons**: the [Reflection](#14-reflection) report, suggested changes to apply
+  or dismiss, and the lessons agents are given.
+
+### 05 Memory
+
+- **Overview**: long-term memories, saved messages, the search index, memory extraction waiting
+  to be retried, the rolling summary, and what the last reply recalled.
+- **Long-term memory**: every memory Vulcan kept, newest first, with search and a filter by
+  category. Click one to read its text and details. Read-only: memories change only through
+  Vulcan's Memory Council, and duplicates are archived through Reflection.
+- **Conversations**: the same archive as in Assistant, with full-text search.
+- **Knowledge vault**: whether your Obsidian vault is connected, how many pieces are indexed, and
+  how many notes the last reply used. See [Your Obsidian vault](#9-your-obsidian-vault).
+- **Diagnostics**: SQLite, ChromaDB (when it's unavailable, memory search falls back to SQLite),
+  the extraction queue, and memory events in the Life Log that didn't go well.
+
+### 06 Capabilities
+
+- **Skills**: a card for every skill Vulcan found: what it does, its capabilities, the
+  permissions it declares and an **ON/OFF** switch. Permissions are coloured green (read-only:
+  runs once the skill is on) or amber (asks for your approval every time), and the card says
+  what kind they are (file write, terminal, network...). At the top is **Let Vulcan pick tools**,
+  with what it does and doesn't cover. See [Skills and permissions](#7-skills-and-permissions).
+- **Approval center**: every action waiting for you, with its permissions, arguments and time
+  left, and Approve/Deny; below, what was answered since the page opened.
+
+### 07 System Monitor
+
+- **System**: the bridge, the WebSocket, Ollama, the model, SQLite, ChromaDB, voice, folder
+  watching and how long the server has been up.
+- **Model**: the model's settings (temperature, timeouts, thinking pass off), the last reply's
+  time to first token, total time and size, recent errors, and a bar for each reply this session.
+- **Resources**: CPU and RAM use (the whole PC), Vulcan's own memory use, and free disk on the
+  workspace drive, read every 5 seconds only while this tab is open. It needs `psutil`, which
+  `pip install -e .` installs; without it the tab says so. GPU figures aren't read (Vulcan runs on
+  the CPU).
+- **Diagnostics**: problems seen since the page opened (link lost, failed replies, Ollama going
+  offline, voice errors). **Copy diagnostics** copies versions, settings, status and those
+  problems for a bug report. It never includes the sign-in token, which the page can't read.
+
+### 08 Activity
+
+The whole [Life Log](#the-life-log) (latest 500 entries), grouped by day: search, filter by area
+(capabilities, toolbox, memory, workflows, agents, reflection, files) and by result, and click an
+entry for its details. Only things Vulcan itself did are listed.
+
+### 09 Voice Studio
+
+The mic state and level meter, **Start mic** and **Read replies aloud**, the last transcript and
+how long it took, the **wake word** switch, and the speech-to-text and voice models in use. See
+[Voice](#11-voice). If voice isn't installed, it says how to install it.
+
+### 10 Settings
+
+- **Appearance**: accent colour (forge red, ember, molten gold, crimson), density, text size,
+  animation (Auto follows Windows' "Animation effects" setting; Reduced stops the rotation but
+  keeps the state colours; Off stops all motion) and the sidebar.
+- **Dashboard**: show, hide and reorder Overview's widgets.
+- **AI**, **Voice**, **Workspace**: how Vulcan is configured, read-only. Change these with the
+  settings in [Settings](#16-settings) and restart.
+- **About**: versions and the keyboard shortcuts.
+
+These choices are saved in this browser only. Nothing here changes a permission.
+
+### Command palette
+
+**Ctrl+K** (or **Search or run** in the top bar) opens a box to go to any module or tab, find a
+skill, workflow, agent or saved chat, or run a command the HUD already has (new conversation, mic,
+plan, delegate, develop, search memory, reflect, hand the chat to Claude, read my screen, copy
+diagnostics). Arrow keys move, Enter runs, Esc closes.
+
+### Notifications
+
+The bell collects what changed while you were elsewhere: approvals waiting, workflows finished,
+failed or waiting for review, an agent's output to review, the link lost or restored, Ollama going
+offline or coming back, and a memory extraction that failed. **Open** takes you to the module.
+They last while the page is open.
+
+### Keyboard shortcuts
+
+| Keys | What they do |
+|---|---|
+| **Ctrl+K** | Command palette. |
+| **Alt+N** | New conversation (Ctrl+N is kept by the browser for a new window). |
+| **Ctrl+/** | Go to Assistant and type. |
+| **Alt+1** ... **Alt+0** | Go to module 1 to 10. |
+| **Esc** | Closes the palette or a dialog, stops Vulcan speaking and the mic, and denies an open approval pop-up. |
 
 ### The approval pop-up
 
-When something needs your permission, a pop-up covers the HUD. It shows the action (for example
-`shell.run`), the permissions it needs, the exact arguments (the command, the file and its text,
-the search words), and a countdown. Read the arguments, then click **Approve** or **Deny**.
+When something needs your permission, a pop-up covers the HUD, whatever module you're in. It shows
+the action (for example `shell.run`), the permissions it needs, the exact arguments (the command,
+the file and its text, the search words), and a countdown. Read the arguments, then click
+**Approve** or **Deny**. **Deny** has the focus, and **Approve** only works after the pop-up has
+been up for a moment, so a stray click or Enter can't approve it. With several waiting, it says
+"1 of 3" and shows them in order; they're also listed in **Capabilities > Approval center**.
 
 If you don't answer within **60 seconds**, it's denied. It's also denied if no HUD is open, or
 if Vulcan shuts down while it waits. If **Vulcan picked this tool itself** appears, the model
@@ -317,7 +403,7 @@ Most of the time, just type. Vulcan answers from the local model, using:
 ### Phrases that run a tool directly
 
 These start with fixed words and run a skill without asking the model, so they're quick. The
-skill has to be switched on in the toolbox first.
+skill has to be switched on in Capabilities first.
 
 | Say | Skill | What happens |
 |---|---|---|
@@ -363,7 +449,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Sev
 
 The rules, enforced by the server whatever sends the request:
 
-1. **Every skill starts off.** Switch one on in the HUD's toolbox. Your choices are saved in
+1. **Every skill starts off.** Switch one on in the HUD's **Capabilities** module. Your choices are saved in
    `vulcan\workspace\toolbox.json` and survive a restart.
 2. **Only reading runs on its own.** A permission ending in `.read` runs once the skill is on.
    Anything else (writing, running commands, opening web pages, reading the screen) shows the
@@ -377,7 +463,7 @@ the pop-up before you click **Approve**.
 
 ### Reading your screen
 
-1. Switch on `screen` in the toolbox.
+1. Switch on `screen` in Capabilities.
 2. Type a question (optional) and click **Screen**, or say `read my screen: <question>`.
 3. Click **Approve**, then switch to the window you want read within 3 seconds.
 4. Vulcan reads that one window (not the whole screen) and explains its text. If the HUD is
@@ -406,16 +492,16 @@ A new skill starts off like the rest. Look at `vulcan/skills/git/` for a small e
 - **Conversation summary.** Every 10 saved exchanges, Vulcan folds them into a short running
   summary that goes into every prompt. The latest few exchanges may not be in it yet.
 - **Memory retry.** If extraction fails (Ollama busy or down), the turn is retried later, up to 3
-  times. The **Memory retry** count in the Queue panel shows how many are waiting.
+  times. **Waiting for extraction** in Memory > Overview shows how many are waiting.
 
-The Memory panel shows how much is stored. There's no button to edit or delete memories in the
-HUD yet.
+The **Memory** module shows how much is stored and lets you search and read every memory and
+saved conversation. There's no button to edit or delete memories in the HUD.
 
 ### The Life Log
 
 A record of what Vulcan did and decided: tools run or refused, skills switched on or off,
-memories saved, screens read (with the window's title). The latest 8 entries are in the HUD; the
-whole log is in Vulcan's database and in `LifeLog\Life_Log_Timeline.md` in its memory folder
+memories saved, screens read (with the window's title). The latest 500 entries are in the HUD's **Activity** module (and the
+latest few on Overview); the whole log is in Vulcan's database and in `LifeLog\Life_Log_Timeline.md` in its memory folder
 (see [Where Vulcan keeps its files](#17-where-vulcan-keeps-its-files)).
 
 ## 9. Your Obsidian vault
@@ -431,7 +517,7 @@ python -m vulcan.server
 **As knowledge for replies (read-only).** Vulcan indexes the vault's Markdown notes in the
 background when it starts, and checks for added, changed or deleted notes every minute. Each
 reply gets up to 3 short snippets that are relevant enough, or none. The **Vault notes** number
-in the Last reply panel shows how many were used, and **Vault chunks** in the Memory panel shows
+in AI performance (Overview) shows how many were used, and **Memory > Knowledge vault** shows
 how much is indexed. Hidden folders such as `.obsidian`, `.git` and `.trash` are skipped. This
 never writes to the vault.
 
@@ -475,7 +561,7 @@ and isn't saved to the chat history.
 ## 11. Voice
 
 Install it with `pip install -e .[voice]` and restart the server. The HUD then shows **Mic** and
-**Voice** buttons and a Voice panel. Speech is turned into text with faster-whisper and read
+**Voice** buttons, and the **Voice Studio** module fills in. Speech is turned into text with faster-whisper and read
 aloud with Piper, both on your CPU. The browser's own speech features aren't used, because some
 send audio to the cloud.
 
@@ -501,7 +587,7 @@ can still mishear itself.
 
 ### The wake word ("Vulcan")
 
-In the Voice panel, switch **Wake word** on. It's off until you do. The mic then stays open and
+In **Voice Studio**, switch **Wake word** on. It's off until you do. The mic then stays open and
 Vulcan answers only when you start with its name:
 
 - "Vulcan, what's the time?" sends "what's the time?". "Hey Vulcan, ..." works too.
@@ -592,14 +678,16 @@ builds openWakeWord's "verifier", a small extra check on your voice, on your PC 
 The recordings stay on your PC. They're only read to build the verifier, so you can delete them
 afterwards.
 
-### The Voice panel
+### Voice Studio
 
 - **Mic state**: `MIC OFF`, `MIC MUTED`, `SAY "VULCAN"`, `LISTENING`, `HEARING YOU`,
   `TRANSCRIBING`, or `CLICK TO START MIC` when the browser needs a click on the page before it
   allows audio.
 - **Level meter**: how loud the mic is. The mark shows where sound starts counting as speech.
-- **Wake word** switch.
-- **Speech to text**: how long the last transcription took.
+- **Start mic** and **Read replies aloud**, the same as the Mic and Voice buttons in Assistant.
+- **Last transcript**, and **Speech to text took**: how long the last transcription took.
+- **Wake word** switch, with the engine and word in use.
+- **Speech recognition** and **Voice output**: whether each is installed and the models in use.
 - **Speech start**: how long from a reply's text being ready to its voice starting.
 
 Voice settings (models, voice, threads) are in [Settings](#16-settings).
@@ -613,7 +701,7 @@ write a summary report`. The model plans the steps from the skills that are swit
 call, and the steps then run by themselves, one after another. Each step asks for approval like
 any tool Vulcan picks (read-only steps don't, if "Let Vulcan pick tools" is on).
 
-The **Workflows** panel shows the latest workflows and their steps:
+The **Workflows** module shows the latest workflows and their steps:
 
 | Button | What it does |
 |---|---|
@@ -677,7 +765,7 @@ Merge it yourself if you want it. A Coder try takes about 3 to 4 minutes on a CP
 
 ## 14. Reflection
 
-The **Reflection** panel's **REFLECT** button has Vulcan look back over its latest 2,000 Life Log
+**Reflect now** in **Agents > Reflection & lessons** (or "Reflect now" in the command palette) has Vulcan look back over its latest 2,000 Life Log
 entries, 200 workflows and its memories. It makes no model call. It shows:
 
 - tools refused 3 or more times, and the most common reason;
@@ -815,7 +903,7 @@ With the default settings, started from the repository folder:
 | `vulcan\workspace\voices\` | Piper and wake word models. |
 | `vulcan\workspace\` (everything else) | Files you read, write or run commands in with the skills. |
 | `vulcan\workspacegents\` | Agents' files, one folder per workflow; `develop:` sandboxes and their `PULL_REQUEST.md`. |
-| `vulcan\workspace\persona_notes.json` | Lessons you applied in the Reflection panel, and dismissed suggestions. |
+| `vulcan\workspace\persona_notes.json` | Lessons you applied in Reflection, and dismissed suggestions. |
 | `vulcan\workspace\server.log` | Output of Vulcan running with `--background`. |
 | `%USERPROFILE%\.vulcan\obsidian_vault\` | Vulcan's own memory notes, including `LifeLog\Life_Log_Timeline.md` and reflection reports in `Reflections\`. |
 | `logs\vulcan.log` | The server log. |
@@ -851,7 +939,7 @@ file.
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
 
 **Replies say "Local model unavailable. Please verify Ollama is running."** Start Ollama (from the
-Start menu or `ollama serve`) and check it with `ollama list`. The Link panel shows Ollama as
+Start menu or `ollama serve`) and check it with `ollama list`. The Model pill in the top bar and System Monitor show Ollama as
 online once it's back; you don't need to restart Vulcan.
 
 **Replies time out, or take minutes.** Check you're using an instruct model: `ollama list` should
@@ -874,14 +962,14 @@ by itself.
 is using port 8765. Stop the other one, or start this one with a different
 `VULCAN_BRIDGE_PORT`.
 
-**A skill does nothing, or says it's disabled.** Switch it on in the Toolbox panel. For `git`,
+**A skill does nothing, or says it's disabled.** Switch it on in Capabilities. For `git`,
 also set `VULCAN_GIT_REPOS`. For `vaultwriter`, set `VULCAN_KNOWLEDGE_VAULT_PATH`.
 
 **An action was denied though I didn't click Deny.** Approvals time out after 60 seconds, and are
 denied when no HUD is open. Keep the HUD open and answer the pop-up.
 
 **"Vault notes" is always 0.** Check `VULCAN_KNOWLEDGE_VAULT_PATH` points at a folder that
-exists, and look at the Memory panel's **Vault chunks**: indexing a large vault takes a while
+exists, and look at **Memory > Knowledge vault**: indexing a large vault takes a while
 after start. If the server log says the vault "overlaps" a folder Vulcan writes to, move
 Vulcan's memory folder or index out of the vault.
 
@@ -897,7 +985,7 @@ page. Click anywhere on the HUD.
 **Vulcan keeps hearing itself.** Use headphones, or turn **Voice** off while using the **Mic**.
 
 **The wake word triggers by mistake, or never.** Say "Vulcan" first, clearly, then your request.
-If it still misses, check the level meter in the Voice panel moves past its mark when you talk.
+If it still misses, check the level meter in Voice Studio moves past its mark when you talk.
 If something else keeps waking it, pick a less common word with `VULCAN_VOICE_WAKE_WORD` and
 restart. With `VULCAN_VOICE_WAKE_ENGINE=openwakeword`, raise or lower
 `VULCAN_VOICE_WAKE_THRESHOLD` (default 0.5) instead.

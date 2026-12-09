@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
 from vulcan.app import Core
+from vulcan.bridge.hud_routes import hud_router
 from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
 from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
@@ -205,6 +206,16 @@ def set_auto_tools(core: Core, enabled: bool) -> dict[str, Any]:
     return get_toolbox(core)
 
 
+def start_conversation(core: Core) -> str:
+    """Starts a new conversation: the model's chat context starts empty, as after a restart.
+    Long-term memories, the rolling summary and the saved chats are kept."""
+    sessions = core.router.session_manager
+    session = sessions.create_session()
+    sessions.set_active_session(session.session_id)
+    logger.info("New conversation started from the HUD")
+    return session.session_id
+
+
 def _clip(text: str) -> str:
     text = (text or "").strip()
     return (
@@ -341,6 +352,8 @@ def create_app(
     if voice is None:
         voice = VoiceService(core.config.voice, core.config.app.workspace_dir)
     app.include_router(voice_router(voice, signed_in, is_local_origin))
+    # Read-only data for the HUD's modules (Life Log, memories, conversations, agents, system).
+    app.include_router(hud_router(core, signed_in, is_local_origin))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
@@ -562,6 +575,8 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "reflection_action", "id": msg_id, "action": data["action"], **fields}
+    if data.get("type") == "new_conversation":
+        return {"type": "new_conversation", "id": msg_id}
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):
         return {"error": {"id": msg_id, "message": f"Unknown message type: {msg_type!r}."}}
@@ -584,6 +599,15 @@ async def _process_messages(
 ) -> None:
     while (message := await inbox.get()) is not None:
         async with turn_lock:
+            if message["type"] == "new_conversation":
+                await client.send(
+                    {
+                        "type": "conversation_started",
+                        "id": message["id"],
+                        "session_id": await asyncio.to_thread(start_conversation, core),
+                    }
+                )
+                continue
             await _reply(core, client, message["id"], message["text"])
 
 

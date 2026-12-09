@@ -1,0 +1,293 @@
+// 09 Voice Studio, plus the composer's Mic and Voice buttons and the Voice pill.
+// Local speech (voice.js): the bridge turns speech into text with faster-whisper and reads
+// replies aloud with Piper, both on this computer. The controls stay hidden until the server says
+// it has them (pip install -e .[voice]).
+
+import { $, bus, fillKv, fmtMs, noteProblem, store } from "../core.js";
+
+const voice = window.VulcanVoice;
+const v = store.voice;
+const ui = {
+  mic: $("mic"),
+  speak: $("speak"),
+  state: $("voice-state"),
+  meter: $("mic-meter"),
+  level: $("mic-level"),
+  mark: $("mic-threshold"),
+  wakeRow: $("wake-row"),
+  wake: $("wake"),
+  wakeLabel: $("wake-label"),
+  partial: $("partial"),
+  vsMic: $("vs-mic"),
+  vsSpeak: $("vs-speak"),
+  coreLevel: $("core"),
+};
+let transcribeStartedAt = null;
+let info = null; // GET /voice/status
+
+function changed() {
+  bus.emit("voice", v);
+  drawPill();
+}
+
+function drawPill() {
+  const pill = $("pill-voice");
+  const text = pill.querySelector("span");
+  if (v.available === null) {
+    pill.dataset.tone = "off";
+    text.textContent = "-";
+  } else if (!v.available.stt && !v.available.tts) {
+    pill.dataset.tone = "off";
+    text.textContent = "not installed";
+  } else if (v.listen === "error") {
+    pill.dataset.tone = "bad";
+    text.textContent = "mic error";
+  } else if (v.speaking) {
+    pill.dataset.tone = "hot";
+    text.textContent = "speaking";
+  } else if (["listening", "hearing", "transcribing"].includes(v.listen)) {
+    pill.dataset.tone = "hot";
+    text.textContent = v.listen;
+  } else if (v.listen === "waiting") {
+    pill.dataset.tone = "ok";
+    text.textContent = "wake word";
+  } else {
+    pill.dataset.tone = "ok";
+    text.textContent = "ready";
+  }
+}
+
+export function stopSpeaking() {
+  voice.stopSpeaking();
+}
+
+export function setSpeakOn(on) {
+  voice.setSpeakOn(on);
+  v.speakOn = on;
+  ui.speak.setAttribute("aria-pressed", String(on));
+  ui.vsSpeak.textContent = `Read replies aloud: ${on ? "on" : "off"}`;
+  ui.vsSpeak.setAttribute("aria-pressed", String(on));
+  try {
+    localStorage.setItem("vulcan.speak", on ? "1" : "0");
+  } catch {
+    // Storage may be blocked; the toggle still works for this page.
+  }
+  changed();
+}
+
+export function toggleMic() {
+  if (!v.available || !v.available.stt) return false;
+  if (voice.isListening()) voice.stopListening();
+  else voice.startListening();
+  return true;
+}
+
+// Replies are read aloud as they stream in (when Voice is on).
+bus.on("token", (r) => voice.feed(r, r.text));
+bus.on("reply_end", ({ r }) => voice.finish(r, r.text));
+bus.on("before-send", () => voice.stopSpeaking());
+bus.on("escape", () => {
+  voice.stopSpeaking();
+  voice.stopListening();
+});
+
+const MIC_TITLES = {
+  off: "Talk to Vulcan hands-free. Your speech is turned into text on this computer.",
+  blocked: "Click anywhere on the page to let the mic start.",
+  waiting: "Waiting for the wake word. Click to mute the mic.",
+  listening: "Listening. Just speak; click to stop.",
+  hearing: "Hearing you...",
+  transcribing: "Turning your speech into text...",
+};
+
+function voiceStateText(s) {
+  switch (s) {
+    case "off":
+      return v.wakeOn ? "MIC MUTED" : "MIC OFF";
+    case "blocked":
+      return "CLICK TO START MIC";
+    case "waiting":
+      return `SAY "${v.wakePhrase.toUpperCase()}"`;
+    case "listening":
+      return "LISTENING";
+    case "hearing":
+      return "HEARING YOU";
+    case "transcribing":
+      return "TRANSCRIBING";
+    default:
+      return "MIC ERROR";
+  }
+}
+
+voice.hooks.onListenState = (s) => {
+  v.listen = s;
+  ui.mic.dataset.state = s;
+  const on = s !== "off" && s !== "error";
+  ui.mic.classList.toggle("listening", on);
+  ui.mic.setAttribute("aria-pressed", String(on));
+  ui.mic.textContent = s === "off" && v.wakeOn ? "Muted" : "Mic";
+  if (MIC_TITLES[s]) ui.mic.title = MIC_TITLES[s];
+  ui.vsMic.textContent = on ? "Stop mic" : "Start mic";
+  ui.state.dataset.state = s;
+  ui.state.textContent = voiceStateText(s);
+  if (s === "transcribing" && transcribeStartedAt === null) transcribeStartedAt = performance.now();
+  if (s !== "transcribing" && s !== "hearing") transcribeStartedAt = null;
+  if (!on) ui.coreLevel.style.setProperty("--level", "0");
+  changed();
+};
+
+// The meter: the mic level on a log scale (speech is roughly 0.01-0.3 RMS), and a mark where
+// the voice detector would count it as speech. Drawn at most once per frame; the same level
+// drives the AI core's listening ring, so it moves only with real sound.
+let pendingLevel = null;
+const levelPct = (rms) => (rms <= 0 ? 0 : Math.max(0, Math.min(100, ((Math.log10(rms) + 3) / 2.7) * 100)));
+
+voice.hooks.onLevel = (rms, threshold) => {
+  const first = pendingLevel === null;
+  pendingLevel = { rms, threshold };
+  if (!first) return;
+  requestAnimationFrame(() => {
+    const { rms: level, threshold: mark } = pendingLevel;
+    pendingLevel = null;
+    const pct = Math.round(levelPct(level));
+    ui.level.style.width = `${pct}%`;
+    ui.meter.setAttribute("aria-valuenow", String(pct));
+    ui.mark.hidden = !mark;
+    ui.mark.style.left = `${levelPct(mark)}%`;
+    ui.coreLevel.style.setProperty("--level", String(pct / 100));
+  });
+};
+
+voice.hooks.onPartial = (text) => {
+  ui.partial.textContent = text;
+  ui.partial.hidden = !text;
+};
+
+voice.hooks.onTranscript = (text) => {
+  if (transcribeStartedAt !== null) {
+    $("t-stt").textContent = fmtMs(performance.now() - transcribeStartedAt);
+    transcribeStartedAt = null;
+  }
+  $("vs-last").textContent = text;
+  bus.emit("voice:transcript", text);
+};
+
+voice.hooks.onSpeakingChange = (speaking) => {
+  v.speaking = speaking;
+  ui.speak.classList.toggle("talking", speaking);
+  $("vs-playing").textContent = speaking ? "speaking" : "idle";
+  changed();
+};
+
+voice.hooks.onSpeechLag = ({ ms, turnEnd }) => {
+  const lag = $("t-voice-lag");
+  lag.textContent = `${fmtMs(ms)}${turnEnd ? " (turn end)" : ""}`;
+  lag.className = ms > 500 ? "tone-warn" : "";
+};
+
+voice.hooks.onError = (message) => {
+  ui.mic.title = message;
+  noteProblem("voice", message);
+  console.warn(`Vulcan voice: ${message}`);
+};
+
+function showWake(on) {
+  v.wakeOn = on;
+  ui.wake.textContent = on ? "ON" : "OFF";
+  ui.wake.setAttribute("aria-pressed", String(on));
+  ui.wake.title = on
+    ? `On: the mic stays open and Vulcan answers after "${v.wakePhrase}"`
+    : "Off: use the Mic button to talk";
+  voice.setWakeMode(on);
+  drawInfo();
+  changed();
+}
+
+async function setWake(on) {
+  ui.wake.disabled = true;
+  try {
+    const res = await fetch("/voice/wake", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: on }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    showWake(body.wake_enabled === true);
+    // On: open the mic and wait for the word. Off: back to the Mic button.
+    if (v.wakeOn) voice.startListening();
+    else voice.stopListening();
+  } catch (e) {
+    voice.hooks.onError(`Wake word: ${e.message || e}`);
+  } finally {
+    ui.wake.disabled = false;
+  }
+}
+
+function yes(b) {
+  return b ? "installed" : "not installed";
+}
+
+function drawInfo() {
+  const sys = store.system ? store.system.voice : null;
+  fillKv($("vs-stt"), [
+    ["Speech to text", info ? yes(info.stt) : "-", info && info.stt ? "ok" : "off"],
+    ["Model", info ? info.stt_model : sys ? sys.stt_model : "-"],
+    ["Live text", info ? (info.partials ? `on (${sys ? sys.stt_partial_model : "smaller model"})` : "off") : "-"],
+    ["Language", sys ? sys.stt_language : "-"],
+    ["Runs on", "this computer (CPU)"],
+  ]);
+  fillKv($("vs-tts"), [
+    ["Voice output", info ? yes(info.tts) : "-", info && info.tts ? "ok" : "off"],
+    ["Piper voice", info ? info.tts_voice : sys ? sys.tts_voice : "-"],
+    ["Read replies aloud", v.speakOn ? "on" : "off"],
+  ]);
+  fillKv($("vs-wake-kv"), [
+    ["Engine", sys ? sys.wake_engine : "-"],
+    ["Word", info ? info.wake_phrase || "-" : "-"],
+    ["Switched", v.wakeOn ? "on" : "off", v.wakeOn ? "ok" : ""],
+    ...(sys && sys.wake_engine === "openwakeword" ? [["Threshold", sys.wake_threshold]] : []),
+  ]);
+}
+
+bus.on("system", drawInfo);
+
+voice.checkAvailable().then((has) => {
+  info = has;
+  v.available = { stt: !!has.stt, tts: !!has.tts, wake: !!has.wake };
+  $("voice-missing").hidden = !!(has.stt || has.tts);
+  if (has.tts) {
+    ui.speak.hidden = false;
+    ui.vsSpeak.disabled = false;
+    let saved = null;
+    try {
+      saved = localStorage.getItem("vulcan.speak");
+    } catch {
+      saved = null;
+    }
+    // Audio may only start after a click, so a saved "on" takes effect at the first click.
+    setSpeakOn(saved === "1");
+    const flip = () => setSpeakOn(!v.speakOn);
+    ui.speak.addEventListener("click", flip);
+    ui.vsSpeak.addEventListener("click", flip);
+  }
+  if (has.stt && navigator.mediaDevices && window.AudioWorkletNode) {
+    ui.mic.hidden = false;
+    ui.vsMic.disabled = false;
+    ui.mic.addEventListener("click", toggleMic);
+    ui.vsMic.addEventListener("click", toggleMic);
+    if (has.wake) {
+      const phrase = has.wake_phrase || "the wake word";
+      v.wakePhrase = phrase.charAt(0).toUpperCase() + phrase.slice(1); // "vulcan" -> "Vulcan"
+      ui.wakeLabel.textContent = `Wake word "${v.wakePhrase}"`;
+      ui.wakeRow.hidden = false;
+      $("wake-missing").hidden = true;
+      ui.wake.addEventListener("click", () => setWake(!v.wakeOn));
+      showWake(has.wake_enabled === true);
+      if (v.wakeOn) voice.startListening();
+    }
+  }
+  drawInfo();
+  changed();
+});

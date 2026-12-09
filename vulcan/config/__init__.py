@@ -121,6 +121,20 @@ class GitConfig:
         self.repos: str = ""
 
 
+class WatchConfig:
+    """Folders Vulcan watches for changed files (ROADMAP Phase 9), noted in the Life Log.
+
+    folders: folder paths separated by the OS path separator (';' on Windows), set with
+    VULCAN_WATCH_FOLDERS. Empty (the default) means nothing is watched. Files are only listed
+    and their sizes and times compared; their contents are never read.
+    interval_seconds: how often the folders are checked (VULCAN_WATCH_INTERVAL_SECONDS).
+    """
+
+    def __init__(self) -> None:
+        self.folders: str = ""
+        self.interval_seconds: float = 30.0
+
+
 class VoiceConfig:
     """Local voice: faster-whisper speech-to-text and Piper text-to-speech, both on the CPU.
 
@@ -168,6 +182,7 @@ class VulcanConfig:
         self.bridge = BridgeConfig()
         self.git = GitConfig()
         self.voice = VoiceConfig()
+        self.watch = WatchConfig()
 
 
 def load_config(

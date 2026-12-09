@@ -41,6 +41,7 @@ from vulcan.memory.life_log_recorder import LifeLogRecorder
 from vulcan.memory.manager import MemoryManager
 from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.chroma import ChromaService, IChromaService
+from vulcan.services.folder_watch import FolderWatcher, parse_folders
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.utils.logging import get_logger
 
@@ -65,6 +66,8 @@ class Core:
     reflector: Reflector
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
+    # Notes changed files in the folders the user chose (Phase 9); None when that's off.
+    folder_watch: FolderWatcher | None = None
 
     def shutdown(self) -> None:
         """Lets in-flight memory extraction finish, then stops the background workers."""
@@ -73,6 +76,8 @@ class Core:
         self.workflows.close()
         if self.knowledge_vault is not None:
             self.knowledge_vault.stop()
+        if self.folder_watch is not None:
+            self.folder_watch.stop()
         self.router.shutdown()
 
 
@@ -241,6 +246,25 @@ def build_core(
         event_bus, memory_manager.get_life_log_memory(), router.run_in_background
     )
 
+    # Folder watching (Phase 9): off unless VULCAN_WATCH_FOLDERS names folders. Vulcan's own
+    # files are ignored: its database changes with every Life Log entry.
+    folder_watch = None
+    watched = parse_folders(config.watch.folders)
+    if watched:
+        folder_watch = FolderWatcher(
+            watched,
+            lambda folder, changes: life_log.record(
+                "files",
+                f"Files changed in {folder.name}",
+                "ok",
+                changes.summary(),
+                metadata={"folder": str(folder)},
+            ),
+            ignored=own_files + [config.app.workspace_dir, config.obsidian.vault_path],
+            interval_seconds=config.watch.interval_seconds,
+        )
+        folder_watch.start()
+
     # Reflection (Phase 8): no model call; it only suggests, and the user applies.
     reflector = Reflector(
         memory_manager, workflow_store.load_recent, persona_notes, life_log.record
@@ -269,4 +293,5 @@ def build_core(
         workflows=workflows,
         reflector=reflector,
         knowledge_vault=knowledge_vault,
+        folder_watch=folder_watch,
     )

@@ -132,7 +132,7 @@ Reply with JSON only, in this shape:
 
 Rules:
 - Give each step to the agent best suited to it, using only that agent's tools or "ask".
-- "ask" takes one argument, "task": what the agent should write, with any inputs it needs.
+- "ask" takes one argument, "task": what the agent should write, with any inputs it needs. An agent can't open files during "ask": put the text it needs in the task with "{{s1}}" (e.g. the step that wrote the code), never just a file name.
 - At most 8 steps. Fewer is better.
 - To use an earlier step's output, write its id in double braces inside the argument's text, \
 like "{{s1}}", and list that step in depends_on.
@@ -435,6 +435,8 @@ def _hint(status: str, message: str) -> str:
         return "Nobody answered in time. Retry to be asked again."
     if status == "unimplemented":
         return "Nothing can run this step. Skip it or Abort."
+    if status == "command_failed":
+        return "The command ran but failed (see its output). Fix the cause, then Retry or Skip."
     return "Retry it, Skip it (steps after it get an empty result) or Abort."
 
 
@@ -775,4 +777,8 @@ class WorkflowCoordinator:
             return False, text, "tool_error"
         if text.startswith("Refused"):
             return False, text, "tool_refused"
+        # A command that ran but failed (shell.run reports "exit code N" first).
+        exit_code = re.match(r"exit code (-?\d+)", text)
+        if exit_code and exit_code.group(1) != "0":
+            return False, text, "command_failed"
         return True, text, status

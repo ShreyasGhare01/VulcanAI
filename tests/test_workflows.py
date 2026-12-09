@@ -583,3 +583,12 @@ def test_an_absolute_path_inside_the_workspace_still_works(notes: Path) -> None:
 
     assert resolve_in_workspace(notes, str(notes / "a.md")) == notes / "a.md"
     assert resolve_in_workspace(notes, str(notes.parent / "outside.md")) is None
+
+
+def test_a_command_that_exits_with_an_error_fails_the_step(
+    coord: WorkflowCoordinator, bus: ScriptedBus
+) -> None:
+    bus.results["a.find"] = [{"status": "ok", "output": "exit code 9009\nPython was not found"}]
+    wf = coord.start("x", _steps())
+    step = _wait(coord, wf.id, "failed")["steps"][0]
+    assert step["attempts"] == 1 and "command ran but failed" in step["hint"]

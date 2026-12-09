@@ -40,7 +40,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │      Phase 6: Multi-Agent System       │  ⬜ Planned
+                      │      Phase 6: Multi-Agent System       │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -304,7 +304,26 @@ Empower Vulcan to accomplish complex, multi-stage goals. Move past immediate que
 ## Phase 6 — Multi-Agent System
 
 ### Status
-⬜ Planned
+✅ Completed. Agents are personas, each a JSON file in `vulcan/agents/personas/` (Researcher,
+Coder, Tech Writer, Tester) with its own prompt and the tools it may use. "delegate: <goal>" makes
+the message's one model call, which plans steps like "plan:" and gives each step to an agent: the
+step either runs one of that agent's tools (through the command bus, so the permission gate and
+approval pop-ups still apply) or asks the agent to write something (code, a review). Writing
+steps are the one exception to one model call per message (decided by Shreyas): each is one more
+model call, made in the background, one at a time, and only while no chat reply is running. What
+an agent writes waits in the HUD's Workflows panel for review: you approve it, edit it first, or
+reject it (the step fails and can be retried or skipped). Only the approved text reaches later
+steps (`{{s1}}`), which is how agents pass work to each other; each hand-off is published on the
+event bus as an `Agent.Message` (JSON: workflow_id, step_id, from, to, content) and written to the Life Log.
+Each delegated workflow gets a sandbox folder, `<workspace>/agents/<workflow id>/`, which steps
+use as `{{sandbox}}`. A step whose command exits with an error now fails instead of passing on the
+error text. Measured on this PC: "write a Python script that prints the first 10 square numbers,
+save it, check that it compiles, and have the tech writer review its readability" planned 4 steps
+in about 60 s and finished in about 95 s; the Coder wrote the script, the Tester compiled it with
+`py -m py_compile` and the Tech Writer reviewed it. Left out: agents don't talk to each other
+outside the plan's steps (no free conversation, which would cost model calls without review);
+no shared temporary database (the sandbox folder is shared, through the plan); writing steps can't
+open files themselves, so the plan passes the text in.
 
 ### Objective
 Introduce agent specialization and task delegation. Transition Vulcan from a single reasoning core into a cooperative swarm of localized virtual specialists.

@@ -142,7 +142,7 @@ The development of Vulcan is organized into consecutive, highly-structured phase
 *   **Phase 6 — Multi-Agent System** |  ✅ Completed ("delegate: <goal>" gives the steps to Researcher, Coder, Tech Writer and Tester agents; you review what each writes)
 *   **Phase 7 — Development Agent** |  ✅ Completed ("develop: <goal>" has the agents build a new skill in a sandbox clone; checks, self-repair, Claude's final inspection, a commit and a pull request file; nothing is pushed or merged)
 *   **Phase 8 — Autonomous Improvement** |  ✅ Completed (the HUD's Reflection panel finds repeated failures, circular goals and duplicate memories in Vulcan's history, with no model call, and suggests lessons for agents and memory archiving that you apply one by one)
-*   **Phase 9 — AI Operating System** |  🟡 Partly done (runs in the background and can start with Windows: `python -m vulcan.server --background`, `python -m vulcan.startup install`; watches folders you choose for changed files, in the Life Log; no email, calendar or parallel agents)
+*   **Phase 9 — AI Operating System** |  🟡 Partly done (runs in the background and can start with Windows: `python -m vulcan.server --background`, `python -m vulcan.startup install`; watches folders you choose for changed files, in the Life Log and in replies about files; an optional tray icon; no email, calendar or parallel agents)
 
 For exhaustive details on milestones, success criteria, and deliverables for each phase, see the master development plan in [ROADMAP.md](ROADMAP.md).
 

@@ -13,6 +13,7 @@ from vulcan.cognition.context import (
     ContextAssemblyPipeline,
     ConversationSummaryProvider,
     CurrentConfigurationProvider,
+    FileChangesProvider,
     IdentityContextProvider,
     MemoryContextProvider,
     SessionContextProvider,
@@ -264,6 +265,8 @@ def build_core(
             interval_seconds=config.watch.interval_seconds,
         )
         folder_watch.start()
+        # Replies about files see the latest changes (names only).
+        context_pipeline.register_provider(FileChangesProvider(folder_watch))
 
     # Reflection (Phase 8): no model call; it only suggests, and the user applies.
     reflector = Reflector(

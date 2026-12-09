@@ -1,7 +1,7 @@
 # VulcanAI User Manual
 
 How to install, run and use Vulcan on a Windows PC. This manual describes what works on `main`
-today (Phases 0 to 4 of the [ROADMAP](ROADMAP.md)). For the design behind it, see the
+today (Phases 0 to 8 of the [ROADMAP](ROADMAP.md), and Phase 9 in part). For the design behind it, see the
 [README](README.md) and `docs/architecture/`.
 
 Contents
@@ -17,11 +17,15 @@ Contents
 9. [Your Obsidian vault](#9-your-obsidian-vault)
 10. [Asking Claude](#10-asking-claude)
 11. [Voice](#11-voice)
-12. [Settings](#12-settings)
-13. [Where Vulcan keeps its files](#13-where-vulcan-keeps-its-files)
-14. [Privacy: what leaves your PC](#14-privacy-what-leaves-your-pc)
-15. [Troubleshooting](#15-troubleshooting)
-16. [For developers](#16-for-developers)
+12. [Workflows and agents](#12-workflows-and-agents)
+13. [Building skills: develop:](#13-building-skills-develop-goal)
+14. [Reflection](#14-reflection)
+15. [Running in the background](#15-running-in-the-background)
+16. [Settings](#16-settings)
+17. [Where Vulcan keeps its files](#17-where-vulcan-keeps-its-files)
+18. [Privacy: what leaves your PC](#18-privacy-what-leaves-your-pc)
+19. [Troubleshooting](#19-troubleshooting)
+20. [For developers](#20-for-developers)
 
 ---
 
@@ -105,7 +109,7 @@ ollama pull qwen3:4b-instruct-2507-q4_K_M
 
 Use this exact tag. The plain `qwen3:4b` tag is a "thinking" build that reasons for minutes
 before answering on a CPU, so replies time out. To use another model, see
-[Settings](#12-settings).
+[Settings](#16-settings).
 
 **5. Optional: voice.** For talking to Vulcan and hearing it answer:
 
@@ -190,7 +194,7 @@ The HUD has a top bar, a column of panels on the left, and the conversation on t
 - **Link status**: `LINKED` when the HUD is connected to the server, `CONNECTING`, `LINK LOST`
   with a retry countdown while it reconnects on its own after the server stops, or `LOCKED` when the browser
   isn't signed in.
-- **Clock**: your local time.
+- **Clock**: your local time, in 12-hour time (AM/PM).
 
 ### The core
 
@@ -248,7 +252,18 @@ This panel and the Life Log refresh by themselves every 15 seconds. What Vulcan 
 ### Life Log panel
 
 The latest 8 things Vulcan did or decided, newest first: tools run or refused, skills switched on
-or off, memories saved, screens read. See [the Life Log](#the-life-log).
+or off, memories saved, screens read, workflows, reflections and changed files in watched folders.
+See [the Life Log](#the-life-log).
+
+### Workflows panel
+
+The latest workflows from `plan:`, `delegate:` and `develop:`, with their steps, buttons and
+review boxes. See [Workflows and agents](#12-workflows-and-agents).
+
+### Reflection panel
+
+The **REFLECT** button, what Vulcan's history shows, and suggested changes to apply or dismiss.
+See [Reflection](#14-reflection).
 
 ### Voice panel
 
@@ -297,6 +312,7 @@ Most of the time, just type. Vulcan answers from the local model, using:
 - long-term memories that match what you said,
 - a short summary of past conversations,
 - up to 3 relevant snippets from your Obsidian vault, if you connected one.
+- the latest changed files in [watched folders](#watching-folders), when you ask about files.
 
 ### Phrases that run a tool directly
 
@@ -400,7 +416,7 @@ HUD yet.
 A record of what Vulcan did and decided: tools run or refused, skills switched on or off,
 memories saved, screens read (with the window's title). The latest 8 entries are in the HUD; the
 whole log is in Vulcan's database and in `LifeLog\Life_Log_Timeline.md` in its memory folder
-(see [Where Vulcan keeps its files](#13-where-vulcan-keeps-its-files)).
+(see [Where Vulcan keeps its files](#17-where-vulcan-keeps-its-files)).
 
 ## 9. Your Obsidian vault
 
@@ -498,9 +514,154 @@ model is licensed for non-commercial use only.
 - **Speech to text**: how long the last transcription took.
 - **Speech start**: how long from a reply's text being ready to its voice starting.
 
-Voice settings (models, voice, threads) are in [Settings](#12-settings).
+Voice settings (models, voice, threads) are in [Settings](#16-settings).
 
-## 12. Settings
+## 12. Workflows and agents
+
+### Plans: `plan: <goal>`
+
+Type `plan: ` and a goal, for example `plan: find all Markdown files, extract their headers and
+write a summary report`. The model plans the steps from the skills that are switched on, in one
+call, and the steps then run by themselves, one after another. Each step asks for approval like
+any tool Vulcan picks (read-only steps don't, if "Let Vulcan pick tools" is on).
+
+The **Workflows** panel shows the latest workflows and their steps:
+
+| Button | What it does |
+|---|---|
+| **Pause** / **Resume** | Stops after the step that's running, and carries on. |
+| **Abort** | Stops the workflow for good. |
+| **Retry** | Runs a failed step again. |
+| **Skip** | Goes on without a failed step; later steps get an empty result in its place. |
+
+A failed step shows a suggested fix. Workflows are saved, so they survive a restart.
+
+### Agents: `delegate: <goal>`
+
+`delegate: ` works like `plan:`, but gives each step to an agent: the Researcher, the Coder, the
+Tech Writer or the Tester. Besides using tools, an agent can **write**: code, a summary, a review.
+Nothing an agent writes is used until you've seen it. The step waits in **review**, and you can:
+
+- **Use this**, after editing the text if you like;
+- **Reject** it, which fails the step (then Retry or Skip).
+
+An agent's writing is a background model call that waits until no chat reply is being worked
+on, so agents never slow your chat. Agents take turns, one at a time. Files they write go in
+their own folder, `<workspace>\agents\<workflow id>\`.
+
+## 13. Building skills: `develop: <goal>`
+
+With the **developer** skill switched on, `develop: <goal>` (for example `develop: a calculator
+skill that adds, subtracts, multiplies and divides two numbers`) has the agents build a new
+skill in a copy of Vulcan's repository. Every step asks for your approval, because the checks
+run code an agent wrote.
+
+1. **Sandbox.** The repository is copied to `<workspace>\agents\<id>\repo`, on a branch
+   `vulcan/dev-<id>`.
+2. **The Coder** writes the skill and its tests. You review them.
+3. **The files are written** into the copy. Only new files, and only under
+   `vulcan\skills\<new skill>\` and `tests\test_<name>.py`.
+4. **Checks:** ruff, black, mypy, pytest and Vulcan's skill loader, inside the copy. When a check
+   fails, the errors go back to the Coder, who tries again, up to 2 more times.
+5. **The Tester** reviews the change against Vulcan's rules. You review the review.
+6. **Claude's final inspection,** every time, even when the first try passed. Vulcan prepares a
+   prompt with the goal, the rules, the files, the check results and the review. Click
+   **COPY & OPEN CLAUDE**, paste it into claude.ai, and paste Claude's answer back into the box:
+   - `LGTM` (or nothing) if Claude found nothing to change;
+   - otherwise the fixed files, which are written and checked again.
+
+   Then click **USE ANSWER**. Vulcan never calls Claude itself.
+7. **Commit** on the sandbox branch. It's refused if any of Vulcan's existing files changed.
+8. **The Tech Writer** writes the pull request text. You review it, and it's saved as
+   `<workspace>\agents\<id>\PULL_REQUEST.md` with the commands to fetch the branch.
+
+If the Coder still fails after its tries, the step offers **ASK CLAUDE**. It skips to the Claude
+step with the failure in the prompt.
+
+Nothing is pushed or merged. To take the new skill, follow `PULL_REQUEST.md`:
+
+```powershell
+git fetch "<workspace>\agents\<id>\repo" vulcan/dev-<id>:vulcan/dev-<id>
+git log -p main..vulcan/dev-<id>
+```
+
+Merge it yourself if you want it. A Coder try takes about 3 to 4 minutes on a CPU.
+
+## 14. Reflection
+
+The **Reflection** panel's **REFLECT** button has Vulcan look back over its latest 2,000 Life Log
+entries, 200 workflows and its memories. It makes no model call. It shows:
+
+- tools refused 3 or more times, and the most common reason;
+- goals started twice or more that kept failing;
+- agents whose work needed another try in 2 or more workflows;
+- turns where memory extraction gave up.
+
+Below that are suggested changes. Nothing changes until you click **APPLY**:
+
+- **A lesson for the Coder.** When `develop:` runs fail the same check in 2 or more workflows
+  (for example ruff's rule against `Union[...]`), Vulcan suggests a one-line lesson from a fixed
+  list. Applied lessons are added to the Coder's instructions on every task, and listed under
+  "Lessons agents are given" with a **REMOVE** button.
+- **Archiving duplicate memories.** Memories with the same or nearly the same title: the newest
+  is kept, and the older copies leave the memory list and the search index. Their notes move to
+  the `.history` folder of Vulcan's memory vault, so you can get them back by hand.
+
+**DISMISS** hides a suggestion for good. Each run is saved as a report in Vulcan's memory vault,
+`Reflections\<date>.md`, and the Life Log notes every run and every change you apply.
+
+## 15. Running in the background
+
+### Without a window
+
+```powershell
+python -m vulcan.server --background
+```
+
+Vulcan runs without opening a browser. Its output goes to `vulcan\workspace\server.log`. To open
+the HUD of the running Vulcan:
+
+```powershell
+python -m vulcan.startup open
+```
+
+With the optional tray icon installed (`pip install -e .[tray]`), a red ring in the taskbar's
+notification area opens the HUD when clicked, and its menu has **Quit Vulcan**. Without it, stop
+background Vulcan in Task Manager (`pythonw.exe`).
+
+Idle, Vulcan uses about 113 MB of memory and almost no CPU. That doesn't count Ollama, which
+keeps the model loaded for a few minutes after a reply.
+
+### Starting with Windows
+
+Run this once, from the repository folder with `.venv` active:
+
+```powershell
+python -m vulcan.startup install
+```
+
+It puts `Vulcan.cmd` in your Startup folder, so Vulcan starts in the background (with no window)
+each time you sign in. Settings you made with `setx` apply to it. To undo it:
+
+```powershell
+python -m vulcan.startup remove
+```
+
+### Watching folders
+
+Vulcan can note files added, changed or removed in folders you choose:
+
+```powershell
+setx VULCAN_WATCH_FOLDERS "C:\Users\you\Documents\Notes;C:\dev\project"
+```
+
+Every 30 seconds it compares the files' sizes and times; it never opens a file. Changes go in
+the Life Log, for example "Files changed in Notes: added todo.md". When you ask about files
+("what did I change today?", or a file's name), the latest changes are added to the prompt, so
+Vulcan can answer. It only knows the file names, not what's in them. Hidden folders, build
+folders and Vulcan's own files are skipped. It's off until you set the variable.
+
+## 16. Settings
 
 Vulcan reads its settings from environment variables that start with `VULCAN_`. Set them in the
 PowerShell window before starting the server (they last until you close it):
@@ -530,6 +691,8 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_OBSIDIAN_VAULT_PATH` | `~/.vulcan/obsidian_vault/` | Vulcan's own memory notes. Never your personal vault. |
 | `VULCAN_KNOWLEDGE_VAULT_PATH` | off | Your Obsidian vault, read for knowledge and used by `vaultwriter`. |
 | `VULCAN_GIT_REPOS` | none | Repositories the `git` skill may look at, separated by `;`. |
+| `VULCAN_WATCH_FOLDERS` | off | Folders whose changed files are noted in the Life Log, separated by `;`. See [Watching folders](#watching-folders). |
+| `VULCAN_WATCH_INTERVAL_SECONDS` | `30` | How often the watched folders are checked. |
 | `VULCAN_LOGGING_LEVEL` | `INFO` | Log detail (`DEBUG`, `INFO`, `WARNING`). |
 | `VULCAN_LOGGING_LOG_FILE_PATH` | `./logs/vulcan.log` | The log file. |
 | `VULCAN_VOICE_STT_MODEL` | `base.en` | Speech-to-text model. `small.en` is more accurate and about 3 times slower. |
@@ -545,7 +708,7 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 Paths starting with `./` are relative to the folder you start Vulcan from, which is why you
 should always start it from the repository folder.
 
-## 13. Where Vulcan keeps its files
+## 17. Where Vulcan keeps its files
 
 With the default settings, started from the repository folder:
 
@@ -558,14 +721,17 @@ With the default settings, started from the repository folder:
 | `vulcan\workspace\voice_settings.json` | Whether the wake word is on. |
 | `vulcan\workspace\voices\` | Piper and wake word models. |
 | `vulcan\workspace\` (everything else) | Files you read, write or run commands in with the skills. |
-| `%USERPROFILE%\.vulcan\obsidian_vault\` | Vulcan's own memory notes, including `LifeLog\Life_Log_Timeline.md`. |
+| `vulcan\workspacegents\` | Agents' files, one folder per workflow; `develop:` sandboxes and their `PULL_REQUEST.md`. |
+| `vulcan\workspace\persona_notes.json` | Lessons you applied in the Reflection panel, and dismissed suggestions. |
+| `vulcan\workspace\server.log` | Output of Vulcan running with `--background`. |
+| `%USERPROFILE%\.vulcan\obsidian_vault\` | Vulcan's own memory notes, including `LifeLog\Life_Log_Timeline.md` and reflection reports in `Reflections\`. |
 | `logs\vulcan.log` | The server log. |
 | `%USERPROFILE%\.cache\` | Downloaded speech-to-text and search-index models. |
 
 To start over, stop the server and move `vulcan\workspace` and `%USERPROFILE%\.vulcan` somewhere
 else (or delete them if you're sure). Both are made again at the next start.
 
-## 14. Privacy: what leaves your PC
+## 18. Privacy: what leaves your PC
 
 Vulcan runs entirely on your machine. The only things that go out:
 
@@ -583,7 +749,7 @@ The HUD's sign-in token keeps out other programs and other user accounts that ca
 files. It doesn't protect against a program already running as you, which could read the token
 file.
 
-## 15. Troubleshooting
+## 19. Troubleshooting
 
 **`python` opens the Microsoft Store, or "Python was not found".** Use `py` instead (for example
 `py -m venv .venv`), or activate `.venv` first; inside it, `python` works.
@@ -646,7 +812,7 @@ page. Click anywhere on the HUD.
 
 **Where are the details of an error?** In `logs\vulcan.log`, and in the server window.
 
-## 16. For developers
+## 20. For developers
 
 The project's working guide is [CLAUDE.md](CLAUDE.md), and contributor setup is in
 [docs/setup_guide.md](docs/setup_guide.md). The checks to run before calling a change done:

@@ -1,5 +1,6 @@
 """Structured context representation and composable context assembly pipeline."""
 
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -368,6 +369,57 @@ class ConversationSummaryProvider(IContextProvider):
                 type="conversation_summary",
                 priority=ContextPriority.NORMAL,
                 content=f"Summary of earlier conversations with the user:\n{summary}",
+            )
+        ]
+
+
+# Words that make recent file changes worth a place in the prompt (every token costs time on
+# the CPU, so they aren't added to every reply).
+FILE_WORDS = re.compile(
+    r"\b(files?|folders?|changed|changes|edited|saved|added|deleted|removed|new|recent(ly)?)\b",
+    re.IGNORECASE,
+)
+
+
+class FileChangesProvider(IContextProvider):
+    """Contributes the latest changes in the folders Vulcan watches (Phase 9,
+    VULCAN_WATCH_FOLDERS), when the request is about files or names a watched folder or a
+    changed file. File names only: Vulcan never reads the files."""
+
+    def __init__(self, watcher: Any, within_seconds: float = 6 * 3600, limit: int = 5):
+        self.watcher = watcher
+        self.within_seconds = within_seconds
+        self.limit = limit
+
+    @property
+    def name(self) -> str:
+        return "file_changes"
+
+    def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
+        _ = session_id
+        text = str(kwargs.get("user_input") or "")
+        recent = self.watcher.recent(self.within_seconds)[: self.limit]
+        if not text or not recent:
+            return []
+        names = {folder.name.lower() for _, folder, _ in recent}
+        for _, _, changes in recent:
+            for path in changes.added + changes.changed + changes.removed:
+                names.add(path.rsplit("/", 1)[-1].lower())
+        lowered = text.lower()
+        if not FILE_WORDS.search(text) and not any(n and n in lowered for n in names):
+            return []
+        lines = [
+            f"- {datetime.fromtimestamp(t).strftime('%I:%M %p').lstrip('0')}, "
+            f"{folder.name} ({folder}): {changes.summary()}"
+            for t, folder, changes in recent
+        ]
+        return [
+            ContextPiece(
+                source=self.name,
+                type="file_changes",
+                priority=ContextPriority.NORMAL,
+                content="Recent changes in the folders the user asked you to watch (newest "
+                "first; you haven't read these files):\n" + "\n".join(lines),
             )
         ]
 

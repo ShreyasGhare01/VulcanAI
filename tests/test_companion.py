@@ -1,8 +1,11 @@
 """Tests for ROADMAP Phase 9: folder watching, and starting Vulcan with Windows."""
 
 import os
+import sys
 import time
+import types
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -10,6 +13,7 @@ from tests.fakes import EmptyChroma, FakeInference
 from vulcan import startup
 from vulcan.app import build_core
 from vulcan.bridge.server import load_or_create_token
+from vulcan.cognition.context import FileChangesProvider
 from vulcan.services.folder_watch import (
     NAMES_SHOWN,
     Changes,
@@ -18,6 +22,7 @@ from vulcan.services.folder_watch import (
     parse_folders,
     snapshot,
 )
+from vulcan.tray import start_tray
 
 
 def _touch(path: Path, text: str = "x") -> None:
@@ -154,3 +159,63 @@ def test_open_uses_the_port_and_token(monkeypatch: pytest.MonkeyPatch, tmp_path:
     token = load_or_create_token(tmp_path / "bridge_token")
     assert startup.hud_url() == f"http://127.0.0.1:9001/?token={token}"
     assert startup.hud_url() == f"http://127.0.0.1:9001/?token={token}"  # the same token
+
+
+# --- recent changes in replies ---
+
+
+def test_recent_changes_reach_a_reply_about_files(tmp_path: Path) -> None:
+    watcher = FolderWatcher([tmp_path], lambda _folder, _c: None)
+    provider = FileChangesProvider(watcher)
+    watcher.check()
+    assert provider.provide_context("", user_input="what files changed?") == []
+    _touch(tmp_path / "plan.md")
+    watcher.check()
+    assert len(watcher.recent(60)) == 1
+    [piece] = provider.provide_context("", user_input="Which files did I change?")
+    assert "added plan.md" in piece.content and "haven't read these files" in piece.content
+    # Naming the file works too; a message about something else gets nothing.
+    assert provider.provide_context("", user_input="summarize PLAN.MD for me")
+    assert provider.provide_context("", user_input="tell me a joke") == []
+
+
+# --- tray icon ---
+
+
+def test_no_tray_icon_without_pystray(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "pystray", None)  # import fails
+    assert start_tray("http://x", lambda: None) is None
+
+
+def test_the_tray_icon_opens_the_hud_and_quits(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: dict[str, Any] = {}
+
+    class Item:
+        def __init__(self, text: str, action: Any, default: bool = False) -> None:
+            self.text, self.action, self.default = text, action, default
+
+    class Icon:
+        def __init__(self, _name: str, _image: Any, title: str, menu: list[Item]) -> None:
+            made.update(icon=self, menu=menu, title=title)
+            self.stopped = self.detached = False
+
+        def run_detached(self) -> None:
+            self.detached = True
+
+        def stop(self) -> None:
+            self.stopped = True
+
+    fake = types.SimpleNamespace(Icon=Icon, MenuItem=Item, Menu=lambda *items: list(items))
+    monkeypatch.setitem(sys.modules, "pystray", fake)
+    monkeypatch.setattr("vulcan.tray._image", lambda: None)
+    opened: list[str] = []
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    quits: list[bool] = []
+    icon = start_tray("http://127.0.0.1:8765/?token=t", lambda: quits.append(True))
+    assert icon is made["icon"] and icon.detached and made["title"] == "Vulcan"
+    open_item, quit_item = made["menu"]
+    assert open_item.default
+    open_item.action()
+    assert opened == ["http://127.0.0.1:8765/?token=t"]
+    quit_item.action(icon)
+    assert icon.stopped and quits == [True]

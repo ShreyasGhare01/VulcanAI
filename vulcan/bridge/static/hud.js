@@ -387,6 +387,15 @@ function onStatus(m) {
   setT("t-memories", m.memories === undefined ? "-" : String(m.memories));
   setT("t-turns", m.saved_turns === undefined ? "-" : String(m.saved_turns));
   setT("t-db", m.db_bytes === undefined ? "-" : fmtBytes(m.db_bytes));
+  // null: Chroma isn't available (memory search falls back to SQLite) or the vault is off.
+  setT("t-vectors", m.memory_vectors == null ? "off" : String(m.memory_vectors), m.memory_vectors == null ? "bad" : "");
+  setT("t-vault", m.vault_chunks == null ? "off" : String(m.vault_chunks));
+  setT(
+    "t-summary",
+    m.summary_updated == null
+      ? "none yet"
+      : new Date(m.summary_updated * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
+  );
   showLifeLog(m.life_log);
 }
 

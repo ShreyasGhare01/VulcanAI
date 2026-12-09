@@ -43,6 +43,8 @@ class FakeInference(IInferenceProvider):
         self.tool_calls = tool_calls or []
         self.chat_requests: list[InferenceRequest] = []
         self.extraction_requests: list[InferenceRequest] = []
+        self.summary_requests: list[InferenceRequest] = []
+        self.summary = "- The user is forging a blade."
         self.lock = threading.Lock()
 
     def _is_extraction(self, request: InferenceRequest) -> bool:
@@ -65,6 +67,9 @@ class FakeInference(IInferenceProvider):
             if self._is_extraction(request):
                 self.extraction_requests.append(request)
                 return InferenceResponse(assistant_message="[]")
+            if "conversation summarizer" in (request.system_prompt or "").lower():
+                self.summary_requests.append(request)
+                return InferenceResponse(assistant_message=self.summary)
             self.chat_requests.append(request)
         if self.fail_after is not None:
             raise ModelError("model went away")

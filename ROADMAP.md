@@ -20,7 +20,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │       Phase 2: Memory & Context        │  🚧 In Progress
+                      │       Phase 2: Memory & Context        │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -128,14 +128,17 @@ Develop Vulcan's primary reasoning loop. Create a model-provider abstraction lay
 ## Phase 2 — Memory & Context
 
 ### Status
-🚧 In Progress
+✅ Completed
 
 Done: SQLite storage (memory catalog, saved conversations, retry queue), ChromaDB search, the
 user's Obsidian vault as a read-only knowledge source, the Life Log (capabilities run or refused,
 skill toggles, memories saved), a history budget that keeps each request to the newest ~6,000
 characters of conversation, and memory counts, database size and the latest Life Log entries in
-the HUD. Not done: a memory consolidation service (summaries, reflection memory), vector-store
-metrics in the HUD, and writing to the user's vault through verified transactions.
+the HUD, memory consolidation (every 10 saved turns, one background model call folds them into
+a rolling summary of past conversations; it goes into every prompt and into reflection memory,
+so Vulcan keeps the thread after a restart), search index counts and the summary's age in the
+HUD, and writing to the user's vault through checked transactions (`vaultwriter`: append-only,
+approval each time, read back and compared, original restored on a mismatch).
 
 ### Objective
 Implement the multi-domain memory framework, enabling long-term persistence across user sessions. Bridge semantic vector search (ChromaDB) with relational timeline logs (SQLite) and establish a respectful, non-destructive bridge to the user's personal Obsidian knowledge vault.

@@ -117,6 +117,16 @@ class SQLiteRepository:
                     FOREIGN KEY (session_id) REFERENCES conversations (session_id) ON DELETE CASCADE
                 )
                 """)
+
+            # 6. Rolling summary of past conversations (memory consolidation)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS conversation_summaries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    upto_turn_id INTEGER NOT NULL,
+                    summary TEXT NOT NULL,
+                    timestamp REAL NOT NULL
+                )
+                """)
             conn.commit()
 
     # Catalog Ops
@@ -357,6 +367,32 @@ class SQLiteRepository:
                 "SELECT * FROM conversation_turns ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
+
+    def get_turns_after(self, turn_id: int) -> list[dict[str, Any]]:
+        """Saved turns with an id above turn_id, across all sessions, oldest first."""
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM conversation_turns WHERE id > ? ORDER BY id ASC", (turn_id,)
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    # Conversation summaries
+    def store_summary(self, upto_turn_id: int, summary: str) -> None:
+        with self._get_connection() as conn:
+            conn.execute(
+                "INSERT INTO conversation_summaries (upto_turn_id, summary, timestamp) "
+                "VALUES (?, ?, ?)",
+                (upto_turn_id, summary, time.time()),
+            )
+            conn.commit()
+
+    def get_latest_summary(self) -> dict[str, Any] | None:
+        """The newest summary ({upto_turn_id, summary, timestamp, ...}), or None."""
+        with self._get_connection() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversation_summaries ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            return dict(row) if row else None
 
     def clear_turns(self, session_id: str) -> None:
         with self._get_connection() as conn:

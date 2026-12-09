@@ -23,6 +23,8 @@ from starlette.responses import Response
 from vulcan.app import Core
 from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
+from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
+from vulcan.memory.store import MEMORY_COLLECTION
 from vulcan.services.voice import VoiceService
 from vulcan.utils.logging import get_logger
 
@@ -113,11 +115,22 @@ class _RevalidatedStaticFiles(StaticFiles):
         return response
 
 
+def _vector_count(chroma: Any, collection: str) -> int | None:
+    """How many items a Chroma collection holds, or None when Chroma isn't available."""
+    try:
+        col = chroma.get_collection(collection) if chroma.is_available() else None
+        return int(col.count()) if col is not None else None
+    except Exception:
+        return None
+
+
 def get_status(core: Core) -> dict[str, Any]:
     """Ollama availability, the configured model, the memory work still waiting, what memory
     holds, and the latest Life Log entries (newest first)."""
     repo = core.memory_manager.sqlite_repo
     stats = repo.get_stats()
+    chroma = core.memory_manager.knowledge_memory.chroma_service
+    summary = repo.get_latest_summary()
     return {
         "ollama_online": core.inference_provider.is_online(),
         "model": core.config.model.default_model,
@@ -125,6 +138,11 @@ def get_status(core: Core) -> dict[str, Any]:
         "memories": stats["memories"],
         "saved_turns": stats["turns"],
         "db_bytes": stats["db_bytes"],
+        "memory_vectors": _vector_count(chroma, MEMORY_COLLECTION),
+        "vault_chunks": (
+            _vector_count(chroma, VAULT_COLLECTION) if core.knowledge_vault is not None else None
+        ),
+        "summary_updated": summary["timestamp"] if summary else None,
         "life_log": [
             {"timestamp": e["timestamp"], "action": e["action"], "result": e["result"]}
             for e in repo.get_life_log(limit=LIFE_LOG_ENTRIES)

@@ -7,6 +7,7 @@ from vulcan.cognition.context import (
     ActiveTaskProvider,
     AvailableCapabilitiesProvider,
     ContextAssemblyPipeline,
+    ConversationSummaryProvider,
     CurrentConfigurationProvider,
     IdentityContextProvider,
     MemoryContextProvider,
@@ -39,6 +40,7 @@ from vulcan.skills.filewriter import FileWriterSkill
 from vulcan.skills.git import GitSkill
 from vulcan.skills.screen import ScreenSkill
 from vulcan.skills.terminal import TerminalSkill
+from vulcan.skills.vaultwriter import VaultWriterSkill
 from vulcan.skills.websearch import WebSearchSkill
 from vulcan.utils.logging import get_logger
 
@@ -151,6 +153,7 @@ def build_core(
         GitSkill(config.git.repos),
         TerminalSkill(config.app.workspace_dir),
         WebSearchSkill(),
+        VaultWriterSkill(config.knowledge.vault_path or None),
         ScreenSkill(),
     ]
     tool_list = [t for s in skills for t in s.tools]
@@ -183,6 +186,7 @@ def build_core(
     context_pipeline.register_provider(ActiveTaskProvider(session_manager))
     context_pipeline.register_provider(IdentityContextProvider(identity_provider))
     context_pipeline.register_provider(MemoryContextProvider(memory_manager))
+    context_pipeline.register_provider(ConversationSummaryProvider(memory_manager.summarizer))
 
     knowledge_vault = _open_knowledge_vault(config, chroma_service)
     if knowledge_vault is not None:

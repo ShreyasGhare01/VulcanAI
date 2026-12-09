@@ -492,6 +492,10 @@ class CognitiveRouter:
                     correlation_id,
                 )
             )
+            # Then, every few turns, fold the latest turns into the conversation summary.
+            summarizer = getattr(self.memory_manager, "summarizer", None)
+            if summarizer is not None:
+                self.run_in_background(summarizer.summarize_if_due)
 
         # Transition: COMPLETED
         self._transition_state(CognitiveState.COMPLETED, session_id, correlation_id)

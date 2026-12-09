@@ -30,7 +30,7 @@ memory extraction for the last reply finish before exiting.
 | `GET /?token=...` | Signs the browser in: sets the access cookie and redirects (303) to `/`, so the token leaves the address bar. A wrong token gets 401. |
 | `GET /static/...` | The HUD's CSS and JS. HUD files are sent with `Cache-Control: no-cache`. |
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
-| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
+| `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "memory_vectors": int \| null, "vault_chunks": int \| null, "summary_updated": float \| null, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
 
 | `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str}`: whether speech-to-text and speech are installed. Also starts loading both models in the background. |
 | `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). |
@@ -44,7 +44,11 @@ downloaded).
 `pending_memory` is the number of turns waiting in the offline memory queue (turns whose memory
 extraction failed and will be retried, at most 3 times). `memories` counts long-term memories,
 `saved_turns` the saved chat exchanges, and `db_bytes` is the SQLite database's size on disk.
-`life_log` holds the latest 8 Life Log entries, newest first (`timestamp` in Unix seconds).
+`memory_vectors` is how many memories are in the Chroma search index and `vault_chunks` how many
+chunks of the personal vault are; each is `null` when Chroma isn't available (memory search then
+falls back to SQLite) or, for `vault_chunks`, when the vault feature is off. `summary_updated` is
+when the rolling summary of past conversations was last updated (Unix seconds), or `null` before
+the first one. `life_log` holds the latest 8 Life Log entries, newest first (`timestamp` in Unix seconds).
 
 ## WebSocket `/ws`
 
@@ -226,9 +230,11 @@ tools (`ExecuteCapability` on the command bus), so they hold whatever sends the 
    `..` and symlinks that lead outside it are refused. Files are cut off at 4000 characters.
 
 Fixed phrases run a skill without a model call: "read file plan.txt", "write file a.md: text",
-"append to file a.md: text", "git status|log|branches [repo]", "run command: dir" and
+"append to file a.md: text", "git status|log|branches [repo]", "run command: dir",
 "search the web for kilns" (`websearch` opens a Google search in Chrome; Vulcan doesn't read the
-results). The reply is the tool's output, except for "read my screen" (optionally ": question"):
+results) and "add to note Inbox.md: text" (`vaultwriter` appends to a note in the personal vault,
+or creates it; it never changes or deletes existing text, and reads each write back to check
+it). The reply is the tool's output, except for "read my screen" (optionally ": question"):
 `screen` returns the window's text as an `AskModel` result, and the reply is the model's
 explanation of it, streamed as usual from that message's single model call. The HUD's Screen
 button sends that phrase as an ordinary `user_message`.

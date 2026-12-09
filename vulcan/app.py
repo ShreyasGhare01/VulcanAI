@@ -152,6 +152,9 @@ def build_core(
         config.chroma.persist_directory,
         os.path.join(config.app.workspace_dir, "toolbox.json"),
         os.path.join(config.app.workspace_dir, "bridge_token"),
+        # Lessons agents are given (Phase 8 reflection), and its temp file while saving.
+        os.path.join(config.app.workspace_dir, NOTES_FILE),
+        os.path.join(config.app.workspace_dir, Path(NOTES_FILE).with_suffix(".tmp").name),
     ]
     # Each skill's code comes from its manifest's entry point (vulcan/agents/plugins.py).
     skills = build_skills(manifests, SkillContext(config, own_files), package="vulcan.skills")

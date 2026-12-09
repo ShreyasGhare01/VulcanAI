@@ -72,6 +72,9 @@ CHECK_LESSONS = {
     "loader": "Make the folder name, the manifest's \"name\" and the skill's name match, and "
     'list every tool name in "exposed_capabilities".',
 }
+# The only lessons an agent can be given: a notes file holding anything else (edited by hand,
+# or by another program) can't put its own text into an agent's instructions.
+KNOWN_LESSONS = frozenset(RUFF_LESSONS.values()) | frozenset(CHECK_LESSONS.values())
 _FAILED_CHECK = re.compile(r"^## (\w+): FAILED", re.MULTILINE)
 _RUFF_CODE = re.compile(r"^([A-Z]{1,3}\d{3,4}) ", re.MULTILINE)
 
@@ -311,10 +314,13 @@ class PersonaNotes:
             return {"notes": {}, "dismissed": []}
         notes = data.get("notes") if isinstance(data, dict) else None
         dismissed = data.get("dismissed") if isinstance(data, dict) else None
+        known = {
+            str(k): [n for n in v if n in KNOWN_LESSONS]
+            for k, v in (notes or {}).items()
+            if isinstance(v, list)
+        }
         return {
-            "notes": {
-                str(k): [str(n) for n in v] for k, v in (notes or {}).items() if isinstance(v, list)
-            },
+            "notes": {k: v for k, v in known.items() if v},
             "dismissed": [str(d) for d in dismissed or []],
         }
 
@@ -337,6 +343,8 @@ class PersonaNotes:
         return self.notes().get(persona, [])
 
     def add(self, persona: str, note: str) -> None:
+        if note not in KNOWN_LESSONS:
+            raise ValueError("Only Vulcan's own lessons can be added.")
         with self._lock:
             data = self._load()
             items = data["notes"].setdefault(persona, [])

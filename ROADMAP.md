@@ -425,7 +425,8 @@ call. It reports:
 From that it suggests changes, which do nothing until you click APPLY:
 - **A lesson for an agent:** when "develop:" runs fail the same check in 2 or more workflows (a
   ruff rule such as UP007, black, mypy, pytest or the skill loader), it proposes a one-line
-  lesson for the Coder. Applied lessons are saved in `<workspace>/persona_notes.json` and added
+  lesson for the Coder, from a fixed list (no other text can reach an agent this way). Applied
+  lessons are saved in `<workspace>/persona_notes.json` (the file writer skill can't touch it) and added
   to that agent's instructions in every task (still one model call per step). The persona files
   in the repo aren't changed. At most 10 per agent; REMOVE takes one back.
 - **Archiving duplicate memories:** memories of the same type with the same or nearly the same

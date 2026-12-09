@@ -12,9 +12,21 @@ A failed step is retried once when the failure may be temporary. After that the 
 on that step with a suggested fix, and the user picks Retry, Skip or Abort. Workflows are saved
 in SQLite after every change; after a restart an unfinished one comes back paused, never
 resumed on its own.
+
+Agents (ROADMAP Phase 6): "delegate: <goal>" plans the same way, but each step is assigned to an
+agent persona (vulcan/agents/personas.py: Researcher, Coder, Tech Writer, Tester, ...). An
+agent's step either runs one of the tools that agent may use, or "ask": the agent writes text
+(code, a review, a draft) in its own model call. Those calls are the one place Vulcan makes more
+than one model call for a message, so they run only here, on the workflow thread, one at a time,
+and each waits until no chat reply is being worked on. Nothing an agent writes is used until the
+user has reviewed it: the workflow stops on the step, and the user approves it (as written or
+edited) or rejects it. An approved output goes to the agents of the steps that use it as an
+"Agent.Message" event on the event bus. Each delegated workflow gets a sandbox folder in the
+workspace, agents/<workflow id>, that its steps can name as {{sandbox}}.
 """
 
 import json
+import os
 import queue
 import re
 import threading
@@ -25,12 +37,13 @@ from typing import Any
 from uuid import uuid4
 
 from vulcan.agents.framework import ITool
+from vulcan.agents.personas import AgentPersona
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
 from vulcan.events import Event
 from vulcan.memory.workflow_store import WorkflowStore
-from vulcan.services.inference import InferenceRequest
+from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
 
 MAX_STEPS = 8
@@ -51,7 +64,16 @@ VARIABLE = re.compile(r"\{\{\s*([A-Za-z0-9_-]+)\s*\}\}")
 # retries it, skips it or aborts the workflow.
 PENDING, RUNNING, DONE, FAILED, SKIPPED = "pending", "running", "done", "failed", "skipped"
 PAUSED, ABORTED = "paused", "aborted"
+# An agent's output waiting for the user (a step status, and the workflow's while it waits).
+REVIEW = "review"
 FINAL = (DONE, ABORTED)
+
+# The step kind where an agent writes text in its own model call (not a tool).
+ASK = "agent.ask"
+# Where a delegated workflow's agents keep files, inside the workspace.
+SANDBOX_DIR = "agents"
+# The longest text an agent writes in one step, in tokens (each costs time on CPU).
+ASK_MAX_TOKENS = 800
 
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -63,6 +85,7 @@ PLAN_SCHEMA: dict[str, Any] = {
                 "properties": {
                     "id": {"type": "string"},
                     "title": {"type": "string"},
+                    "agent": {"type": "string"},
                     "tool": {"type": "string"},
                     "arguments": {"type": "object"},
                     "depends_on": {"type": "array", "items": {"type": "string"}},
@@ -98,6 +121,40 @@ Goal: save the git status of my repo to status.txt
 "filesystem.write", "arguments": {"path": "status.txt", "text": "{{s1}}", "mode": "create"}, \
 "depends_on": ["s1"]}]}"""
 
+DELEGATE_PROMPT = """You are Vulcan's coordinator. Break the user's goal into a short list of \
+steps and give each step to one of the agents below. A step either runs one of that agent's \
+tools, or uses the tool "ask": the agent writes text (code, a review, a draft, an answer) from \
+the task you give it.
+
+Reply with JSON only, in this shape:
+{"steps": [{"id": "s1", "title": "<what the step does>", "agent": "<agent name>", "tool": \
+"<tool name or ask>", "arguments": {<argument>: <value>}, "depends_on": []}]}
+
+Rules:
+- Give each step to the agent best suited to it, using only that agent's tools or "ask".
+- "ask" takes one argument, "task": what the agent should write, with any inputs it needs.
+- At most 8 steps. Fewer is better.
+- To use an earlier step's output, write its id in double braces inside the argument's text, \
+like "{{s1}}", and list that step in depends_on.
+- Files the agents make go in the folder {{sandbox}}, e.g. "{{sandbox}}/hello.py".
+- If the goal can't be done by these agents, reply {"steps": []}.
+
+Agents:
+AGENTS
+
+Tools:
+TOOLS
+- ask(task: string): the step's agent writes text for the task.
+
+Example (it may use agents or tools you don't have):
+Goal: write a hello world script and check it compiles
+{"steps": [{"id": "s1", "title": "Write the script", "agent": "coder", "tool": "ask", \
+"arguments": {"task": "Write a Python script that prints hello world."}, "depends_on": []}, \
+{"id": "s2", "title": "Save it", "agent": "coder", "tool": "filesystem.write", "arguments": \
+{"path": "{{sandbox}}/hello.py", "text": "{{s1}}", "mode": "create"}, "depends_on": ["s1"]}, \
+{"id": "s3", "title": "Compile it", "agent": "tester", "tool": "shell.run", "arguments": \
+{"command": "python -m py_compile {{sandbox}}/hello.py"}, "depends_on": ["s2"]}]}"""
+
 
 class PlanError(Exception):
     """The model's plan can't be used; the message says why, for the user."""
@@ -110,6 +167,8 @@ class Step:
     capability: str
     arguments: dict[str, Any]
     depends_on: list[str]
+    # The agent persona the step is given to; None in a plain "plan:" workflow.
+    agent: str | None = None
     status: str = PENDING
     output: str | None = None
     error: str | None = None
@@ -132,6 +191,11 @@ class Workflow:
 
     def note(self, message: str) -> None:
         self.log.append({"t": time.time(), "message": message})
+
+    @property
+    def sandbox(self) -> str:
+        """The folder (relative to the workspace) where this workflow's agents keep files."""
+        return f"{SANDBOX_DIR}/{self.id}"
 
     def step(self, step_id: str) -> Step | None:
         return next((s for s in self.steps if s.step_id == step_id), None)
@@ -168,14 +232,35 @@ def _describe_tool(tool: ITool) -> str:
     return f"- {tool.name}({'; '.join(args)}): {tool.description}"
 
 
+def _agent_tools(persona: AgentPersona, tools: list[ITool]) -> list[ITool]:
+    """The tools this agent may use right now: its own capabilities that are enabled."""
+    return [t for t in tools if t.name in persona.capabilities and t.parameters is not None]
+
+
 def build_plan_request(
-    goal: str, tools: list[ITool], model: str, think: bool | None
+    goal: str,
+    tools: list[ITool],
+    model: str,
+    think: bool | None,
+    agents: dict[str, AgentPersona] | None = None,
 ) -> InferenceRequest:
-    """The single model call that plans a workflow for the goal, using only these tools."""
-    tool_lines = "\n".join(_describe_tool(t) for t in tools)
+    """The single model call that plans a workflow for the goal, using only these tools (and,
+    for "delegate:", giving each step to one of these agents)."""
+    if agents:
+        usable = {t.name for p in agents.values() for t in _agent_tools(p, tools)}
+        tool_lines = "\n".join(_describe_tool(t) for t in tools if t.name in usable)
+        agent_lines = "\n".join(
+            f"- {p.name} ({p.title}): tools: "
+            + (", ".join(t.name for t in _agent_tools(p, tools)) or "none")
+            + ", ask"
+            for p in agents.values()
+        )
+        prompt = DELEGATE_PROMPT.replace("AGENTS", agent_lines).replace("TOOLS", tool_lines)
+    else:
+        prompt = PLAN_PROMPT.replace("TOOLS", "\n".join(_describe_tool(t) for t in tools))
     return InferenceRequest(
         model=model,
-        system_prompt=PLAN_PROMPT.replace("TOOLS", tool_lines),
+        system_prompt=prompt,
         messages=[{"role": "user", "content": f"Goal: {goal}"}],
         temperature=0.2,
         think=think,
@@ -194,10 +279,20 @@ def _as_text(name: str, value: Any) -> Any:
     return json.dumps(value)
 
 
-def parse_plan(text: str, tools: list[ITool]) -> list[Step]:
+ASK_PARAMETERS: dict[str, Any] = {
+    "type": "object",
+    "properties": {"task": {"type": "string"}},
+    "required": ["task"],
+}
+
+
+def parse_plan(
+    text: str, tools: list[ITool], agents: dict[str, AgentPersona] | None = None
+) -> list[Step]:
     """The steps of the model's plan, checked: known tools only, their declared arguments
     only, required arguments present, dependencies and {{variables}} pointing at earlier steps
-    (so there are no cycles), at most MAX_STEPS. Raises PlanError."""
+    (so there are no cycles), at most MAX_STEPS. With agents, every step must name a known
+    agent and use one of that agent's tools or "ask". Raises PlanError."""
     by_name: dict[str, ITool] = {}
     for tool in tools:
         if tool.parameters is not None:
@@ -222,10 +317,22 @@ def parse_plan(text: str, tools: list[ITool]) -> list[Step]:
         step_id = str(raw.get("id") or f"s{n}").strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]+", step_id) or any(s.step_id == step_id for s in steps):
             raise PlanError(f"step {n} has a missing, odd or repeated id ({step_id!r}).")
-        picked = by_name.get(str(raw.get("tool", "")).strip())
-        if picked is None:
-            raise PlanError(f"step {step_id} uses a tool that isn't enabled: {raw.get('tool')!r}.")
-        params = picked.parameters or {}
+        tool_name = str(raw.get("tool", "")).strip()
+        agent: str | None = None
+        if agents:
+            agent = str(raw.get("agent", "")).strip().lower()
+            persona = agents.get(agent)
+            if persona is None:
+                raise PlanError(f"step {step_id} names an unknown agent: {raw.get('agent')!r}.")
+        if agents and tool_name in ("ask", ASK):
+            capability, params = ASK, ASK_PARAMETERS
+        else:
+            picked = by_name.get(tool_name)
+            if picked is None:
+                raise PlanError(f"step {step_id} uses a tool that isn't enabled: {tool_name!r}.")
+            if agents and picked.name not in agents[str(agent)].capabilities:
+                raise PlanError(f"step {step_id}: the {agent} agent may not use {picked.name}.")
+            capability, params = picked.name, picked.parameters or {}
         declared = set(params.get("properties", {}))
         raw_args = raw.get("arguments")
         arguments = {
@@ -235,19 +342,19 @@ def parse_plan(text: str, tools: list[ITool]) -> list[Step]:
         }
         missing = [a for a in params.get("required", []) if a not in arguments]
         if missing:
-            raise PlanError(f"step {step_id} ({picked.name}) is missing {', '.join(missing)}.")
+            raise PlanError(f"step {step_id} ({capability}) is missing {', '.join(missing)}.")
         earlier = {s.step_id for s in steps}
         raw_deps = raw.get("depends_on")
         depends_on = [str(d) for d in raw_deps] if isinstance(raw_deps, list) else []
         for value in arguments.values():
             if isinstance(value, str):
-                depends_on += VARIABLE.findall(value)
+                depends_on += [v for v in VARIABLE.findall(value) if v != "sandbox"]
         depends_on = list(dict.fromkeys(depends_on))
         unknown = [d for d in depends_on if d not in earlier]
         if unknown:
             raise PlanError(f"step {step_id} depends on {', '.join(unknown)}, not an earlier step.")
-        title = str(raw.get("title") or picked.name).strip()[:120]
-        steps.append(Step(step_id, title, picked.name, arguments, depends_on))
+        title = str(raw.get("title") or capability).strip()[:120]
+        steps.append(Step(step_id, title, capability, arguments, depends_on, agent))
     return steps
 
 
@@ -257,12 +364,61 @@ def describe_plan(workflow: Workflow) -> str:
     lines = [f"Planned {len(workflow.steps)} steps for: {workflow.goal}"]
     for i, s in enumerate(workflow.steps, start=1):
         after = ", ".join(str(position[d]) for d in s.depends_on)
-        lines.append(f"{i}. {s.title} ({s.capability}" + (f", after {after})" if after else ")"))
+        how = s.capability if s.agent is None else f"{s.agent}: {_kind(s)}"
+        lines.append(f"{i}. {s.title} ({how}" + (f", after {after})" if after else ")"))
     lines.append("It's running now; follow it in the Workflows panel.")
+    if any(s.capability == ASK for s in workflow.steps):
+        lines.append("You'll review what each agent writes before anything uses it.")
     return "\n".join(lines)
 
 
-# --- running: no model calls ---
+def _kind(step: Step) -> str:
+    return "writes" if step.capability == ASK else step.capability
+
+
+# --- running ---
+
+
+class AgentAsker:
+    """Makes an agent's "ask" step: one model call with the agent's own instructions. Waits
+    until no chat reply is being worked on, so agents never hold up the user's chat."""
+
+    def __init__(
+        self,
+        inference_provider: IInferenceProvider,
+        model: str,
+        personas: dict[str, AgentPersona],
+        think: bool | None = False,
+        wait_for_chat: Callable[[], Any] | None = None,
+    ) -> None:
+        self.inference_provider = inference_provider
+        self.model = model
+        self.personas = personas
+        self.think = think
+        self.wait_for_chat = wait_for_chat
+
+    def __call__(self, agent: str, task: str) -> str:
+        persona = self.personas.get(agent)
+        if persona is None:
+            raise ValueError(f"There's no '{agent}' agent.")
+        if self.wait_for_chat is not None:
+            self.wait_for_chat()
+        response = self.inference_provider.generate(
+            InferenceRequest(
+                model=self.model,
+                system_prompt=persona.prompt
+                + "\n\nYou are one of several agents working on a goal for the user. The user "
+                "reviews what you write before anyone uses it. Reply with your work only.",
+                messages=[{"role": "user", "content": task}],
+                temperature=0.3,
+                max_tokens=ASK_MAX_TOKENS,
+                think=self.think,
+            )
+        )
+        text = response.assistant_message.strip()
+        if not text:
+            raise ValueError("The agent wrote nothing.")
+        return text
 
 
 def _hint(status: str, message: str) -> str:
@@ -295,10 +451,16 @@ class WorkflowCoordinator:
         command_bus: ICommandBus,
         store: WorkflowStore | None = None,
         event_bus: IEventBus | None = None,
+        ask: Callable[[str, str], str] | None = None,
+        workspace_dir: str | None = None,
     ) -> None:
         self.command_bus = command_bus
         self.store = store
         self.event_bus = event_bus
+        # Runs an agent's "ask" step (AgentAsker). None: such steps fail.
+        self.ask = ask
+        # Where sandbox folders are made for delegated workflows.
+        self.workspace_dir = workspace_dir
         self.logger = get_logger("workflows")
         self._lock = threading.RLock()
         self._workflows: dict[str, Workflow] = {}
@@ -380,14 +542,26 @@ class WorkflowCoordinator:
         """Saves a new workflow and queues it to run."""
         wf = Workflow(goal=goal, steps=steps)
         wf.note(f"Planned {len(steps)} steps.")
+        if self.workspace_dir is not None and any(s.agent for s in steps):
+            try:
+                os.makedirs(os.path.join(self.workspace_dir, wf.sandbox), exist_ok=True)
+            except OSError as e:
+                self.logger.error(f"Couldn't make the sandbox folder for {wf.id}: {e}")
         with self._lock:
             self._workflows[wf.id] = wf
             self._changed(wf, status_changed=True)
         self._queue.put(wf.id)
         return wf
 
-    def control(self, workflow_id: str, action: str, step_id: str | None = None) -> None:
-        """pause, resume, abort, retry (a failed step) or skip (a failed or pending step).
+    def control(
+        self,
+        workflow_id: str,
+        action: str,
+        step_id: str | None = None,
+        text: str | None = None,
+    ) -> None:
+        """pause, resume, abort, retry (a failed step), skip (a failed or pending step),
+        approve (an agent's output, as written or replaced by text) or reject (it).
         Raises ValueError with a message for the user when the action doesn't apply."""
         with self._lock:
             wf = self._workflows.get(workflow_id)
@@ -409,11 +583,36 @@ class WorkflowCoordinator:
             elif action == "abort":
                 wf.status = ABORTED
                 wf.note("Aborted. A step that was running finishes first.")
-            elif action in ("retry", "skip"):
+            elif action in ("retry", "skip", "approve", "reject"):
                 step = wf.step(step_id or "")
                 if step is None:
                     raise ValueError("No such step.")
-                if action == "retry":
+                if action in ("approve", "reject"):
+                    if step.status != REVIEW:
+                        raise ValueError(
+                            "Only an agent's output waiting for review can be approved or rejected."
+                        )
+                    if action == "approve":
+                        edited = text is not None and text != step.output
+                        step.status = DONE
+                        step.output = (text if text is not None else step.output or "")[
+                            :MAX_OUTPUT_CHARS
+                        ]
+                        wf.note(
+                            f"You approved step {step.step_id}"
+                            + (" with your edits." if edited else ".")
+                        )
+                        self._publish_message(wf, step)
+                    else:
+                        step.status, step.error = FAILED, "You rejected what the agent wrote."
+                        step.hint = "Retry to have the agent try again, or Skip it."
+                        wf.note(f"You rejected step {step.step_id}.")
+                    if wf.status == REVIEW:
+                        if action == "approve":
+                            wf.status, run = RUNNING, True
+                        else:
+                            wf.status = FAILED
+                elif action == "retry":
                     if step.status != FAILED:
                         raise ValueError("Only a failed step can be retried.")
                     step.status, step.attempts, step.error, step.hint = PENDING, 0, None, None
@@ -424,13 +623,32 @@ class WorkflowCoordinator:
                     step.status, step.output, step.hint = SKIPPED, "", None
                     step.finished_at = time.time()
                     wf.note(f"Skipped step {step.step_id}; steps after it get an empty result.")
-                if wf.status == FAILED:
+                if wf.status == FAILED and action in ("retry", "skip"):
                     wf.status, run = RUNNING, True
             else:
                 raise ValueError(f"Unknown workflow action: {action!r}.")
             self._changed(wf, status_changed=wf.status != old_status)
         if run:
             self._queue.put(workflow_id)
+
+    def _publish_message(self, wf: Workflow, step: Step) -> None:
+        """Sends an approved agent output to the agents of the steps that use it."""
+        if self.event_bus is None:
+            return
+        readers = [s.agent for s in wf.steps if step.step_id in s.depends_on and s.agent]
+        self.event_bus.publish(
+            Event(
+                name="Agent.Message",
+                subsystem="agents",
+                data={
+                    "workflow_id": wf.id,
+                    "step_id": step.step_id,
+                    "from": step.agent,
+                    "to": list(dict.fromkeys(readers)),
+                    "content": step.output,
+                },
+            )
+        )
 
     def stop(self) -> None:
         """Starts no more steps. Running workflows stay saved as running, so the next start
@@ -478,6 +696,7 @@ class WorkflowCoordinator:
                     self._changed(wf, status_changed=True)
                     return
                 outputs = {s.step_id: s.output or "" for s in wf.steps}
+                outputs["sandbox"] = wf.sandbox
                 arguments = {
                     k: (
                         VARIABLE.sub(lambda m: outputs.get(m.group(1), ""), v)
@@ -499,7 +718,15 @@ class WorkflowCoordinator:
                     self._save(wf)
                     return
                 step.finished_at = time.time()
-                if ok:
+                if ok and step.capability == ASK:
+                    # Nothing an agent writes is used until the user has reviewed it.
+                    step.status, step.output, step.error = REVIEW, text[:MAX_OUTPUT_CHARS], None
+                    wf.note(f"The {step.agent} agent finished step {step.step_id}; review it.")
+                    if wf.status == RUNNING:
+                        wf.status = REVIEW
+                        self._changed(wf, status_changed=True)
+                        return
+                elif ok:
                     step.status, step.output, step.error = DONE, text[:MAX_OUTPUT_CHARS], None
                     wf.note(f"Step {step.step_id} done.")
                 elif status in ("error", "tool_error") and step.attempts <= AUTO_RETRIES:
@@ -517,7 +744,15 @@ class WorkflowCoordinator:
     def _execute(
         self, wf: Workflow, step: Step, arguments: dict[str, Any]
     ) -> tuple[bool, str, str]:
-        """Runs one step through the command bus. Returns (ok, output or error, status)."""
+        """Runs one step through the command bus (or, for "ask", the agent). Returns (ok,
+        output or error, status)."""
+        if step.capability == ASK:
+            if self.ask is None or step.agent is None:
+                return False, "Agents can't run here.", "unimplemented"
+            try:
+                return True, self.ask(step.agent, str(arguments.get("task", ""))), "ok"
+            except Exception as e:
+                return False, f"The {step.agent} agent couldn't do it: {e}", "error"
         payload = dict(arguments)
         payload.update(
             capability=step.capability, session_id=f"workflow:{wf.id}", chosen_by_model=True

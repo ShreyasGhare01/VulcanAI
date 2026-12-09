@@ -223,7 +223,8 @@ body::after {
 .wf-empty { color: var(--muted); font-size: 11px; }
 .wf { padding-left: 8px; border-left: 2px solid var(--red-dim); }
 .wf.status-running { border-left-color: var(--ember); }
-.wf.status-failed { border-left-color: var(--red); }
+.wf.status-failed, .wf.status-review { border-left-color: var(--red); }
+.wf.status-review .wf-badge { color: var(--gold); }
 .wf.status-done { border-left-color: var(--gold); }
 .wf summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; list-style: none; }
 .wf summary::-webkit-details-marker { display: none; }
@@ -262,6 +263,26 @@ body::after {
 .wf-step.status-skipped .wf-title { color: var(--muted); text-decoration: line-through; }
 .wf-step.status-failed .wf-title { color: var(--red); }
 .wf-meta { margin: 0; color: var(--muted); font-size: 10px; }
+.wf-agent {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  color: var(--gold);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.wf-step.status-review .wf-dot { background: var(--gold); border-color: var(--gold); animation: wf-pulse 1.4s ease-in-out infinite; }
+.wf-review {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.45);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  font: 10px/1.4 var(--mono);
+  resize: vertical;
+}
 .wf-error { margin: 2px 0 0; color: var(--red); font-size: 11px; overflow-wrap: anywhere; }
 .wf-hint { margin: 2px 0 0; color: var(--gold); font-size: 11px; }
 .wf-output summary { color: var(--muted); font-size: 10px; letter-spacing: 0.12em; }

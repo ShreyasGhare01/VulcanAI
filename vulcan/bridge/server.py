@@ -42,6 +42,10 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 # How many saved exchanges a newly connected client is sent, so the HUD can show the chat
 # from before a reload or restart.
 HISTORY_TURNS = 50
+# What the Claude button includes of the chat: the latest exchanges, each message cut to a
+# length that keeps the prompt within what claude.ai will prefill from a link.
+HANDOFF_CHAT_TURNS = 6
+HANDOFF_CHAT_CHARS = 1200
 # How many of the latest Life Log entries the HUD shows.
 LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
@@ -201,23 +205,46 @@ def set_auto_tools(core: Core, enabled: bool) -> dict[str, Any]:
     return get_toolbox(core)
 
 
-def build_claude_handoff(core: Core, text: str) -> dict[str, Any]:
+def _clip(text: str) -> str:
+    text = (text or "").strip()
+    return (
+        text if len(text) <= HANDOFF_CHAT_CHARS else text[:HANDOFF_CHAT_CHARS].rstrip() + " [...]"
+    )
+
+
+def build_claude_handoff(core: Core, text: str, include_chat: bool = False) -> dict[str, Any]:
     """A prompt for the user to paste into claude.ai: the question plus what Vulcan knows that
-    bears on it (recalled memories and vault snippets). Makes no model call and sends nothing
-    anywhere; the user sees the prompt and decides whether to paste it."""
+    bears on it (recalled memories and vault snippets) and, with include_chat, the latest saved
+    exchanges of the chat. Makes no model call and sends nothing anywhere; the user sees the
+    prompt and decides whether to paste it."""
     memories = MemoryContextProvider(core.memory_manager).provide_context("", user_input=text)
     notes = (
         VaultKnowledgeProvider(core.knowledge_vault).provide_context("", user_input=text)
         if core.knowledge_vault is not None
         else []
     )
+    turns = (
+        core.memory_manager.get_conversation_memory().get_recent_turns(HANDOFF_CHAT_TURNS)
+        if include_chat
+        else []
+    )
     prompt = text.strip()
+    if turns:
+        prompt += "\n\n---\nMy conversation so far with my local assistant, Vulcan:\n" + "\n".join(
+            f"Me: {_clip(t['user_message'])}\nVulcan: {_clip(t['assistant_message'])}"
+            for t in turns
+        )
     if memories or notes:
         lines = [str(p.content) for p in memories + notes]
         prompt += "\n\n---\nContext about me from my personal assistant:\n" + "\n".join(
             f"- {line}" for line in lines
         )
-    return {"prompt": prompt, "memories": len(memories), "vault_notes": len(notes)}
+    return {
+        "prompt": prompt,
+        "memories": len(memories),
+        "vault_notes": len(notes),
+        "chat_turns": len(turns),
+    }
 
 
 def create_app(
@@ -416,7 +443,9 @@ def create_app(
                     continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
-                    handoff = await asyncio.to_thread(build_claude_handoff, core, message["text"])
+                    handoff = await asyncio.to_thread(
+                        build_claude_handoff, core, message["text"], message["include_chat"]
+                    )
                     await client.send({"type": "claude_handoff", "id": message["id"], **handoff})
                     continue
                 await inbox.put(message)
@@ -539,6 +568,11 @@ def _parse_message(raw: str) -> dict[str, Any]:
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return {"error": {"id": msg_id, "message": f"{msg_type} needs a non-empty 'text'."}}
+    if msg_type == "claude_handoff":
+        include_chat = data.get("include_chat", False)
+        if not isinstance(include_chat, bool):
+            return {"error": {"id": msg_id, "message": "'include_chat' must be true or false."}}
+        return {"type": msg_type, "id": msg_id, "text": text, "include_chat": include_chat}
     return {"type": msg_type, "id": msg_id, "text": text}
 
 

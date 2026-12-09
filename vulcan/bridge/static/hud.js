@@ -764,15 +764,22 @@ function sendMessage(text) {
 
 let lastQuestion = "";
 const CLAUDE_URL = "https://claude.ai/new";
+// claude.ai fills its message box from ?q= (it cuts the text at about 14,000 characters), so
+// longer prompts are only copied.
+const PREFILL_MAX = 12000;
+const PICK_UP = "Please pick up this conversation and help me with my last question.";
 
 function requestHandoff() {
   const typed = ui.input.value.trim();
-  const text = typed || lastQuestion;
+  // With an empty box the chat itself is the question.
+  const text = typed || (lastQuestion ? PICK_UP : "");
   if (!state.connected || !text) {
     ui.input.focus();
     return;
   }
-  state.ws.send(JSON.stringify({ type: "claude_handoff", id: `h${state.nextId++}`, text }));
+  state.ws.send(
+    JSON.stringify({ type: "claude_handoff", id: `h${state.nextId++}`, text, include_chat: true }),
+  );
   if (typed) {
     ui.input.value = "";
     autoGrow();
@@ -782,21 +789,28 @@ function requestHandoff() {
 function showHandoff(m) {
   const line = addLine("claude", "FOR CLAUDE", m.prompt);
   const parts = [];
+  if (m.chat_turns) parts.push(`the last ${m.chat_turns} exchange${m.chat_turns === 1 ? "" : "s"}`);
   if (m.memories) parts.push(`${m.memories} memor${m.memories === 1 ? "y" : "ies"}`);
   if (m.vault_notes) parts.push(`${m.vault_notes} vault note${m.vault_notes === 1 ? "" : "s"}`);
-  const added = parts.length ? `adds ${parts.join(" and ")}` : "no extra context found";
-  setMeta(line, `${added} - nothing is sent until you paste it`);
+  const added = parts.length ? `adds ${parts.join(", ")}` : "no extra context found";
+  setMeta(line, `${added} - nothing is sent until you send it in Claude`);
+  const prefill = m.prompt.length <= PREFILL_MAX;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "handoff";
-  button.textContent = "Copy & open Claude";
+  button.textContent = "Send to Claude";
+  button.title = prefill
+    ? "Open claude.ai with this prompt filled in (it's copied too). You press send there."
+    : "Copy this prompt and open claude.ai to paste it";
   button.addEventListener("click", () => {
     // Copy first, while this page still has focus; then open Claude in a new tab.
+    const opened = "opened in Claude with the prompt filled in - check it and press send there";
     copyText(m.prompt).then(
-      () => setMeta(line, "copied - paste it into Claude"),
-      () => setMeta(line, "couldn't copy automatically - select the text above and copy it"),
+      () => setMeta(line, prefill ? `${opened} (also copied)` : "copied - paste it into Claude"),
+      () => setMeta(line, prefill ? opened : "couldn't copy automatically - select the text above and copy it"),
     );
-    window.open(CLAUDE_URL, "_blank", "noopener");
+    const url = prefill ? `${CLAUDE_URL}?q=${encodeURIComponent(m.prompt)}` : CLAUDE_URL;
+    window.open(url, "_blank", "noopener");
   });
   line.append(button);
 }

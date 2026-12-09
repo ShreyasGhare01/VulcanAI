@@ -46,8 +46,8 @@ A few things to expect:
   minute. Every message costs exactly one model call.
 - It is careful by default. Every tool starts switched off, and anything that writes, runs a
   command, opens a web page or reads your screen asks you first, every time.
-- For hard questions it doesn't call a bigger model. The **Claude** button prepares your
-  question with what Vulcan knows, and you paste it into claude.ai yourself.
+- For hard questions it doesn't call a bigger model. The **Claude** button hands your question
+  and the recent chat to claude.ai on your own plan, and you press send there yourself.
 
 ## 2. What you need
 
@@ -287,7 +287,7 @@ again, dimmed, so you can see what was said before.
 | Message box | Type here. **Enter** sends; **Shift+Enter** starts a new line. |
 | **Mic** | Hands-free talking (voice only). |
 | **Voice** | Read replies aloud (voice only). |
-| **Claude** | Prepare your question for claude.ai. See [Asking Claude](#10-asking-claude). |
+| **Claude** | Hand your question and the recent chat to claude.ai. See [Asking Claude](#10-asking-claude). |
 | **Screen** | Read the window in front of you and explain it. Needs the `screen` skill switched on. |
 | **Send** | Send the message. |
 | **Esc** (key) | Stops Vulcan speaking, stops the mic, and denies an open approval pop-up. |
@@ -455,13 +455,22 @@ memory folder or search index sits inside the vault you name.
 For questions too hard for the local model, Vulcan can prepare a prompt for Claude. It never
 calls Claude itself.
 
-1. Type the question (or leave the box empty to use your last one) and click **Claude**.
-2. A `FOR CLAUDE` block appears with your question and, under "Context about me from my
-   personal assistant", the memories and vault snippets that match it. Read it: this is exactly what you'd be sharing.
-3. Click **Copy & open Claude**. The prompt is copied and claude.ai opens in a new tab. Paste it.
+1. Type the question and click **Claude**. To hand over the chat as it is, leave the box empty:
+   the question becomes "Please pick up this conversation and help me with my last question."
+2. A `FOR CLAUDE` block appears with your question, then "My conversation so far with my local
+   assistant, Vulcan" (the last 6 exchanges, each message cut to 1,200 characters), then, under
+   "Context about me from my personal assistant", the memories and vault snippets that match it.
+   Read it: this is exactly what you'd be sharing.
+3. Click **Send to Claude**. claude.ai opens in a new tab with the prompt already in the message
+   box, and it's copied too. Check it and press send there. A very long prompt (over 12,000
+   characters) is only copied, because claude.ai cuts longer links: paste it yourself.
 
-Nothing leaves your PC until you paste it. Preparing the prompt makes no model call and isn't
-saved to the chat history.
+This uses your own Claude plan in your browser, so it costs nothing extra. If claude.ai opens
+with an empty box (for example when you aren't signed in yet), sign in and paste: the prompt is
+on your clipboard.
+
+Nothing leaves your PC until you press send in Claude. Preparing the prompt makes no model call
+and isn't saved to the chat history.
 
 ## 11. Voice
 
@@ -739,8 +748,8 @@ Vulcan runs entirely on your machine. The only things that go out:
   and the voice models (from Hugging Face and GitHub).
 - **Web searches you approve:** the `websearch` skill opens Google with your search words in the
   address. Don't search for anything private.
-- **What you paste into Claude:** the Claude button only prepares text; you decide whether to
-  paste it.
+- **What you send to Claude:** the Claude button only prepares text and opens claude.ai with it
+  filled in; you decide whether to press send.
 
 Your chat, memories, screen text and voice audio stay on your PC. Audio is handled in memory and
 never saved.

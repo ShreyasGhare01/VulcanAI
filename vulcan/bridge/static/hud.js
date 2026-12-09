@@ -31,6 +31,8 @@ const state = {
   thinkTimer: null,
   skills: [], // the toolbox as the server last sent it
   autoTools: false, // "Let Vulcan pick tools", as the server last sent it
+  workflows: [], // as the server last sent them, newest first
+  wfOpen: new Map(), // details key -> open?, so a redraw keeps what the user expanded
 };
 
 const RETRY_MAX_MS = 15000;
@@ -149,6 +151,7 @@ function connect() {
     clearInterval(statusTimer);
     interruptInFlight();
     showToolbox(state.skills); // switches only work while linked
+    showWorkflows(state.workflows);
     refreshMode();
     if (!wasConnected) checkSignedIn();
     // Count down to the next attempt so the user can see the HUD is still trying.
@@ -212,6 +215,9 @@ function handle(m) {
     case "toolbox":
       showToolbox(m.skills || [], m.auto_tools === true);
       setTimeout(pollStatus, 500); // a switch flipped: show its Life Log entry
+      break;
+    case "workflows":
+      showWorkflows(m.workflows || []);
       break;
     case "claude_handoff":
       showHandoff(m);
@@ -364,6 +370,101 @@ $("auto-tools").addEventListener("click", () => {
   const id = `skill-auto-${++toggleSeq}`;
   state.ws.send(JSON.stringify({ type: "auto_tools", id, enabled: !state.autoTools }));
 });
+
+// ---------- workflows ----------
+// The planner monitor: each workflow's steps, their status, what they depend on and their
+// output, with the controls the server accepts. The server runs everything; this only shows
+// it and sends the user's choices.
+
+const WF_STATUS = {
+  running: "RUNNING",
+  paused: "PAUSED",
+  failed: "NEEDS YOU",
+  done: "DONE",
+  aborted: "ABORTED",
+};
+let wfSeq = 0;
+
+function wfAction(workflowId, action, stepId = null) {
+  if (!state.connected) return;
+  state.ws.send(JSON.stringify({
+    type: "workflow_action", id: `wf-${++wfSeq}`, workflow_id: workflowId, action, step_id: stepId,
+  }));
+}
+
+function wfButton(label, title, onClick) {
+  const b = el("button", "switch", label);
+  b.type = "button";
+  b.title = title;
+  b.disabled = !state.connected;
+  b.addEventListener("click", () => {
+    b.disabled = true; // until the server sends the updated workflow
+    onClick();
+  });
+  return b;
+}
+
+// A <details> whose open state survives redraws (defaulting to `open` the first time).
+function wfDetails(key, open, className = "") {
+  const d = el("details", className);
+  d.open = state.wfOpen.has(key) ? state.wfOpen.get(key) : open;
+  d.addEventListener("toggle", () => state.wfOpen.set(key, d.open));
+  return d;
+}
+
+function showWorkflows(workflows) {
+  state.workflows = workflows;
+  const list = $("workflows");
+  if (!workflows.length) {
+    list.replaceChildren(el("li", "wf-empty", state.connected ? "None yet" : "-"));
+    return;
+  }
+  list.replaceChildren(...workflows.map((wf, i) => {
+    const item = el("li", `wf status-${wf.status}`);
+    const finished = wf.status === "done" || wf.status === "aborted";
+    const box = wfDetails(`wf:${wf.id}`, i === 0 || !finished);
+    const summary = el("summary");
+    summary.append(el("span", "wf-badge", WF_STATUS[wf.status] || wf.status), el("span", "wf-goal", wf.goal));
+    summary.title = wf.goal;
+    box.append(summary);
+
+    const controls = el("div", "wf-controls");
+    if (wf.status === "running") controls.append(wfButton("PAUSE", "Pause after the step that's running", () => wfAction(wf.id, "pause")));
+    if (wf.status === "paused") controls.append(wfButton("RESUME", "Carry on from the next step", () => wfAction(wf.id, "resume")));
+    if (!finished) controls.append(wfButton("ABORT", "Stop this workflow for good", () => wfAction(wf.id, "abort")));
+    if (controls.childElementCount) box.append(controls);
+
+    const number = new Map(wf.steps.map((s, n) => [s.step_id, n + 1]));
+    const steps = el("ol", "wf-steps");
+    for (const s of wf.steps) {
+      const step = el("li", `wf-step status-${s.status}`);
+      const head = el("div", "wf-step-head");
+      head.append(el("span", "wf-dot"), el("span", "wf-title", `${number.get(s.step_id)}. ${s.title}`));
+      head.title = `${s.status}${s.attempts > 1 ? ` (${s.attempts} tries)` : ""}`;
+      const after = s.depends_on.map((d) => number.get(d)).filter(Boolean);
+      step.append(head, el("p", "wf-meta", s.capability + (after.length ? ` - after ${after.join(", ")}` : "")));
+      if (s.status === "failed") {
+        step.append(el("p", "wf-error", s.error || "Failed."));
+        if (s.hint) step.append(el("p", "wf-hint", s.hint));
+        const fix = el("div", "wf-controls");
+        fix.append(
+          wfButton("RETRY", "Run this step again", () => wfAction(wf.id, "retry", s.step_id)),
+          wfButton("SKIP", "Skip it; later steps get an empty result", () => wfAction(wf.id, "skip", s.step_id)),
+        );
+        step.append(fix);
+      }
+      if (s.output) {
+        const out = wfDetails(`out:${wf.id}:${s.step_id}`, false, "wf-output");
+        out.append(el("summary", "", "output"), el("pre", "", s.output));
+        step.append(out);
+      }
+      steps.append(step);
+    }
+    box.append(steps);
+    item.append(box);
+    return item;
+  }));
+}
 
 // ---------- telemetry ----------
 

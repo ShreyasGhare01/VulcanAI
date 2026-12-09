@@ -106,6 +106,16 @@ All messages are JSON objects with a `type`.
 - Only clients that passed the Origin check can send it, so a web page on another site can't
   approve anything.
 
+```json
+{"type": "workflow_action", "id": "wf-1", "workflow_id": "3f2c9a1b7e4d", "action": "retry", "step_id": "s2"}
+```
+
+- Controls a workflow (see `workflows` below). `action` is `pause`, `resume`, `abort`, `retry` (a
+  failed step) or `skip` (a failed or waiting step; later steps get an empty result in its place).
+  `step_id` is needed only for `retry` and `skip`. Pause and abort take effect when the step that's
+  running finishes. Handled right away; the answer is the next `workflows` message, or an `error`
+  with this `id` when the action doesn't apply (unknown workflow, already finished, ...).
+
 ### Server → client
 
 | Message | When |
@@ -113,6 +123,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0, ...}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
 | `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}], "auto_tools": false}` | Once, right after `history`, and in answer to each `skill_toggle` and `auto_tools`. Every discovered skill, its declared permissions and whether it's enabled, and whether "Let Vulcan pick tools" is on. |
+| `{"type": "workflows", "workflows": [{"id": "3f2c9a1b7e4d", "goal": "...", "status": "running", "created_at": 1765000000.0, "updated_at": 1765000005.0, "log": [{"t": 1765000000.0, "message": "Planned 3 steps."}], "steps": [{"step_id": "s1", "title": "Find the Markdown files", "capability": "filesystem.find", "arguments": {"pattern": "*.md"}, "depends_on": [], "status": "done", "output": "a.md", "error": null, "hint": null, "attempts": 1, "started_at": 1765000001.0, "finished_at": 1765000001.2}]}]}` | Once, right after `toolbox`, and to every client after any change to a workflow. The latest 10 workflows, newest first. Workflow `status` is `running`, `paused`, `failed` (waiting on a failed step: retry, skip or abort), `done` or `aborted`; step `status` is `pending`, `running`, `done`, `failed` or `skipped`. `hint` is a suggested fix for a failed step. Workflows are started with a `user_message` "plan: <goal>". |
 | `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "chosen_by_model": false, "timeout_s": 60, "expires_at": 1765000060.0}` | A capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `chosen_by_model` is true when the model picked the tool rather than the user's own words; `expires_at` is Unix seconds. |
 | `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2}` | In answer to a `claude_handoff`. `prompt` is the question, followed by a "Context about me" list when anything relevant was found; the counts say what was added. |

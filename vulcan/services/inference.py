@@ -59,6 +59,8 @@ class InferenceRequest(BaseModel):
     think: bool | None = None
     # Tools the model may call, in Ollama's format ({"type": "function", "function": {...}}).
     tools: list[dict[str, Any]] | None = None
+    # Constrains the reply: "json", or a JSON Schema the reply must match (Ollama's "format").
+    format: str | dict[str, Any] | None = None
 
 
 class InferenceResponse(BaseModel):
@@ -253,6 +255,8 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
             payload["think"] = request.think
         if request.tools:
             payload["tools"] = request.tools
+        if request.format is not None:
+            payload["format"] = request.format
         return payload
 
     @staticmethod

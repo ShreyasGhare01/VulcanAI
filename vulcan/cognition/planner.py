@@ -163,6 +163,27 @@ class Planner:
                 reasoning="Heuristic mapped user intent directly to screen.read.",
             )
 
+        # Workflows: "plan: <goal>" makes one model call that plans the steps; they then run
+        # without further model calls (vulcan/cognition/workflows.py).
+        for prefix in ("plan:", "workflow:"):
+            if cleaned.lower().startswith(prefix):
+                goal = cleaned[len(prefix) :].strip()
+                if not goal:
+                    return PlannerDecision(
+                        decision_type=DecisionType.REJECT_REQUEST,
+                        reasoning=f"Say it as '{prefix} <goal>'.",
+                    )
+                if not self.inference_provider.is_online():
+                    return PlannerDecision(
+                        decision_type=DecisionType.MODEL_UNAVAILABLE,
+                        reasoning="Local model provider is offline; it's needed to plan.",
+                    )
+                return PlannerDecision(
+                    decision_type=DecisionType.SCHEDULE_TASK,
+                    arguments={"goal": goal},
+                    reasoning="Heuristic mapped user intent to planning a workflow.",
+                )
+
         # --- 2. Default: answer directly ---
         # There is no LLM planning call: on CPU-only hardware every model call costs seconds,
         # so each message gets exactly one (the reply). When enabled skills offer tools, the

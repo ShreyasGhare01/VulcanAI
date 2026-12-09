@@ -209,6 +209,75 @@ body::after {
 .lifelog-entry span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lifelog-entry.not-ok span { color: var(--red); }
 
+/* ---------- workflows (planner monitor) ---------- */
+
+.wf-list, .wf-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12px;
+}
+.wf-empty { color: var(--muted); font-size: 11px; }
+.wf { padding-left: 8px; border-left: 2px solid var(--red-dim); }
+.wf.status-running { border-left-color: var(--ember); }
+.wf.status-failed { border-left-color: var(--red); }
+.wf.status-done { border-left-color: var(--gold); }
+.wf summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; list-style: none; }
+.wf summary::-webkit-details-marker { display: none; }
+.wf-badge { flex: none; font-size: 9px; letter-spacing: 0.18em; color: var(--muted); }
+.wf.status-running .wf-badge { color: var(--ember); }
+.wf.status-failed .wf-badge { color: var(--red); }
+.wf.status-done .wf-badge { color: var(--gold); }
+.wf-goal { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-controls { display: flex; gap: 6px; margin: 6px 0; }
+.wf-steps { gap: 6px; margin-top: 6px; }
+.wf-step { position: relative; padding-left: 14px; }
+/* The line joining each step to the next: the plan runs top to bottom. */
+.wf-step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 12px;
+  bottom: -8px;
+  border-left: 1px solid var(--line);
+}
+.wf-step-head { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.wf-title, .wf-meta, .wf-hint { overflow-wrap: anywhere; }
+.wf-dot {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+.wf-step.status-running .wf-dot { background: var(--ember); border-color: var(--ember); animation: wf-pulse 1s ease-in-out infinite; }
+.wf-step.status-done .wf-dot { background: var(--gold); border-color: var(--gold); }
+.wf-step.status-failed .wf-dot { background: var(--red); border-color: var(--red); }
+.wf-step.status-skipped .wf-dot { border-style: dashed; }
+.wf-step.status-skipped .wf-title { color: var(--muted); text-decoration: line-through; }
+.wf-step.status-failed .wf-title { color: var(--red); }
+.wf-meta { margin: 0; color: var(--muted); font-size: 10px; }
+.wf-error { margin: 2px 0 0; color: var(--red); font-size: 11px; overflow-wrap: anywhere; }
+.wf-hint { margin: 2px 0 0; color: var(--gold); font-size: 11px; }
+.wf-output summary { color: var(--muted); font-size: 10px; letter-spacing: 0.12em; }
+.wf-output pre {
+  margin: 4px 0 0;
+  max-height: 140px;
+  overflow: auto;
+  padding: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@keyframes wf-pulse { 50% { opacity: 0.35; } }
+
 /* ---------- stage ---------- */
 
 .stage {

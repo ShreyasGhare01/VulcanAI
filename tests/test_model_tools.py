@@ -221,7 +221,12 @@ def test_no_tools_are_offered_until_a_skill_is_enabled() -> None:
         core.permissions.set_enabled("filesystem", True)
         core.permissions.set_enabled("websearch", True)
         core.router.process_input("hello")
-        assert _offered(fake) == ["filesystem_read", "web_search"]
+        assert _offered(fake) == [
+            "filesystem_read",
+            "filesystem_find",
+            "filesystem_headings",
+            "web_search",
+        ]
         assert len(fake.chat_requests) == 2  # still one model call per message
     finally:
         core.shutdown()
@@ -388,6 +393,7 @@ def test_bridge_switches_auto_tools_and_reports_it() -> None:
             toolbox = ws.receive_json()
             assert toolbox["type"] == "toolbox" and toolbox["auto_tools"] is False
             assert "websearch" in [s["name"] for s in toolbox["skills"]]
+            assert ws.receive_json()["type"] == "workflows"
 
             ws.send_json({"type": "auto_tools", "id": "a1", "enabled": True})
             assert ws.receive_json()["auto_tools"] is True

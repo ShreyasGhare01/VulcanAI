@@ -16,8 +16,15 @@ def resolve_in_workspace(root: Path, path: str) -> Path | None:
 
     Relative paths are taken from root. ".." and symlinks are resolved first, so neither can
     lead outside it.
+
+    An absolute path must already point inside root before anything touches the disk, so a
+    network path (\\\\host\\share) is refused without Windows connecting to it (which would
+    send the user's credentials to that host).
     """
-    target = (root / Path(path).expanduser()).resolve()
+    given = Path(path).expanduser()
+    if path.startswith(("\\\\", "//")) or (given.anchor and not given.is_relative_to(root)):
+        return None
+    target = (root / given).resolve()
     return target if target.is_relative_to(root) else None
 
 

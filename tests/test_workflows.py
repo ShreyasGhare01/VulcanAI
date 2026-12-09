@@ -562,3 +562,24 @@ def test_a_step_cut_short_by_shutdown_waits_for_the_restart(
         assert again is not None and again.status == "paused"
     finally:
         second.close()
+
+
+@pytest.mark.parametrize("path", [r"\\evil-host\share\a.md", "//evil-host/share/a.md"])
+def test_network_paths_are_refused_before_touching_the_disk(
+    notes: Path, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from vulcan.skills.filesystem import skill
+
+    def no_resolve(self: Path, *_args: Any, **_kwargs: Any) -> Path:
+        raise AssertionError(f"resolved {self}")
+
+    monkeypatch.setattr(Path, "resolve", no_resolve)
+    assert skill.resolve_in_workspace(notes, path) is None
+    assert skill.find_in_workspace(notes, path) == []
+
+
+def test_an_absolute_path_inside_the_workspace_still_works(notes: Path) -> None:
+    from vulcan.skills.filesystem.skill import resolve_in_workspace
+
+    assert resolve_in_workspace(notes, str(notes / "a.md")) == notes / "a.md"
+    assert resolve_in_workspace(notes, str(notes.parent / "outside.md")) is None

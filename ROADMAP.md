@@ -414,7 +414,35 @@ Equip Vulcan with the capabilities to safely maintain and evolve its own codebas
 ## Phase 8 — Autonomous Improvement
 
 ### Status
-⬜ Planned
+✅ Completed, with you approving every change. The HUD's Reflection panel ("REFLECT") looks back
+over the latest 2,000 Life Log entries, 200 workflows and the memory catalog. It makes no model
+call. It reports:
+- capabilities refused or failed 3 or more times, and the most common reason;
+- goals started 2 or more times that failed or were aborted 2 or more times (circular work);
+- agents whose work needed another try in 2 or more workflows;
+- how often memory extraction gave up.
+
+From that it suggests changes, which do nothing until you click APPLY:
+- **A lesson for an agent:** when "develop:" runs fail the same check in 2 or more workflows (a
+  ruff rule such as UP007, black, mypy, pytest or the skill loader), it proposes a one-line
+  lesson for the Coder, from a fixed list (no other text can reach an agent this way). Applied
+  lessons are saved in `<workspace>/persona_notes.json` (the file writer skill can't touch it) and added
+  to that agent's instructions in every task (still one model call per step). The persona files
+  in the repo aren't changed. At most 10 per agent; REMOVE takes one back.
+- **Archiving duplicate memories:** memories of the same type with the same or nearly the same
+  title. The newest is kept; the older copies leave the catalog and the search index, and their
+  notes move to the memory vault's `.history` folder (so it can be undone by hand).
+
+DISMISS hides a suggestion for good. Each run is saved as a readable report in Vulcan's own
+memory vault (`Reflections/<date>.md`) and noted in the Life Log, as is every change you apply.
+
+Left out:
+- Reflection on a schedule: it runs when you press REFLECT.
+- Rewriting prompts by itself, or with a model call: lessons come from a fixed list matched to
+  the failures, and you apply each one.
+- Measuring reply or search latency over time: replies aren't timed in the Life Log yet, so the
+  "latency stays flat" criterion isn't measured.
+- Merging duplicate memories' contents: the newest copy is kept as it is.
 
 ### Objective
 Allow Vulcan to learn from experience. Establish continuous optimization loops where the system reviews historical Life Logs, identifies latency or performance bottlenecks, refines prompts, and optimizes memory structures.

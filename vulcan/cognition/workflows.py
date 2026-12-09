@@ -525,8 +525,11 @@ class AgentAsker:
         personas: dict[str, AgentPersona],
         think: bool | None = False,
         wait_for_chat: Callable[[], Any] | None = None,
+        lessons: Callable[[str], list[str]] | None = None,
     ) -> None:
         self.inference_provider = inference_provider
+        # Lessons the user approved for an agent (Phase 8 reflection), added to its prompt.
+        self.lessons = lessons
         self.model = model
         self.personas = personas
         self.think = think
@@ -538,12 +541,20 @@ class AgentAsker:
             raise ValueError(f"There's no '{agent}' agent.")
         if self.wait_for_chat is not None:
             self.wait_for_chat()
+        system_prompt = (
+            persona.prompt
+            + "\n\nYou are one of several agents working on a goal for the user. The user "
+            "reviews what you write before anyone uses it. Reply with your work only."
+        )
+        lessons = self.lessons(agent) if self.lessons is not None else []
+        if lessons:
+            system_prompt += "\n\nLessons from your past work, approved by the user:\n" + "\n".join(
+                f"- {lesson}" for lesson in lessons
+            )
         response = self.inference_provider.generate(
             InferenceRequest(
                 model=self.model,
-                system_prompt=persona.prompt
-                + "\n\nYou are one of several agents working on a goal for the user. The user "
-                "reviews what you write before anyone uses it. Reply with your work only.",
+                system_prompt=system_prompt,
                 messages=[{"role": "user", "content": task}],
                 temperature=0.3,
                 max_tokens=persona.max_tokens or ASK_MAX_TOKENS,

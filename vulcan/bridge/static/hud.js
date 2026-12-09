@@ -222,6 +222,10 @@ function handle(m) {
     case "claude_handoff":
       showHandoff(m);
       break;
+    case "reflection":
+      showReflection(m);
+      setTimeout(pollStatus, 500); // show its Life Log entry
+      break;
     case "approval_request":
       queueApproval(m);
       break;
@@ -272,6 +276,7 @@ function handle(m) {
     case "error": {
       // A refused toggle: redraw so its switch works again.
       if (String(m.id).startsWith("skill-")) showToolbox(state.skills);
+      if (String(m.id).startsWith("refl-")) $("reflect").disabled = !state.connected;
       stopThinking();
       const line = r && r.line ? r.line : addLine("error", "ERROR", "");
       if (r && r.body) delete r.body.dataset.thinking;
@@ -286,6 +291,87 @@ function handle(m) {
     }
   }
 }
+
+// --- reflection (Phase 8) ---
+let reflSeq = 0;
+
+function sendReflection(payload) {
+  if (!state.connected) return;
+  $("reflect").disabled = true; // until the report comes back
+  state.ws.send(JSON.stringify({ id: `refl-${++reflSeq}`, ...payload }));
+}
+
+function reflButton(label, title, payload) {
+  const b = el("button", "switch", label);
+  b.type = "button";
+  b.title = title;
+  b.disabled = !state.connected;
+  b.addEventListener("click", () => {
+    b.disabled = true;
+    sendReflection({ type: "reflection_action", ...payload });
+  });
+  return b;
+}
+
+function count(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function showReflection(m) {
+  $("reflect").disabled = !state.connected;
+  const box = $("reflection");
+  box.replaceChildren();
+  const seen = m.looked_at || {};
+  box.append(el("p", "wf-meta",
+    `${new Date(m.generated_at * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}: looked at ${count(seen.life_log, "Life Log entry", "Life Log entries")}, ` +
+    `${count(seen.workflows, "workflow", "workflows")} and ${count(seen.memories, "memory", "memories")}.`));
+
+  box.append(el("h3", "refl-head", "What stands out"));
+  const findings = el("ul", "refl-list");
+  for (const f of m.findings || []) findings.append(el("li", `refl-finding kind-${f.kind}`, f.text));
+  if (!findings.children.length) findings.append(el("li", "wf-empty", "Nothing repeats often enough to matter."));
+  box.append(findings);
+
+  box.append(el("h3", "refl-head", "Suggested changes"));
+  const proposals = el("ul", "refl-list");
+  for (const p of m.proposals || []) {
+    const li = el("li", "refl-proposal");
+    li.append(el("div", "refl-title", p.title));
+    if (p.note) li.append(el("div", "refl-note", p.note));
+    if (p.archive && p.archive.length) {
+      li.append(el("div", "wf-meta", `Keeps: ${p.keep.title}. Archives: ${p.archive.map((a) => a.title).join("; ")}`));
+    }
+    li.append(el("div", "wf-meta", p.why));
+    const controls = el("div", "wf-controls");
+    controls.append(
+      reflButton("APPLY", "Make this change", { action: "apply", proposal_id: p.id }),
+      reflButton("DISMISS", "Don't suggest this again", { action: "dismiss", proposal_id: p.id }),
+    );
+    li.append(controls);
+    proposals.append(li);
+  }
+  if (!proposals.children.length) proposals.append(el("li", "wf-empty", "None."));
+  box.append(proposals);
+
+  const notes = Object.entries(m.notes || {});
+  if (notes.length) {
+    box.append(el("h3", "refl-head", "Lessons agents are given"));
+    const list = el("ul", "refl-list");
+    for (const [persona, items] of notes) {
+      for (const note of items) {
+        const li = el("li", "refl-proposal");
+        li.append(el("div", "refl-note", `${persona}: ${note}`));
+        const controls = el("div", "wf-controls");
+        controls.append(reflButton("REMOVE", "Stop giving the agent this lesson", { action: "remove_note", persona, note }));
+        li.append(controls);
+        list.append(li);
+      }
+    }
+    box.append(list);
+  }
+}
+
+$("reflect").addEventListener("click", () => sendReflection({ type: "reflect" }));
 
 // Saved exchanges from before a reload or restart. Only shown on a fresh page: after a
 // reconnect, the log already holds them.

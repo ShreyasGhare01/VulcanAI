@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from vulcan.agents.framework import SkillContext
 from vulcan.agents.personas import load_personas
@@ -20,6 +21,7 @@ from vulcan.cognition.context import (
 from vulcan.cognition.identity import IdentityProvider
 from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
+from vulcan.cognition.reflection import NOTES_FILE, PersonaNotes, Reflector
 from vulcan.cognition.router import CognitiveRouter
 from vulcan.cognition.session import SessionManager
 from vulcan.cognition.workflows import AgentAsker, WorkflowCoordinator
@@ -59,6 +61,8 @@ class Core:
     approvals: ApprovalBroker
     # Runs the workflows "plan: <goal>" creates (ROADMAP Phase 5).
     workflows: WorkflowCoordinator
+    # Looks back over Vulcan's history and suggests changes (ROADMAP Phase 8).
+    reflector: Reflector
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
 
@@ -148,6 +152,9 @@ def build_core(
         config.chroma.persist_directory,
         os.path.join(config.app.workspace_dir, "toolbox.json"),
         os.path.join(config.app.workspace_dir, "bridge_token"),
+        # Lessons agents are given (Phase 8 reflection), and its temp file while saving.
+        os.path.join(config.app.workspace_dir, NOTES_FILE),
+        os.path.join(config.app.workspace_dir, Path(NOTES_FILE).with_suffix(".tmp").name),
     ]
     # Each skill's code comes from its manifest's entry point (vulcan/agents/plugins.py).
     skills = build_skills(manifests, SkillContext(config, own_files), package="vulcan.skills")
@@ -194,15 +201,18 @@ def build_core(
     # Agent personas for "delegate: <goal>" (Phase 6). Their own model calls happen only on
     # the workflow thread, after the chat reply in progress (see AgentAsker).
     personas = load_personas()
+    persona_notes = PersonaNotes(Path(config.app.workspace_dir) / NOTES_FILE)
     asker = AgentAsker(
         inference_provider,
         config.model.default_model,
         personas,
         think=False if config.model.disable_thinking else None,
+        lessons=persona_notes.for_persona,
     )
+    workflow_store = WorkflowStore(config.sqlite.db_path, config.sqlite.timeout_seconds)
     workflows = WorkflowCoordinator(
         command_bus,
-        WorkflowStore(config.sqlite.db_path, config.sqlite.timeout_seconds),
+        workflow_store,
         event_bus,
         ask=asker,
         workspace_dir=config.app.workspace_dir,
@@ -231,6 +241,11 @@ def build_core(
         event_bus, memory_manager.get_life_log_memory(), router.run_in_background
     )
 
+    # Reflection (Phase 8): no model call; it only suggests, and the user applies.
+    reflector = Reflector(
+        memory_manager, workflow_store.load_recent, persona_notes, life_log.record
+    )
+
     # Drain the offline memory queue in the background so startup isn't blocked by model calls.
     router.run_in_background(memory_manager.council.process_pending_queue)
 
@@ -252,5 +267,6 @@ def build_core(
         life_log=life_log,
         approvals=approvals,
         workflows=workflows,
+        reflector=reflector,
         knowledge_vault=knowledge_vault,
     )

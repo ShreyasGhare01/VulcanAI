@@ -120,6 +120,20 @@ All messages are JSON objects with a `type`.
   running finishes. Handled right away; the answer is the next `workflows` message, or an `error`
   with this `id` when the action doesn't apply (unknown workflow, already finished, ...).
 
+```json
+{"type": "reflect", "id": "refl-1"}
+{"type": "reflection_action", "id": "refl-2", "action": "apply", "proposal_id": "9b1c0e2f4a6d"}
+{"type": "reflection_action", "id": "refl-3", "action": "remove_note", "persona": "coder", "note": "..."}
+```
+
+- Reflection (ROADMAP Phase 8). `reflect` looks over the Life Log, the saved workflows and the
+  memory catalog (no model call) and answers with a `reflection` message; the report is also
+  saved in Vulcan's memory vault (`Reflections/<date>.md`). `reflection_action` applies or
+  dismisses a proposal (`apply`, `dismiss` with its `proposal_id`) or removes a lesson
+  (`remove_note` with `persona` and `note`), and answers with a fresh `reflection`. An `error`
+  comes back for an unknown action or a proposal that isn't suggested any more. Both are handled
+  right away, not queued behind replies.
+
 ### Server → client
 
 | Message | When |
@@ -131,6 +145,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "chosen_by_model": false, "timeout_s": 60, "expires_at": 1765000060.0}` | A capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `chosen_by_model` is true when the model picked the tool rather than the user's own words; `expires_at` is Unix seconds. |
 | `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2}` | In answer to a `claude_handoff`. `prompt` is the question, followed by a "Context about me" list when anything relevant was found; the counts say what was added. |
+| `{"type": "reflection", "id": "refl-1", "generated_at": 1765000000.0, "looked_at": {"life_log": 120, "workflows": 4, "memories": 30}, "findings": [{"kind": "refused", "text": "...", "count": 3}], "proposals": [{"id": "9b1c0e2f4a6d", "kind": "persona_note", "title": "...", "why": "...", "persona": "coder", "note": "...", "keep": null, "archive": []}], "notes": {"coder": ["..."]}}` | In answer to `reflect` and `reflection_action`. Finding `kind` is `refused`, `circular`, `repairs` or `memory`; proposal `kind` is `persona_note` (a lesson for `persona`) or `archive_memories` (keep `keep`, archive the memories in `archive`). `notes` are the lessons agents are given now. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |

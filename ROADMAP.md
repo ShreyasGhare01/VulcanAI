@@ -225,7 +225,9 @@ detection, faster-whisper speech-to-text with live text while you speak, Piper r
 sentence by sentence as the reply streams, barge-in, and an optional wake word, off by default:
 "Vulcan", heard by transcribing the start of each burst of speech with Whisper `tiny.en`
 (openWakeWord's pretrained "hey jarvis" is still available as `VULCAN_VOICE_WAKE_ENGINE=openwakeword`;
-no custom openWakeWord "vulcan" model was trained). The "Vulcan" wake word hasn't been tried with
+a custom "vulcan" openWakeWord model can be trained with openWakeWord's Colab notebook and
+loaded the same way, optionally with a verifier trained on your own voice; none has been trained
+yet). The "Vulcan" wake word hasn't been tried with
 a real microphone yet. The audio dashboard is the HUD's Voice panel (mic state, level
 meter, wake word switch, timings) instead of a PySide6 dock, since the PySide6 UI is being
 retired. Measured on this PC: speech started 365 ms after the model finished its turn (goal

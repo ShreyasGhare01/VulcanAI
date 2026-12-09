@@ -653,3 +653,130 @@ def test_new_voice_settings_come_from_the_environment(monkeypatch: pytest.Monkey
     assert voice.wake_threshold == 0.7
     assert voice.stt_partial_model == ""
     assert voice.tts_threads == 2
+
+
+# ---------- the "Vulcan" hint and the openWakeWord verifier ----------
+
+
+def test_every_transcription_is_hinted_to_expect_vulcan(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service._partial_stt = FakeWhisper(["Vul"])
+    service._wake_stt = FakeWhisper(["Vulcan"])
+    service.transcribe(_pcm(1.0))
+    service.transcribe_partial(_pcm(1.0))
+    service._listen_for_wake_word(pcm16_to_float(_pcm(1.0)))
+    for model in (service._stt, service._partial_stt, service._wake_stt):
+        assert model.calls[0]["initial_prompt"] == "Vulcan."
+
+
+def test_the_hint_can_be_turned_off(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.config.stt_hint = ""
+    service.transcribe(_pcm(1.0))
+    assert service._stt.calls[0]["initial_prompt"] is None
+
+
+def _fake_openwakeword(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Stands in for the openwakeword package; returns the arguments each Model got."""
+    import sys
+    import types
+
+    made: list[dict[str, Any]] = []
+    package = types.ModuleType("openwakeword")
+    module = types.ModuleType("openwakeword.model")
+    module.Model = lambda **kwargs: made.append(kwargs) or FakeWakeModel([])  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "openwakeword", package)
+    monkeypatch.setitem(sys.modules, "openwakeword.model", module)
+    monkeypatch.setattr(voice_mod, "_installed", lambda _name: True)
+    return made
+
+
+def _custom_model_service(tmp_path: Path) -> VoiceService:
+    folder = tmp_path / "voices" / "openwakeword"
+    folder.mkdir(parents=True)
+    for name in ("melspectrogram", "embedding_model"):
+        (folder / f"{name}.onnx").write_bytes(b"onnx")
+    (tmp_path / "vulcan.onnx").write_bytes(b"onnx")
+    config = VoiceConfig()
+    config.wake_engine = "openwakeword"
+    config.wake_model = str(tmp_path / "vulcan.onnx")
+    return VoiceService(config, str(tmp_path))
+
+
+def test_a_custom_vulcan_model_runs_on_openwakeword(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = _fake_openwakeword(monkeypatch)
+    service = _custom_model_service(tmp_path)
+    assert service.available()["wake_phrase"] == "vulcan"
+    assert isinstance(service.wake_detector(), WakeWordDetector)
+    assert made[0]["wakeword_models"] == [str(tmp_path / "vulcan.onnx")]
+    assert "custom_verifier_models" not in made[0]
+
+
+def test_a_verifier_is_passed_to_openwakeword_under_the_model_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = _fake_openwakeword(monkeypatch)
+    service = _custom_model_service(tmp_path)
+    verifier = tmp_path / "vulcan_verifier.pkl"
+    verifier.write_bytes(b"pkl")
+    service.config.wake_verifier = str(verifier)
+    service.wake_detector()
+    assert made[0]["custom_verifier_models"] == {"vulcan": str(verifier)}
+    assert made[0]["custom_verifier_threshold"] == voice_mod.WAKE_VERIFIER_THRESHOLD
+
+
+def test_a_missing_verifier_is_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_openwakeword(monkeypatch)
+    service = _custom_model_service(tmp_path)
+    service.config.wake_verifier = str(tmp_path / "nope.pkl")
+    with pytest.raises(VoiceUnavailable):
+        service.wake_detector()
+
+
+def _write_wav(path: Path, seconds: float, rate: int = 44100, channels: int = 2) -> None:
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(2)
+        wav.setframerate(rate)
+        wav.writeframes(b"\x00\x10" * channels * int(rate * seconds))
+
+
+def test_verifier_clips_are_converted_to_16k_mono(tmp_path: Path) -> None:
+    from vulcan.wake_verifier import to_16k_mono
+
+    _write_wav(tmp_path / "in.wav", 1.5)
+    assert to_16k_mono(tmp_path / "in.wav", tmp_path / "out.wav") == pytest.approx(1.5, abs=0.01)
+    with wave.open(str(tmp_path / "out.wav"), "rb") as wav:
+        assert (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) == (1, 2, 16000)
+
+
+@pytest.mark.parametrize(
+    ("engine", "clips", "other_seconds", "message"),
+    [
+        ("whisper", 5, 12, "openWakeWord engine only"),
+        ("openwakeword", 2, 12, "at least 3"),
+        ("openwakeword", 5, 6, "at least 10 seconds"),
+    ],
+)
+def test_the_verifier_command_checks_before_training(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    engine: str,
+    clips: int,
+    other_seconds: float,
+    message: str,
+) -> None:
+    from vulcan import wake_verifier
+
+    monkeypatch.setenv("VULCAN_VOICE_WAKE_ENGINE", engine)
+    monkeypatch.setattr(wake_verifier, "_installed", lambda _name: True)
+    (tmp_path / "vulcan").mkdir()
+    (tmp_path / "other").mkdir()
+    for i in range(clips):
+        _write_wav(tmp_path / "vulcan" / f"{i}.wav", 1.0, rate=16000, channels=1)
+    _write_wav(tmp_path / "other" / "talk.wav", other_seconds, rate=16000, channels=1)
+    assert wake_verifier.main([str(tmp_path)]) == 1
+    assert message in capsys.readouterr().out

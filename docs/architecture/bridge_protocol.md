@@ -225,8 +225,16 @@ panel.
     case the wake for it arrives late) and CPU for every burst of speech in the room.
   - `openwakeword`: openWakeWord scores the audio itself, 80 ms at a time (about 3 ms of CPU
     each), with its pretrained "hey jarvis" model (`VULCAN_VOICE_WAKE_MODEL`, which also takes the
-    path of a custom `.onnx` model) and `VULCAN_VOICE_WAKE_THRESHOLD`. The pretrained models are
-    licensed CC BY-NC-SA 4.0 (non-commercial use).
+    path of a custom `.onnx` model, such as a "vulcan" model trained with openWakeWord's Colab
+    notebook: steps in MANUAL.md) and `VULCAN_VOICE_WAKE_THRESHOLD`. The pretrained models are
+    licensed CC BY-NC-SA 4.0 (non-commercial use). `VULCAN_VOICE_WAKE_VERIFIER` adds an
+    openWakeWord custom verifier (a logistic regression on your own recordings, built by
+    `python -m vulcan.wake_verifier <folder>` from `vulcan/` and `other/` WAV folders): a model
+    score of 0.3 or more is passed to it, and its score replaces the model's. It is a pickle
+    file, so only point it at one you made.
+- **Hint:** every faster-whisper call (final, live text and the wake check) gets
+  `initial_prompt` = `VULCAN_VOICE_STT_HINT` (default "Vulcan."), so the name is spelled
+  "Vulcan". Empty turns it off.
 - **Voice panel:** the mic state (off or muted, waiting for the wake word, listening, hearing
   you, transcribing, or "click to start mic" when the browser needs a click before audio can
   start), a mic level meter with a mark where speech starts counting, the wake word switch, the
@@ -255,9 +263,10 @@ models (`openwakeword` engine only) from the openWakeWord releases on GitHub int
 slower), `VULCAN_VOICE_STT_LANGUAGE` (default `en`, empty to detect), `VULCAN_VOICE_STT_THREADS`,
 `VULCAN_VOICE_TTS_VOICE` (default `en_GB-alan-medium`), `VULCAN_VOICE_TTS_THREADS` (default 4),
 `VULCAN_VOICE_VOICES_DIR`, `VULCAN_VOICE_STT_PARTIAL_MODEL` (default `tiny.en`, empty for no live
-text), `VULCAN_VOICE_WAKE_ENGINE` (default `whisper`), `VULCAN_VOICE_WAKE_WORD` (default
+text), `VULCAN_VOICE_STT_HINT` (default `Vulcan.`), `VULCAN_VOICE_WAKE_ENGINE` (default `whisper`), `VULCAN_VOICE_WAKE_WORD` (default
 `vulcan`), `VULCAN_VOICE_WAKE_STT_MODEL` (default `tiny.en`), `VULCAN_VOICE_WAKE_MODEL` (default
-`hey_jarvis_v0.1`) and `VULCAN_VOICE_WAKE_THRESHOLD` (default 0.5).
+`hey_jarvis_v0.1`), `VULCAN_VOICE_WAKE_THRESHOLD` (default 0.5) and `VULCAN_VOICE_WAKE_VERIFIER`
+(default none).
 
 ## Security rules
 

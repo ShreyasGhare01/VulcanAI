@@ -48,6 +48,9 @@ WAKE_MODEL_URL = "https://github.com/dscripka/openWakeWord/releases/download/v0.
 WAKE_FEATURE_MODELS = ("melspectrogram", "embedding_model")
 # After a detection, the same phrase can't trigger again for this long.
 WAKE_REFRACTORY_SECONDS = 1.5
+# With a verifier trained on your voice, a model score above this is passed to the verifier,
+# whose answer (0-1) becomes the score (openWakeWord's own example uses 0.3).
+WAKE_VERIFIER_THRESHOLD = 0.3
 
 # The "whisper" wake engine. Loudness is RMS of 16-bit audio scaled to 0..1, as in the HUD.
 KEYWORD_CHUNK_SAMPLES = 1280  # 80 ms, what the HUD sends
@@ -95,7 +98,7 @@ def _priming_audio() -> Any:
     return (np.random.default_rng(0).standard_normal(SAMPLE_RATE) * 0.01).astype(np.float32)
 
 
-def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool) -> str:
+def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool, hint: str = "") -> str:
     segments, _info = model.transcribe(
         audio,
         language=language,
@@ -103,6 +106,9 @@ def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool) -> str
         vad_filter=vad,
         condition_on_previous_text=False,
         without_timestamps=True,
+        # Text the model takes as coming just before the audio, which steers how it spells
+        # names it heard ("Vulcan", not "vulture").
+        initial_prompt=hint or None,
     )
     return " ".join(s.text.strip() for s in segments).strip()
 
@@ -412,7 +418,11 @@ class VoiceService:
             model = self._load_partial_stt()
             # No VAD pass: speech is known to be going on, and it saves time.
             return _run_whisper(
-                model, pcm16_to_float(pcm16), self.config.stt_language or None, vad=False
+                model,
+                pcm16_to_float(pcm16),
+                self.config.stt_language or None,
+                vad=False,
+                hint=self.config.stt_hint,
             )
         finally:
             self._partial_lock.release()
@@ -428,7 +438,7 @@ class VoiceService:
         language = self.config.stt_language or None
         with self._stt_lock:
             # VAD drops leading/trailing silence and pure-noise clips.
-            return _run_whisper(model, audio, language, vad=True)
+            return _run_whisper(model, audio, language, vad=True, hint=self.config.stt_hint)
 
     # ---------- wake word ----------
 
@@ -464,7 +474,13 @@ class VoiceService:
     def _listen_for_wake_word(self, audio: Any) -> str:
         with self._wake_lock:
             model = self._load_wake_stt()
-            return _run_whisper(model, audio, self.config.stt_language or None, vad=False)
+            return _run_whisper(
+                model,
+                audio,
+                self.config.stt_language or None,
+                vad=False,
+                hint=self.config.stt_hint,
+            )
 
     def wake_detector(self) -> WakeDetector:
         """A detector for one mic stream (each keeps its own audio history)."""
@@ -481,11 +497,22 @@ class VoiceService:
             model, melspec, embedding = self._wake_files()
         from openwakeword.model import Model
 
+        verifier: dict[str, Any] = {}
+        if self.config.wake_verifier:
+            path = Path(self.config.wake_verifier).expanduser()
+            if not path.exists():
+                raise VoiceUnavailable(f"Wake word verifier {str(path)!r} doesn't exist.")
+            # openWakeWord names a model after its file name without the extension.
+            verifier = {
+                "custom_verifier_models": {model.stem: str(path)},
+                "custom_verifier_threshold": WAKE_VERIFIER_THRESHOLD,
+            }
         oww = Model(
             wakeword_models=[str(model)],
             inference_framework="onnx",
             melspec_model_path=str(melspec),
             embedding_model_path=str(embedding),
+            **verifier,
         )
         return WakeWordDetector(oww, self.config.wake_threshold)
 

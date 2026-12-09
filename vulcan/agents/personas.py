@@ -23,6 +23,8 @@ class AgentPersona(BaseModel):
     title: str
     prompt: str
     capabilities: list[str]
+    # The most an agent may write in one "ask" step (tokens); None means the default.
+    max_tokens: int | None = None
 
     @field_validator("name")
     @classmethod

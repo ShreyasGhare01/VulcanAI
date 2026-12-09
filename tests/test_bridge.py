@@ -500,7 +500,7 @@ def test_skill_toggle_enables_the_skill_and_persists(
         ws.send_json({"type": "skill_toggle", "id": "t1", "skill": "filesystem", "enabled": True})
         toolbox = ws.receive_json()
         assert toolbox["type"] == "toolbox"
-        assert toolbox["skills"][0]["enabled"] is True
+        assert next(s for s in toolbox["skills"] if s["name"] == "filesystem")["enabled"] is True
 
         _send(ws, "m2", "read file plan.txt")
         reply = "".join(m.get("text", "") for m in _read_until(ws, "reply_end", "m2"))

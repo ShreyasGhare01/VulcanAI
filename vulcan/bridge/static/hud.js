@@ -449,7 +449,35 @@ function showWorkflows(workflows) {
       const what = s.capability === "agent.ask" ? "writes" : s.capability;
       if (s.agent) head.prepend(el("span", "wf-agent", s.agent));
       step.append(head, el("p", "wf-meta", what + (after.length ? ` - after ${after.join(", ")}` : "")));
-      if (s.status === "review") {
+      if (s.status === "review" && s.capability === "claude.handoff") {
+        // Vulcan never calls Claude: the user copies the prompt into claude.ai and pastes the
+        // answer back here.
+        const key = `${wf.id}:${s.step_id}`;
+        const prompt = wfDetails(`prompt:${key}`, false, "wf-output");
+        prompt.append(el("summary", "", "prompt for Claude"), el("pre", "", s.output || ""));
+        const box = el("textarea", "wf-review");
+        box.value = wfDrafts.get(key) || "";
+        box.rows = 6;
+        box.placeholder = "Paste Claude's answer here (empty or LGTM: nothing to change)";
+        box.setAttribute("aria-label", "Claude's answer");
+        box.addEventListener("input", () => wfDrafts.set(key, box.value));
+        const decide = el("div", "wf-controls");
+        decide.append(
+          wfButton("COPY & OPEN CLAUDE", "Copy the prompt and open claude.ai to paste it", () => {
+            copyText(s.output || "").catch(() => {});
+            window.open(CLAUDE_URL, "_blank", "noopener");
+          }),
+          wfButton("USE ANSWER", "Go on with Claude's answer (its fixes are written and checked)", () => {
+            wfDrafts.delete(key);
+            wfAction(wf.id, "approve", s.step_id, box.value);
+          }),
+          wfButton("REJECT", "Stop here; then Retry or Skip", () => {
+            wfDrafts.delete(key);
+            wfAction(wf.id, "reject", s.step_id);
+          }),
+        );
+        step.append(el("p", "wf-hint", "Claude's turn: copy the prompt into Claude, then paste its answer:"), prompt, box, decide);
+      } else if (s.status === "review") {
         // The human-in-the-loop gate: nothing an agent writes is used until approved here.
         const key = `${wf.id}:${s.step_id}`;
         const box = el("textarea", "wf-review");
@@ -478,6 +506,11 @@ function showWorkflows(workflows) {
           wfButton("RETRY", "Run this step again", () => wfAction(wf.id, "retry", s.step_id)),
           wfButton("SKIP", "Skip it; later steps get an empty result", () => wfAction(wf.id, "skip", s.step_id)),
         );
+        // Offered where Claude can help: a step that tried self-repair, or one after Claude's turn.
+        const handoff = wf.steps.findIndex((x) => x.capability === "claude.handoff");
+        if (handoff >= 0 && (s.repair_to || wf.steps.indexOf(s) > handoff)) {
+          fix.prepend(wfButton("ASK CLAUDE", "Hand it to Claude: Vulcan prepares a prompt for you to paste", () => wfAction(wf.id, "claude", s.step_id)));
+        }
         step.append(fix);
       }
       if (s.output && s.status !== "review") {

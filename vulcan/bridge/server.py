@@ -45,7 +45,7 @@ HISTORY_TURNS = 50
 # How many of the latest Life Log entries the HUD shows.
 LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
-WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject")
+WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject", "claude")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 

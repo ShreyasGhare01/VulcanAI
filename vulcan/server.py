@@ -3,7 +3,8 @@
 Serves the HUD bridge on http://127.0.0.1:<VULCAN_BRIDGE_PORT> (default 8765).
 
 --background (ROADMAP Phase 9) is for running Vulcan quietly, for example started with Windows
-by `python -m vulcan.startup install`: no browser window opens and the output goes to
+by `python -m vulcan.startup install`: no browser window opens, a tray icon (with pystray,
+`pip install -e .[tray]`) opens the HUD or quits, and the output goes to
 <workspace>/server.log. `python -m vulcan.startup open` opens the HUD later.
 """
 
@@ -19,6 +20,7 @@ from vulcan.app import build_core
 from vulcan.bridge import BIND_HOST, create_app
 from vulcan.bridge.server import startup_url
 from vulcan.config import load_config
+from vulcan.tray import start_tray
 
 LOG_FILE = "server.log"
 
@@ -43,22 +45,30 @@ def main(argv: list[str] | None = None) -> None:
     # when the server is stopped with Ctrl+Break.
     app = create_app(core, shut_down_core=True)
     url = startup_url(core)
+    # Loopback only: the bridge is never reachable from other machines.
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host=BIND_HOST,
+            port=core.config.bridge.port,
+            log_level="warning" if background else "info",
+        )
+    )
+    tray = None
     if background:
         print("Vulcan is running. Open the HUD with: python -m vulcan.startup open", flush=True)
+        # "Quit Vulcan" in the tray stops the server the way Ctrl+C would.
+        tray = start_tray(url, lambda: setattr(server, "should_exit", True))
     else:
         print(f"Vulcan HUD: {url}", flush=True)
         print("(This link signs your browser in. Keep it private.)", flush=True)
         # Open the HUD once the server has had a moment to start.
         threading.Timer(1.5, webbrowser.open, args=(url,)).start()
     try:
-        # Loopback only: the bridge is never reachable from other machines.
-        uvicorn.run(
-            app,
-            host=BIND_HOST,
-            port=core.config.bridge.port,
-            log_level="warning" if background else "info",
-        )
+        server.run()
     finally:
+        if tray is not None:
+            tray.stop()
         core.shutdown()  # For when the server never started (e.g. port in use). Idempotent.
 
 

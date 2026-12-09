@@ -9,6 +9,8 @@ own files, which change all the time (its database, search index and workspace).
 
 import os
 import threading
+import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +25,8 @@ SKIPPED_DIRS = {"node_modules", "__pycache__", "venv", ".venv", "build", "dist"}
 MAX_FILES = 20000
 # The most file names listed in one Life Log entry.
 NAMES_SHOWN = 5
+# How many recent changes are kept in memory, for replies (see recent()).
+RECENT_KEPT = 20
 
 Snapshot = dict[str, tuple[int, int]]  # relative path -> (size, mtime_ns)
 
@@ -119,6 +123,8 @@ class FolderWatcher:
         self.ignored = [Path(p).expanduser().resolve() for p in ignored or []]
         self.interval_seconds = max(1.0, interval_seconds)
         self._snapshots: dict[Path, Snapshot] = {}
+        # (time, folder, changes), newest last.
+        self._recent: deque[tuple[float, Path, Changes]] = deque(maxlen=RECENT_KEPT)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -136,7 +142,13 @@ class FolderWatcher:
                 continue
             changes = compare(before, current)
             if changes:
+                self._recent.append((time.time(), folder, changes))
                 self.record(folder, changes)
+
+    def recent(self, within_seconds: float) -> list[tuple[float, Path, Changes]]:
+        """The changes seen in the last within_seconds, newest first."""
+        cutoff = time.time() - within_seconds
+        return [r for r in reversed(self._recent) if r[0] >= cutoff]
 
     def start(self) -> None:
         def run() -> None:

@@ -480,7 +480,10 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
   (`VULCAN_WATCH_INTERVAL_SECONDS`) Vulcan notes files added, changed or removed there in the
   Life Log, for example "Files changed in Notes: added todo.md". It only compares file sizes
   and times and never opens a file. It skips hidden and build folders and Vulcan's own files.
-  It's off by default.
+  It's off by default. When a message is about files ("what did I change today?") or names a
+  watched folder or a changed file, the latest changes (names only) are added to the prompt.
+- **Tray icon:** with `pip install -e .[tray]` (pystray), background Vulcan shows a red ring in
+  the notification area: a click opens the HUD, and its menu has "Quit Vulcan".
 
 Left out:
 - **Email and calendar:** they'd need cloud accounts and their sign-ins.
@@ -488,8 +491,7 @@ Left out:
   slow; agents still take turns, and only while chat is idle.
 - **Self-healing code patches:** a fix Vulcan applied by itself would skip your approval.
   `develop:` with Claude's inspection is the supervised way to change code.
-- **Dockable widgets and a tray icon:** the HUD stays a browser page.
-- **Folder changes as context for replies:** they're in the Life Log, not in the prompt.
+- **Dockable widgets:** the HUD stays a browser page.
 
 ### Objective
 Unify every subsystem into a persistent, modular, and highly polished AI Operating System. Realize Vulcan as a cohesive computing companion capable of managing your local hardware, digital knowledge, and professional workflows natively.

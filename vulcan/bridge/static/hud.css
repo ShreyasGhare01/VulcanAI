@@ -598,3 +598,11 @@ body::after {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Reflection (Phase 8) */
+.refl-head { margin: 8px 0 4px; font-size: 10px; letter-spacing: 0.18em; color: var(--muted); font-weight: normal; }
+.refl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 11px; }
+.refl-finding { overflow-wrap: anywhere; }
+.refl-finding.kind-refused, .refl-finding.kind-circular { color: var(--red); }
+.refl-title { color: var(--gold); overflow-wrap: anywhere; }
+.refl-note { overflow-wrap: anywhere; }

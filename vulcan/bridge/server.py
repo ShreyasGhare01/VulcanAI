@@ -46,6 +46,7 @@ HISTORY_TURNS = 50
 LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
 WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject", "claude")
+REFLECTION_ACTIONS = ("apply", "dismiss", "remove_note")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -395,6 +396,24 @@ def create_app(
                     except ValueError as e:
                         await client.send({"type": "error", "id": message["id"], "message": str(e)})
                     continue
+                if message["type"] in ("reflect", "reflection_action"):
+                    # No model call, so it isn't queued behind replies.
+                    try:
+                        if message["type"] == "reflect":
+                            report = await asyncio.to_thread(core.reflector.run)
+                        else:
+                            report = await asyncio.to_thread(
+                                core.reflector.act,
+                                message["action"],
+                                message["proposal_id"],
+                                message["persona"],
+                                message["note"],
+                            )
+                    except ValueError as e:
+                        await client.send({"type": "error", "id": message["id"], "message": str(e)})
+                        continue
+                    await client.send({"type": "reflection", "id": message["id"], **report})
+                    continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
                     handoff = await asyncio.to_thread(build_claude_handoff, core, message["text"])
@@ -498,6 +517,22 @@ def _parse_message(raw: str) -> dict[str, Any]:
             "step_id": step_id,
             "text": text,
         }
+    if data.get("type") == "reflect":
+        return {"type": "reflect", "id": msg_id}
+    if data.get("type") == "reflection_action":
+        fields = {k: data.get(k) for k in ("proposal_id", "persona", "note")}
+        if data.get("action") not in REFLECTION_ACTIONS or not all(
+            v is None or isinstance(v, str) for v in fields.values()
+        ):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "reflection_action needs an 'action' ("
+                    + ", ".join(REFLECTION_ACTIONS)
+                    + ") and a 'proposal_id', or for remove_note a 'persona' and a 'note'.",
+                }
+            }
+        return {"type": "reflection_action", "id": msg_id, "action": data["action"], **fields}
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):
         return {"error": {"id": msg_id, "message": f"Unknown message type: {msg_type!r}."}}

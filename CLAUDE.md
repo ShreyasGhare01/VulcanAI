@@ -88,7 +88,9 @@ Workflows panel in the HUD), and agents ("delegate: <goal>": personas in `vulcan
 agent writing steps run as background model calls only while chat is idle, and wait for review in
 the Workflows panel), and the development agent ("develop: <goal>": the `developer` skill builds a
 new skill in a sandbox clone with checks, self-repair and a Claude hand-off before the commit;
-nothing is pushed or merged). ROADMAP Phases 0 to 7 are done; the ROADMAP lists what each one
+nothing is pushed or merged), and reflection (the HUD's Reflection panel, `cognition/reflection.py`:
+no model call; it suggests lessons for agents, saved in `<workspace>/persona_notes.json`, and
+archiving duplicate memories, each applied only by the user). ROADMAP Phases 0 to 8 are done; the ROADMAP lists what each one
 does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

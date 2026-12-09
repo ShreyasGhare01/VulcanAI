@@ -33,6 +33,7 @@ FENCE = re.compile(r"^```[A-Za-z]*\n(.*?)\n?```\s*$", re.DOTALL)
 GIT_TIMEOUT = 120
 CHECK_TIMEOUT = 300
 SECTION_CHARS = 900
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 AUTHOR = ["-c", "user.name=Vulcan", "-c", "user.email=vulcan@localhost"]
 
 # What the Coder is told about writing a skill (the output of dev.sandbox).
@@ -324,6 +325,10 @@ class CheckTool(_DevTool):
                 continue
             code, out = _run([sys.executable, *args], clone, CHECK_TIMEOUT, env)
             failed += code != 0
+            # Vulcan's own log lines (colored, "INFO") only crowd out the result.
+            out = "\n".join(
+                line for line in ANSI.sub("", out).splitlines() if " | INFO " not in line
+            ).strip()
             tail = out[-SECTION_CHARS:] if len(out) > SECTION_CHARS else out
             report.append(
                 f"## {name}: {'passed' if code == 0 else 'FAILED'}\n{tail or '(no output)'}"

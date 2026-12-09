@@ -230,7 +230,7 @@ def test_the_guides_example_skill_passes_every_check(tmp_path: Path) -> None:
     assert WriteTool(str(workspace)).execute(where | {"files": example}).startswith("Wrote 4")
     report = CheckTool(str(workspace)).execute(where)
     assert report.startswith("exit code 0"), report
-    assert "echo: loads" in report
+    assert "echo: loads" in report and "Discovered skill pack" not in report
     WriteTool(str(workspace)).execute(
         where | {"files": example.replace('"echo.say"', '"echo.shout"', 1)}
     )

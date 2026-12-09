@@ -167,7 +167,8 @@ class Planner:
         # without further model calls (vulcan/cognition/workflows.py).
         # "delegate: <goal>" does the same with agent personas (Phase 6): each step goes to an
         # agent, and agents may write text in model calls of their own, in the background.
-        for prefix in ("plan:", "workflow:", "delegate:"):
+        # "develop: <goal>" (Phase 7) runs a fixed plan: agents build a new skill in a sandbox.
+        for prefix in ("plan:", "workflow:", "delegate:", "develop:"):
             if cleaned.lower().startswith(prefix):
                 goal = cleaned[len(prefix) :].strip()
                 if not goal:
@@ -182,7 +183,11 @@ class Planner:
                     )
                 return PlannerDecision(
                     decision_type=DecisionType.SCHEDULE_TASK,
-                    arguments={"goal": goal, "agents": prefix == "delegate:"},
+                    arguments={
+                        "goal": goal,
+                        "agents": prefix == "delegate:",
+                        "develop": prefix == "develop:",
+                    },
                     reasoning="Heuristic mapped user intent to planning a workflow.",
                 )
 

@@ -27,6 +27,7 @@ from vulcan.cognition.workflows import (
     WorkflowCoordinator,
     build_plan_request,
     describe_plan,
+    develop_plan,
     parse_plan,
 )
 from vulcan.core.command import Command
@@ -305,6 +306,8 @@ class CognitiveRouter:
         Planning a workflow makes this message's one model call here."""
         decision = turn.decision
         if decision.decision_type == DecisionType.SCHEDULE_TASK:
+            if decision.arguments.get("develop") is True:
+                return self._develop(str(decision.arguments.get("goal", "")))
             return self._plan_workflow(
                 turn,
                 str(decision.arguments.get("goal", "")),
@@ -342,6 +345,22 @@ class CognitiveRouter:
             except Exception as e:
                 return f"Failed to execute command '{cmd_name}': {e}"
         return None
+
+    def _develop(self, goal: str) -> str:
+        """Starts "develop: <goal>": a fixed plan, so no model call in this turn; the agents'
+        own calls come later, in the background."""
+        if self.workflows is None:
+            return "Workflows aren't available here."
+        missing = [a for a in ("coder", "tester", "writer") if a not in (self.personas or {})]
+        if missing:
+            return f"Developing needs the {', '.join(missing)} agents, which aren't there."
+        enabled = {t.name for t in (self.tools() if self.tools else [])}
+        if "dev.sandbox" not in enabled:
+            return (
+                "Enable the 'developer' skill in the HUD toolbox first. Every step it takes "
+                "asks you before it runs."
+            )
+        return describe_plan(self.workflows.start(goal, develop_plan(goal)))
 
     def _plan_workflow(self, turn: "_Turn", goal: str, use_agents: bool = False) -> str:
         """Plans a workflow for the goal in one model call (no chat context, to keep it quick),

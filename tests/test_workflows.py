@@ -187,7 +187,7 @@ def test_planner_rule() -> None:
     planner = Planner(FakeInference())
     decision = planner.make_decision("Plan: tidy my notes")
     assert decision.decision_type == DecisionType.SCHEDULE_TASK
-    assert decision.arguments == {"goal": "tidy my notes", "agents": False}
+    assert decision.arguments == {"goal": "tidy my notes", "agents": False, "develop": False}
     assert planner.make_decision("plan:").decision_type == DecisionType.REJECT_REQUEST
     offline = Planner(FakeInference(online=False)).make_decision("workflow: x")
     assert offline.decision_type == DecisionType.MODEL_UNAVAILABLE

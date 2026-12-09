@@ -74,6 +74,8 @@ ASK = "agent.ask"
 SANDBOX_DIR = "agents"
 # The longest text an agent writes in one step, in tokens (each costs time on CPU).
 ASK_MAX_TOKENS = 800
+# What an agent writes can be longer than a tool's output: code for a whole skill and its tests.
+ASK_MAX_CHARS = 16000
 
 PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -177,6 +179,12 @@ class Step:
     attempts: int = 0
     started_at: float | None = None
     finished_at: float | None = None
+    # Self-repair ("develop:", Phase 7): when this step's command fails, the steps from
+    # repair_to up to this one run again (at most repairs_left more times), and the repair_to
+    # step, an agent's "ask", gets the failure as feedback.
+    repair_to: str | None = None
+    repairs_left: int = 0
+    feedback: str | None = None
 
 
 @dataclass
@@ -358,6 +366,92 @@ def parse_plan(
     return steps
 
 
+# --- "develop:": a fixed plan, no planning call (ROADMAP Phase 7) ---
+
+# How many times a failed check goes back to the Coder before the workflow stops on it.
+DEV_REPAIRS = 2
+DEV_FILES_FORMAT = (
+    'Reply with every file: a line "=== <path> ===" and then the whole file, for each file, '
+    "and nothing else. Write a new skill folder under vulcan/skills/ and a pytest file "
+    "tests/test_<skill name>.py that tests it."
+)
+DEV_REVIEW = """Review this change to Vulcan against its rules. For each rule, say whether the change follows it, then give a verdict: "Ready" or "Needs changes", with what to change.
+
+Rules: skills use only Python's standard library and vulcan.agents.framework; no network, no paid APIs, no model calls and no hard-coded model names; a skill that only reads or computes declares "<area>.read", anything that writes, runs or sends declares another permission (asked each time); bad input is reported as "Error: ..." text, never raised; it has tests; code is small and readable.
+
+The change:
+{{code}}
+
+Check results:
+{{checks}}"""
+
+
+def develop_plan(goal: str) -> list[Step]:
+    """The steps of "develop: <goal>": the Coder writes a new skill in a sandbox copy of the
+    repository; checks run there, and failures go back to the Coder (up to DEV_REPAIRS times);
+    the Tester reviews it against the rules; it's committed on the sandbox branch; the Tech
+    Writer writes the pull request. Everything an agent writes is reviewed by the user, and
+    every developer-skill step asks first."""
+    where = {"path": "{{sandbox}}"}
+    return [
+        Step("s1", "Copy Vulcan's repo into a sandbox", "dev.sandbox", dict(where), []),
+        Step(
+            "s2",
+            "Write the skill and its tests",
+            ASK,
+            {"task": f"Goal: {goal}\n\n{{{{s1}}}}\n\n{DEV_FILES_FORMAT}"},
+            ["s1"],
+            agent="coder",
+        ),
+        Step(
+            "s3",
+            "Write the files into the sandbox",
+            "dev.write",
+            dict(where, files="{{s2}}"),
+            ["s2"],
+            repair_to="s2",
+            repairs_left=DEV_REPAIRS,
+        ),
+        Step(
+            "s4",
+            "Run ruff, black, mypy, pytest and the skill loader",
+            "dev.check",
+            dict(where),
+            ["s3"],
+            repair_to="s2",
+            repairs_left=DEV_REPAIRS,
+        ),
+        Step(
+            "s5",
+            "Review the change against Vulcan's rules",
+            ASK,
+            {"task": DEV_REVIEW.replace("{{code}}", "{{s2}}").replace("{{checks}}", "{{s4}}")},
+            ["s4"],
+            agent="tester",
+        ),
+        Step(
+            "s6",
+            "Commit on the sandbox branch",
+            "dev.commit",
+            dict(where, message=f"Add a skill: {goal}"[:200]),
+            ["s5"],
+        ),
+        Step(
+            "s7",
+            "Write the pull request description",
+            ASK,
+            {
+                "task": f"Write a short pull request description for this change to Vulcan. "
+                f"Goal: {goal}\n\nCommit:\n{{{{s6}}}}\n\nReview notes:\n{{{{s5}}}}\n\n"
+                "Use Markdown with a title line, a Summary section and a Test plan section."
+            },
+            ["s6"],
+            agent="writer",
+        ),
+        Step("s8", "Save the pull request text", "dev.pr", dict(where, text="{{s7}}"), ["s7"]),
+    ]
+
+
 def describe_plan(workflow: Workflow) -> str:
     """The plan as a short numbered list, for the chat reply."""
     position = {s.step_id: i for i, s in enumerate(workflow.steps, start=1)}
@@ -411,7 +505,7 @@ class AgentAsker:
                 "reviews what you write before anyone uses it. Reply with your work only.",
                 messages=[{"role": "user", "content": task}],
                 temperature=0.3,
-                max_tokens=ASK_MAX_TOKENS,
+                max_tokens=persona.max_tokens or ASK_MAX_TOKENS,
                 think=self.think,
             )
         )
@@ -598,7 +692,7 @@ class WorkflowCoordinator:
                         edited = text is not None and text != step.output
                         step.status = DONE
                         step.output = (text if text is not None else step.output or "")[
-                            :MAX_OUTPUT_CHARS
+                            :ASK_MAX_CHARS
                         ]
                         wf.note(
                             f"You approved step {step.step_id}"
@@ -722,7 +816,7 @@ class WorkflowCoordinator:
                 step.finished_at = time.time()
                 if ok and step.capability == ASK:
                     # Nothing an agent writes is used until the user has reviewed it.
-                    step.status, step.output, step.error = REVIEW, text[:MAX_OUTPUT_CHARS], None
+                    step.status, step.output, step.error = REVIEW, text[:ASK_MAX_CHARS], None
                     wf.note(f"The {step.agent} agent finished step {step.step_id}; review it.")
                     if wf.status == RUNNING:
                         wf.status = REVIEW
@@ -731,6 +825,8 @@ class WorkflowCoordinator:
                 elif ok:
                     step.status, step.output, step.error = DONE, text[:MAX_OUTPUT_CHARS], None
                     wf.note(f"Step {step.step_id} done.")
+                elif status == "command_failed" and self._repair(wf, step, text):
+                    pass
                 elif status in ("error", "tool_error") and step.attempts <= AUTO_RETRIES:
                     step.status, step.error = PENDING, text
                     wf.note(f"Step {step.step_id} failed ({text}); trying it once more.")
@@ -743,6 +839,25 @@ class WorkflowCoordinator:
                         return
                 self._changed(wf)
 
+    def _repair(self, wf: Workflow, step: Step, failure: str) -> bool:
+        """Sends a failed check back to the agent step it names (repair_to) with the failure
+        as feedback, and queues the steps from there to this one again. False when the step
+        has no repair or none left."""
+        target = wf.step(step.repair_to) if step.repair_to else None
+        if target is None or step.repairs_left <= 0:
+            return False
+        step.repairs_left -= 1
+        first, last = wf.steps.index(target), wf.steps.index(step)
+        for s in wf.steps[first : last + 1]:
+            s.status, s.output, s.error, s.hint = PENDING, None, None, None
+            s.started_at = s.finished_at = None
+        target.feedback = failure[:MAX_OUTPUT_CHARS]
+        wf.note(
+            f"Step {step.step_id} failed; sending the errors back to step {target.step_id} "
+            f"({step.repairs_left} more tries after this one)."
+        )
+        return True
+
     def _execute(
         self, wf: Workflow, step: Step, arguments: dict[str, Any]
     ) -> tuple[bool, str, str]:
@@ -751,8 +866,14 @@ class WorkflowCoordinator:
         if step.capability == ASK:
             if self.ask is None or step.agent is None:
                 return False, "Agents can't run here.", "unimplemented"
+            task = str(arguments.get("task", ""))
+            if step.feedback:
+                task += (
+                    "\n\nYour last attempt failed these checks. Fix every problem and reply "
+                    "with your whole answer again:\n" + step.feedback
+                )
             try:
-                return True, self.ask(step.agent, str(arguments.get("task", ""))), "ok"
+                return True, self.ask(step.agent, task), "ok"
             except Exception as e:
                 return False, f"The {step.agent} agent couldn't do it: {e}", "error"
         payload = dict(arguments)

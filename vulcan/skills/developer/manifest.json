@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "name": "developer",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Lets agents build a new Vulcan skill in a sandbox copy of Vulcan's repository: say \"develop: <what the skill should do>\". Every step asks you first: copying the repo, writing files, running the checks (ruff, black, mypy, pytest), committing on the sandbox branch and writing the pull request text. Nothing is pushed or merged.",
+  "required_permissions": [
+    "dev.exec"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "dev.sandbox",
+    "dev.write",
+    "dev.check",
+    "dev.commit",
+    "dev.pr"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

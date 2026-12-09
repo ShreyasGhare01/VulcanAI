@@ -25,7 +25,18 @@ STEP_FIELDS = (
     "attempts",
     "started_at",
     "finished_at",
+    "repair_to",
+    "repairs_left",
+    "feedback",
 )
+
+# Step columns added after the first release, with their SQL types (added to older databases).
+ADDED_COLUMNS = {
+    "agent": "TEXT",
+    "repair_to": "TEXT",
+    "repairs_left": "INTEGER NOT NULL DEFAULT 0",
+    "feedback": "TEXT",
+}
 
 
 class WorkflowStore:
@@ -53,6 +64,9 @@ class WorkflowStore:
                     arguments TEXT NOT NULL,
                     depends_on TEXT NOT NULL,
                     agent TEXT,
+                    repair_to TEXT,
+                    repairs_left INTEGER NOT NULL DEFAULT 0,
+                    feedback TEXT,
                     status TEXT NOT NULL,
                     output TEXT,
                     error TEXT,
@@ -64,10 +78,12 @@ class WorkflowStore:
                     FOREIGN KEY (workflow_id) REFERENCES workflows (id) ON DELETE CASCADE
                 );
                 """)
-            # Migration: databases from before agents (Phase 6) have no agent column.
+            # Migration: older databases lack the columns added since (agents in Phase 6,
+            # self-repair in Phase 7).
             columns = {r["name"] for r in conn.execute("PRAGMA table_info(workflow_steps)")}
-            if "agent" not in columns:
-                conn.execute("ALTER TABLE workflow_steps ADD COLUMN agent TEXT")
+            for name, sql_type in ADDED_COLUMNS.items():
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE workflow_steps ADD COLUMN {name} {sql_type}")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

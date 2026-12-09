@@ -1053,7 +1053,8 @@ voice.checkAvailable().then((has) => {
       else voice.startListening();
     });
     if (has.wake) {
-      wakePhrase = has.wake_phrase || "the wake word";
+      const phrase = has.wake_phrase || "the wake word";
+      wakePhrase = phrase.charAt(0).toUpperCase() + phrase.slice(1); // "vulcan" -> "Vulcan"
       voiceUi.wakeLabel.textContent = `Wake word "${wakePhrase}"`;
       voiceUi.wakeRow.hidden = false;
       voiceUi.wake.addEventListener("click", () => setWake(!wakeOn));

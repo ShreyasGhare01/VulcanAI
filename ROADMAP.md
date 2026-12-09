@@ -222,9 +222,11 @@ Transition Vulcan from a conversational system into an actionable desktop tool. 
 ### Status
 ✅ Completed, in the browser HUD (`pip install -e .[voice]`): hands-free mic with voice activity
 detection, faster-whisper speech-to-text with live text while you speak, Piper read-aloud
-sentence by sentence as the reply streams, barge-in, and an optional wake word (openWakeWord's
-pretrained "hey jarvis", off by default; there is no custom "hey Vulcan" model, which isn't
-practical to train on this CPU). The audio dashboard is the HUD's Voice panel (mic state, level
+sentence by sentence as the reply streams, barge-in, and an optional wake word, off by default:
+"Vulcan", heard by transcribing the start of each burst of speech with Whisper `tiny.en`
+(openWakeWord's pretrained "hey jarvis" is still available as `VULCAN_VOICE_WAKE_ENGINE=openwakeword`;
+no custom openWakeWord "vulcan" model was trained). The "Vulcan" wake word hasn't been tried with
+a real microphone yet. The audio dashboard is the HUD's Voice panel (mic state, level
 meter, wake word switch, timings) instead of a PySide6 dock, since the PySide6 UI is being
 retired. Measured on this PC: speech started 365 ms after the model finished its turn (goal
 500 ms); the final transcript arrives about 1.3 s after you stop talking. Tested end to end in

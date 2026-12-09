@@ -37,9 +37,13 @@ window.VulcanVoice = (() => {
   };
 
   const WAKE = {
-    chunkMs: 80, // what openWakeWord works on
+    chunkMs: 80, // what the bridge's wake word engines work on
     windowMs: 8000, // after the phrase alone, how long to wait for the request
     earlyMs: 1500, // a phrase heard this soon before an utterance starts belongs to it
+    // The "Vulcan" engine answers only after it has turned the start of the speech into text,
+    // which can be after the utterance ended here: a dropped utterance is kept this long in case
+    // the phrase turns out to have been in it.
+    lateMs: 2500,
     backlogMs: 3000, // audio kept while the model loads, so a phrase said straight away counts
     retryMs: 3000,
   };
@@ -275,6 +279,7 @@ window.VulcanVoice = (() => {
     windowUntil: 0, // listening for a request without the phrase until then
     utteranceAwake: false, // the current utterance began inside the window
     utteranceWoke: false, // the phrase was heard during the current utterance
+    held: null, // { frames, whileSpeaking, at }: the last utterance dropped for want of the phrase
   };
 
   function setListenState(s) {
@@ -372,11 +377,17 @@ window.VulcanVoice = (() => {
     wake.utteranceAwake = false;
     wake.utteranceWoke = false;
     hooks.onPartial("");
-    // With the wake word on, speech without the phrase is dropped here, never transcribed.
+    // With the wake word on, speech without the phrase is dropped here, never transcribed
+    // (unless the phrase is heard in it within WAKE.lateMs: see onWakeWord).
     if (!wanted || voiced < ms(VAD.minSpeechMs)) {
+      wake.held =
+        !wanted && voiced >= ms(VAD.minSpeechMs)
+          ? { frames, whileSpeaking, at: performance.now() }
+          : null;
       setListenState(idleState());
       return;
     }
+    wake.held = null;
     transcribe(toPcm16(frames), whileSpeaking, woke);
   }
 
@@ -447,9 +458,23 @@ window.VulcanVoice = (() => {
     return echoed / heard.length >= 0.7;
   }
 
+  // Edit distance, for names Whisper spells its own way ("Vulkan", "Volcano").
+  function editDistance(a, b) {
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i];
+      for (let j = 1; j <= b.length; j++) {
+        row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = row;
+    }
+    return prev[b.length];
+  }
+
   // The request after the wake phrase: "Hey, Jarvis. What time is it?" -> "What time is it?"
   // Whisper may mishear the name, so a transcript starting with the phrase's first word ("hey")
-  // loses as many words as the phrase has.
+  // loses as many words as the phrase has. A one-word phrase ("vulcan") is also found, misspelt
+  // by up to two letters, among the first three words: "Hey Vulkan, what's the time?".
   function afterWakePhrase(text, phrase = available.wake_phrase) {
     const parts = words(phrase || "");
     if (!parts.length) return text.trim();
@@ -458,6 +483,12 @@ window.VulcanVoice = (() => {
     const m = exact.exec(text);
     if (m) return text.slice(m.index + m[0].length).trim();
     const tokens = text.trim().split(/\s+/);
+    if (parts.length === 1) {
+      const near = tokens
+        .slice(0, 3)
+        .findIndex((t) => (words(t)[0] || "").length > 2 && editDistance(words(t)[0], parts[0]) <= 2);
+      if (near >= 0) return tokens.slice(near + 1).join(" ").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    }
     if (tokens.length && words(tokens[0])[0] === parts[0]) {
       return tokens.slice(parts.length).join(" ").replace(/^[^\p{L}\p{N}]+/u, "").trim();
     }
@@ -512,7 +543,14 @@ window.VulcanVoice = (() => {
   function onWakeWord() {
     wake.heardAt = performance.now();
     wake.windowUntil = wake.heardAt + WAKE.windowMs;
-    if (mic.inUtterance) wake.utteranceWoke = true;
+    if (mic.inUtterance) {
+      wake.utteranceWoke = true;
+    } else if (wake.held && wake.heardAt - wake.held.at < WAKE.lateMs) {
+      // Heard in an utterance that already ended and was dropped: send it after all.
+      const { frames, whileSpeaking } = wake.held;
+      transcribe(toPcm16(frames), whileSpeaking, true);
+    }
+    wake.held = null;
     stopSpeaking(); // the phrase always interrupts Vulcan
     hooks.onWake();
     setListenState(idleState());
@@ -560,6 +598,7 @@ window.VulcanVoice = (() => {
     wake.ready = false;
     wake.chunk = [];
     wake.backlog = [];
+    wake.held = null;
     if (ws) ws.close();
   }
 

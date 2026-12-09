@@ -490,23 +490,32 @@ after the whole reply. To stop it, start talking (it stops straight away), or pr
 Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
 can still mishear itself.
 
-### The wake word ("hey jarvis")
+### The wake word ("Vulcan")
 
-In the Voice panel, switch **Wake word** on. The mic then stays open and listens only for the
-phrase "hey jarvis":
+In the Voice panel, switch **Wake word** on. It's off until you do. The mic then stays open and
+Vulcan answers only when you start with its name:
 
-- "Hey Jarvis, what's the time?" sends "what's the time?".
-- "Hey Jarvis" on its own gives you 8 seconds to say your request.
-- Anything said without the phrase is ignored and never turned into text.
-- Saying the phrase while Vulcan speaks interrupts it.
+- "Vulcan, what's the time?" sends "what's the time?". "Hey Vulcan, ..." works too.
+- "Vulcan" on its own gives you 8 seconds to say your request.
+- Anything that doesn't start with "Vulcan" is ignored and never sent.
+- Saying "Vulcan" while it speaks interrupts it.
 
-The listening happens on your PC and the audio isn't kept. The choice is saved and remembered
-next time. There is no "hey Vulcan" yet: training one isn't practical on a CPU. The "hey jarvis"
-model is licensed for non-commercial use only.
+How it listens: a quick loudness check spots when someone starts talking, and only then are the
+first two seconds turned into text by a tiny speech model (`tiny.en`, about 75 MB, downloaded the
+first time) to see if they start with "Vulcan". Silence costs next to no CPU. Each stretch of
+talking costs a fraction of a second of two CPU threads, so a TV or a conversation in the room
+keeps it busier. That check text is thrown away straight away: it isn't shown, saved or sent.
+Everything stays on your PC, and the choice is remembered next time.
+
+It answers a moment after you say the name (roughly a third of a second on a laptop CPU), and
+some names that sound alike, such as "Vulkan" or "volcano", also count. To use another word, set
+`VULCAN_VOICE_WAKE_WORD`. To use the older "hey jarvis" detector instead (quicker and lighter,
+but only for phrases it has a model of, and licensed for non-commercial use only), set
+`VULCAN_VOICE_WAKE_ENGINE=openwakeword`. See [Settings](#16-settings).
 
 ### The Voice panel
 
-- **Mic state**: `MIC OFF`, `MIC MUTED`, `SAY "HEY JARVIS"`, `LISTENING`, `HEARING YOU`,
+- **Mic state**: `MIC OFF`, `MIC MUTED`, `SAY "VULCAN"`, `LISTENING`, `HEARING YOU`,
   `TRANSCRIBING`, or `CLICK TO START MIC` when the browser needs a click on the page before it
   allows audio.
 - **Level meter**: how loud the mic is. The mark shows where sound starts counting as speech.
@@ -702,8 +711,11 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_VOICE_TTS_VOICE` | `en_GB-alan-medium` | The Piper voice that reads replies. Others download on first use. |
 | `VULCAN_VOICE_TTS_THREADS` | `4` | CPU threads for reading aloud. |
 | `VULCAN_VOICE_VOICES_DIR` | `<workspace>\voices` | Where voice models are kept. |
-| `VULCAN_VOICE_WAKE_MODEL` | `hey_jarvis_v0.1` | The wake word model, or the path to your own `.onnx` model. |
-| `VULCAN_VOICE_WAKE_THRESHOLD` | `0.5` | How sure (0 to 1) it must be that it heard the wake word. Raise it if it wakes by mistake. |
+| `VULCAN_VOICE_WAKE_ENGINE` | `whisper` | How the wake word is heard: `whisper` (any word, see `VULCAN_VOICE_WAKE_WORD`) or `openwakeword` (a wake word model, see `VULCAN_VOICE_WAKE_MODEL`). |
+| `VULCAN_VOICE_WAKE_WORD` | `vulcan` | The wake word for the `whisper` engine. |
+| `VULCAN_VOICE_WAKE_STT_MODEL` | `tiny.en` | The speech model the `whisper` engine listens with. |
+| `VULCAN_VOICE_WAKE_MODEL` | `hey_jarvis_v0.1` | For the `openwakeword` engine: the wake word model, or the path to your own `.onnx` model. |
+| `VULCAN_VOICE_WAKE_THRESHOLD` | `0.5` | For the `openwakeword` engine: how sure (0 to 1) it must be that it heard the wake word. Raise it if it wakes by mistake. |
 
 Paths starting with `./` are relative to the folder you start Vulcan from, which is why you
 should always start it from the repository folder.
@@ -803,8 +815,11 @@ page. Click anywhere on the HUD.
 
 **Vulcan keeps hearing itself.** Use headphones, or turn **Voice** off while using the **Mic**.
 
-**The wake word triggers by mistake, or never.** Raise or lower `VULCAN_VOICE_WAKE_THRESHOLD`
-(default 0.5) and restart.
+**The wake word triggers by mistake, or never.** Say "Vulcan" first, clearly, then your request.
+If it still misses, check the level meter in the Voice panel moves past its mark when you talk.
+If something else keeps waking it, pick a less common word with `VULCAN_VOICE_WAKE_WORD` and
+restart. With `VULCAN_VOICE_WAKE_ENGINE=openwakeword`, raise or lower
+`VULCAN_VOICE_WAKE_THRESHOLD` (default 0.5) instead.
 
 **Tests fail with "no Qt platform plugin could be initialized".** Set
 `$env:QT_QPA_PLATFORM="offscreen"` before `pytest`, and keep the project at a short path such as

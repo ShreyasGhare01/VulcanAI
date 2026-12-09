@@ -39,7 +39,7 @@ Current AI assistants suffer from fundamental architectural limitations:
 ### The Vulcan Solution
 
 Vulcan addresses these problems directly by introducing a formal **Cognitive Architecture**:
-*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and capability routing. (Skills declare their permissions in their manifests, and the backend enforces them: every skill starts disabled until you switch it on in the HUD toolbox, and only read-only permissions run without asking. Anything consequential, such as writes, deletes, shell or network, asks for your approval in the HUD every time it runs, and is denied if you don't answer within 60 seconds. Seven skills ship today: `filesystem` reads files inside the workspace folder; `filewriter` creates or appends to them there, asking each time; `git` shows status, log and branches of repositories you list in `VULCAN_GIT_REPOS`, read-only; `terminal` runs a shell command in the workspace folder, asking each time; `websearch` opens a Google search in Chrome, asking each time (Vulcan doesn't read the results); and `screen` reads the window in front of you and explains it when you say "read my screen" (or press **Screen** in the HUD), asking each time. It reads the window's text with the OCR built into Windows, so it's free and stays on your PC; see `vulcan/skills/screen/README.md`. And `vaultwriter` adds text to a note in your Obsidian vault, asking each time, never changing or deleting what's there, and checking each write. Besides fixed phrases, the model can pick a tool of an enabled skill itself, in the same single model call; by default every tool it picks asks you first, and a "Let Vulcan pick tools" switch in the toolbox, saved with the workspace, lets the read-only ones run without asking. To add a skill, drop a folder with a `manifest.json` and its code into `vulcan/skills/`; the manifest's `entry_point` names the function that builds it, and it starts disabled like the rest.)
+*   A **Unified Cognitive Loop** that guarantees every interaction passes through structured context gathering, deterministic planning checks, and capability routing. (Skills declare their permissions in their manifests, and the backend enforces them: every skill starts disabled until you switch it on in the HUD toolbox, and only read-only permissions run without asking. Anything consequential, such as writes, deletes, shell or network, asks for your approval in the HUD every time it runs, and is denied if you don't answer within 60 seconds. Eight skills ship today: `filesystem` reads files inside the workspace folder; `filewriter` creates or appends to them there, asking each time; `git` shows status, log and branches of repositories you list in `VULCAN_GIT_REPOS`, read-only; `terminal` runs a shell command in the workspace folder, asking each time; `websearch` opens a Google search in Chrome, asking each time (Vulcan doesn't read the results); and `screen` reads the window in front of you and explains it when you say "read my screen" (or press **Screen** in the HUD), asking each time. It reads the window's text with the OCR built into Windows, so it's free and stays on your PC; see `vulcan/skills/screen/README.md`. And `vaultwriter` adds text to a note in your Obsidian vault, asking each time, never changing or deleting what's there, and checking each write. And `developer` lets agents build a new skill in a sandbox copy of the repository (`develop: <goal>`), asking before every step and never pushing or merging. Besides fixed phrases, the model can pick a tool of an enabled skill itself, in the same single model call; by default every tool it picks asks you first, and a "Let Vulcan pick tools" switch in the toolbox, saved with the workspace, lets the read-only ones run without asking. To add a skill, drop a folder with a `manifest.json` and its code into `vulcan/skills/`; the manifest's `entry_point` names the function that builds it, and it starts disabled like the rest.)
 *   A **Multi-Domain Memory Manager** that separates short-term working state from permanent knowledge, historical logs, and the user’s personal Obsidian-backed notebook. (Every 10 saved turns, a background model call folds them into a short summary of past conversations, which goes into every prompt, so Vulcan keeps the thread after a restart.)
 *   A **Decoupled Messaging Infrastructure** using an asynchronous Event Bus for system-wide notifications and a synchronous Command Bus for strict instruction-handler routing.
 *   A **Local-First Ecosystem** built on open technologies like Ollama and PySide6, ensuring complete offline availability, deterministic latency, and rock-solid privacy.
@@ -137,7 +137,7 @@ The development of Vulcan is organized into consecutive, highly-structured phase
 *   **Phase 1 — Cognitive Core** |  ✅ Completed
 *   **Phase 2 — Memory & Context** |  ✅ Completed
 *   **Phase 3 — Skills & Capability Framework** |  ✅ Completed
-*   **Phase 4 — Voice Interface** |  ✅ Completed (local voice in the browser HUD: `pip install -e .[voice]`)
+*   **Phase 4 — Voice Interface** |  ✅ Completed (local voice in the browser HUD: `pip install -e .[voice]`; say "Vulcan" to wake it, heard by a tiny local Whisper model, or train your own openWakeWord model)
 *   **Phase 5 — Planning & Workflows** |  ✅ Completed ("plan: <goal>" plans steps in one model call; they run in the background with the HUD's Workflows panel)
 *   **Phase 6 — Multi-Agent System** |  ✅ Completed ("delegate: <goal>" gives the steps to Researcher, Coder, Tech Writer and Tester agents; you review what each writes)
 *   **Phase 7 — Development Agent** |  ✅ Completed ("develop: <goal>" has the agents build a new skill in a sandbox clone; checks, self-repair, Claude's final inspection, a commit and a pull request file; nothing is pushed or merged)
@@ -155,15 +155,20 @@ The Vulcan codebase is contained under a single, unified root namespace, with ea
 ```
 vulcan/
 ├── app.py         # build_core(): the composition shared by the desktop app and the bridge
-├── agents/        # Abstract agent models, lifecycle controllers, and tool specifications
-├── bridge/        # FastAPI + WebSocket bridge for the browser HUD (run: python -m vulcan.server)
+├── server.py      # python -m vulcan.server: starts the bridge and the HUD (--background: no window)
+├── startup.py     # python -m vulcan.startup install|remove|open: start with Windows, open the HUD
+├── tray.py        # Optional tray icon for background mode (pip install -e .[tray])
+├── wake_verifier.py # python -m vulcan.wake_verifier: teach a trained wake word model your voice
+├── main.py        # python -m vulcan.main: the older PySide6 window
+├── agents/        # Agent personas (agents/personas/), skill loading, and tool specifications
+├── bridge/        # FastAPI + WebSocket bridge, read-only /hud/* data routes, voice routes and the HUD in static/
 ├── cognition/     # Cognitive Core: session manager, prompt builders, planners, and cognitive routers
 ├── config/        # Layered configuration loaders with environment overrides and validation
 ├── core/          # Composition root: service container, command bus, event bus, registry loaders
 ├── events/        # Structured, schema-validated Pydantic models for system events
 ├── memory/        # Multi-domain memory contracts, SQLite relational stores, and Vector wrappers
 ├── services/      # Concrete infrastructure providers (e.g., local Ollama httpx adapters, ChromaDB clients)
-├── skills/        # First-party capability modules (e.g., local filesystem access)
+├── skills/        # Skill packages: manifest.json + code, each starting disabled
 ├── ui/            # Presentation Layer: PySide6 window (being retired in favour of the browser HUD)
 └── utils/         # Structured Loguru utility loggers and helper functions
 ```
@@ -192,6 +197,8 @@ Our engineering stack is chosen strictly for local performance, extreme reliabil
 *   **Relational Storage:** SQLite (accessed via the standard library `sqlite3` directly to ensure zero dependency overhead and strict query control) for the memory catalog, the retry queue for memory extraction and the saved chat transcript. A Life Log records what Vulcan did and decided (capabilities run or refused, skills switched on or off, memories saved) in SQLite and as `LifeLog/Life_Log_Timeline.md` in Vulcan's own memory vault.
 *   **Vector Database:** ChromaDB to store and retrieve semantic knowledge representations and contextual embeddings locally.
 *   **Personal notes as knowledge (optional):** set `VULCAN_KNOWLEDGE_VAULT_PATH` to an Obsidian vault and Vulcan indexes its Markdown notes in ChromaDB in the background (notes added, edited or deleted while it runs are picked up within a minute). Each chat reply gets at most 3 short snippets that are relevant enough, or none. The vault is only read, never written; `.obsidian/`, `.git/`, `.trash/` and other hidden folders are skipped. Off when unset. The HUD shows how many notes a reply used.
+*   **Voice (optional):** `pip install -e .[voice]` adds faster-whisper for speech-to-text and Piper for reading replies aloud, both on the CPU. The wake word "Vulcan" is heard by a tiny Whisper model that checks the first two seconds of each burst of speech; every transcription is hinted to spell "Vulcan" right. You can instead train an openWakeWord model of "Vulcan" on the free Google Colab notebook and teach it your voice with `python -m vulcan.wake_verifier` (see the [manual](MANUAL.md#a-trained-vulcan-model-optional)). No audio leaves your PC.
+*   **System figures:** psutil reads CPU, RAM and disk for the HUD's System Monitor, only while that tab is open.
 *   **Data Validation:** Pydantic for strong typing, compile-time and runtime model checking, and declarative schemas.
 *   **Static Quality & Linting:** Ruff, Black, and MyPy to guarantee consistent styling, eliminate dead code, and enforce comprehensive static typing across all modules.
 *   **Verification:** Pytest and Pytest-Qt to provide thorough unit, integration, and mock graphical testing.
@@ -240,6 +247,7 @@ Vulcan is built on the shoulders of the extraordinary open-source software and a
 *   **PySide6:** Bringing powerful, responsive native desktop visual structures to python.
 *   **Ollama & Qwen Teams:** Enabling robust, offline, high-speed LLM reasoning on developer workstation hardware.
 *   **Pydantic:** Raising the standard for type safety and runtime schema checking.
+*   **FastAPI, faster-whisper, Piper & openWakeWord:** The local bridge and the voice that runs on a CPU.
 *   **ChromaDB & SQLite:** Providing light-weight, reliable semantic and relational persistence.
 *   **The Open-Source Testing Stack:** Pytest, Pytest-Qt, Ruff, Black, and MyPy for maintaining elite engineering standards.
 *   **The Global AI Community:** Empowering independent developers to build local-first, privacy-respecting cognitive systems.

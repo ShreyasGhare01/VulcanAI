@@ -120,6 +120,14 @@ pip install -e .[voice]
 This adds about 400 MB to `.venv` (under a minute to install). The speech models download on
 first use (about 280 MB). See [Voice](#11-voice).
 
+**Optional: tray icon.** For a taskbar icon when Vulcan runs in the background:
+
+```powershell
+pip install -e .[tray]
+```
+
+See [Running in the background](#15-running-in-the-background).
+
 **6. Optional: check everything works.**
 
 ```powershell
@@ -435,7 +443,7 @@ phrases when you know what you want.
 
 ## 7. Skills and permissions
 
-A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Seven come with it:
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eight come with it:
 
 | Skill | Permission | Asks each time? | What it does |
 |---|---|---|---|
@@ -446,6 +454,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Sev
 | `websearch` | `web.open` | Yes | Opens a Google search in Chrome (or your default browser). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+| `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
 The rules, enforced by the server whatever sends the request:
 
@@ -902,7 +911,7 @@ With the default settings, started from the repository folder:
 | `vulcan\workspace\voice_settings.json` | Whether the wake word is on. |
 | `vulcan\workspace\voices\` | Piper and wake word models. |
 | `vulcan\workspace\` (everything else) | Files you read, write or run commands in with the skills. |
-| `vulcan\workspacegents\` | Agents' files, one folder per workflow; `develop:` sandboxes and their `PULL_REQUEST.md`. |
+| `vulcan\workspace\agents\` | Agents' files, one folder per workflow; `develop:` sandboxes and their `PULL_REQUEST.md`. |
 | `vulcan\workspace\persona_notes.json` | Lessons you applied in Reflection, and dismissed suggestions. |
 | `vulcan\workspace\server.log` | Output of Vulcan running with `--background`. |
 | `%USERPROFILE%\.vulcan\obsidian_vault\` | Vulcan's own memory notes, including `LifeLog\Life_Log_Timeline.md` and reflection reports in `Reflections\`. |

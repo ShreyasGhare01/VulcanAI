@@ -174,6 +174,7 @@ vulcan/
 
 Vulcan enforces a rigorous documentation hierarchy located in `docs/architecture/`. Contributors are expected to read and adhere to these documents before proposing changes:
 
+*   **[User Manual](MANUAL.md):** How to install, run and use Vulcan on Windows: setup from a fresh clone, the HUD panel by panel, skills and approvals, memory, the Obsidian vault, voice, settings and troubleshooting.
 *   **[The Constitution](docs/architecture/Constitution.md):** The supreme philosophical and ethical law of Vulcan. Every future feature, capability registration, and user-agent interaction must conform strictly to these core values.
 *   **[Vulcan Architecture Specification (VAS)](docs/architecture/Vulcan_Architecture_Specification.md):** The single authoritative source of truth for architectural requirements, packages, threading boundaries, and software interfaces.
 *   **[Architecture Decision Records (ADRs)](docs/architecture/adr/):** A chronological collection of design documents recording key design choices, options weighed, tradeoffs made, and future architectural consequences.

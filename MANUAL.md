@@ -1,0 +1,674 @@
+# VulcanAI User Manual
+
+How to install, run and use Vulcan on a Windows PC. This manual describes what works on `main`
+today (Phases 0 to 4 of the [ROADMAP](ROADMAP.md)). For the design behind it, see the
+[README](README.md) and `docs/architecture/`.
+
+Contents
+
+1. [What Vulcan is](#1-what-vulcan-is)
+2. [What you need](#2-what-you-need)
+3. [Install from a fresh clone](#3-install-from-a-fresh-clone)
+4. [First run](#4-first-run)
+5. [The HUD, panel by panel](#5-the-hud-panel-by-panel)
+6. [Talking to Vulcan](#6-talking-to-vulcan)
+7. [Skills and permissions](#7-skills-and-permissions)
+8. [Memory, chat history and the Life Log](#8-memory-chat-history-and-the-life-log)
+9. [Your Obsidian vault](#9-your-obsidian-vault)
+10. [Asking Claude](#10-asking-claude)
+11. [Voice](#11-voice)
+12. [Settings](#12-settings)
+13. [Where Vulcan keeps its files](#13-where-vulcan-keeps-its-files)
+14. [Privacy: what leaves your PC](#14-privacy-what-leaves-your-pc)
+15. [Troubleshooting](#15-troubleshooting)
+16. [For developers](#16-for-developers)
+
+---
+
+## 1. What Vulcan is
+
+Vulcan is a personal assistant that runs on your own PC. It answers with a local language model
+(Qwen3 4B, through Ollama), remembers what you tell it, can use a few tools you switch on, and
+can listen and speak. Nothing it does needs an internet connection once the models are
+downloaded, and it makes no paid API calls.
+
+You use it through the **HUD**, a red-and-black page in your browser served by a small local
+server (`python -m vulcan.server`). The server only listens on `127.0.0.1`, so no other machine
+can reach it.
+
+A few things to expect:
+
+- It runs on the CPU. A short reply usually starts in a few seconds; a long one can take a
+  minute. Every message costs exactly one model call.
+- It is careful by default. Every tool starts switched off, and anything that writes, runs a
+  command, opens a web page or reads your screen asks you first, every time.
+- For hard questions it doesn't call a bigger model. The **Claude** button prepares your
+  question with what Vulcan knows, and you paste it into claude.ai yourself.
+
+## 2. What you need
+
+| What | Notes |
+|---|---|
+| Windows 10 or 11 | Vulcan is developed and tested on Windows 11. The screen-reading skill is Windows only; the rest also runs elsewhere. |
+| A CPU with 4+ cores and 8 GB+ RAM | No GPU needed. The model takes about 2.5 GB of RAM while it runs. |
+| About 5 GB of free disk | 2.5 GB for the model, about 1.2 GB for Python packages, about 0.6 GB more for voice. |
+| [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
+| [Ollama](https://ollama.com/download) | Runs the language model. |
+| [Git](https://git-scm.com/download/win) | To clone the repository. The `git` skill also uses it. |
+| A Chromium-based browser (Chrome or Edge) | For the HUD. Chrome is also what the `websearch` skill opens. |
+| Optional: a microphone and headphones | For voice. Headphones stop Vulcan from hearing itself. |
+
+## 3. Install from a fresh clone
+
+Open PowerShell and run these one at a time.
+
+**1. Get the code.** Keep it at a short path: Qt (used by the tests and the old desktop window)
+fails to load when the path to `.venv` gets too long.
+
+```powershell
+git clone https://github.com/ShreyasGhare01/VulcanAI.git C:\dev\VulcanAI
+```
+
+```powershell
+cd C:\dev\VulcanAI
+```
+
+**2. Make a virtual environment and activate it.**
+
+```powershell
+py -m venv .venv
+```
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+If PowerShell refuses to run the activation script, allow local scripts for your user once
+(`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`) and try again. Your prompt starts with
+`(.venv)` when it worked. From here on, `python` means the one inside `.venv`.
+
+**3. Install Vulcan.** `[dev]` adds the test and lint tools; leave it out if you only want to use
+Vulcan.
+
+```powershell
+pip install -e .[dev]
+```
+
+This took about 2 minutes on the development laptop and makes `.venv` about 1.2 GB.
+
+**4. Get the model.** Start Ollama (from the Start menu, or `ollama serve` in another window),
+then pull the default model:
+
+```powershell
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+```
+
+Use this exact tag. The plain `qwen3:4b` tag is a "thinking" build that reasons for minutes
+before answering on a CPU, so replies time out. To use another model, see
+[Settings](#12-settings).
+
+**5. Optional: voice.** For talking to Vulcan and hearing it answer:
+
+```powershell
+pip install -e .[voice]
+```
+
+This adds about 400 MB to `.venv` (under a minute to install). The speech models download on
+first use (about 280 MB). See [Voice](#11-voice).
+
+**6. Optional: check everything works.**
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"; pytest tests/
+```
+
+Every test should pass (a couple are skipped on purpose). They don't need Ollama, and take
+about a minute.
+
+## 4. First run
+
+Make sure Ollama is running, then, from the repository folder with `.venv` active:
+
+```powershell
+python -m vulcan.server
+```
+
+Always start Vulcan from the repository folder: its data folder (`vulcan\workspace`) is found
+relative to where you start it.
+
+The server prints a link and opens it in your browser:
+
+```
+Vulcan HUD: http://127.0.0.1:8765/?token=...
+(This link signs your browser in. Keep it private.)
+```
+
+That link signs your browser in. It sets a cookie that lasts 30 days and then sends you to
+http://127.0.0.1:8765, which is the address to use from then on. The token is kept in
+`vulcan\workspace\bridge_token` and stays the same across restarts, so the same link keeps
+working. If a browser shows "LOCKED - OPEN THE LINK VULCAN PRINTED", open the printed link
+again.
+
+On the very first start Vulcan also sets up its memory folders and downloads a small model that
+its search index uses to compare texts (about 80 MB, once). Give it a minute.
+
+Type a message and press **Enter**. The core in the middle shows **FORGING** with a timer while
+the model works on its first word, then the reply streams in. The first reply after starting
+Ollama is the slowest, because Ollama has to load the model into memory first: on the
+development laptop (an i5-12450H, no GPU) the first one-sentence reply of a fresh setup took 19
+seconds to start and 22 seconds in all. A message sent right after a reply can also wait a few
+seconds while Vulcan saves memories from the last one.
+
+To stop Vulcan, press **Ctrl+C** in its window. It waits for the last reply's memory work to
+finish before it exits. Closing the browser tab doesn't stop the server.
+
+### Trying it without touching your real memory
+
+To experiment with a clean slate, point Vulcan's data at a temporary folder before starting it.
+These settings last only for that PowerShell window:
+
+```powershell
+$env:VULCAN_APP_WORKSPACE_DIR="$env:TEMP\vulcan-try"
+$env:VULCAN_SQLITE_DB_PATH="$env:TEMP\vulcan-try\vulcan.db"
+$env:VULCAN_CHROMA_PERSIST_DIRECTORY="$env:TEMP\vulcan-try\chroma"
+$env:VULCAN_OBSIDIAN_VAULT_PATH="$env:TEMP\vulcan-try\vault"
+$env:VULCAN_BRIDGE_PORT="8766"
+python -m vulcan.server
+```
+
+A different port lets it run next to your normal Vulcan. It has its own token, so open the link
+it prints. Browsers share cookies between ports, so signing in to one signs the other out: open
+the other one's link again when you go back to it.
+
+## 5. The HUD, panel by panel
+
+The HUD has a top bar, a column of panels on the left, and the conversation on the right.
+
+### Top bar
+
+- **VULCAN / FORGE INTERFACE**: the name.
+- **Link status**: `LINKED` when the HUD is connected to the server, `CONNECTING`, `LINK LOST`
+  with a retry countdown while it reconnects on its own after the server stops, or `LOCKED` when the browser
+  isn't signed in.
+- **Clock**: your local time.
+
+### The core
+
+The ring in the middle shows what Vulcan is doing:
+
+| Label | Meaning |
+|---|---|
+| `STANDBY` | Ready. |
+| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up. |
+| `SPEAKING` | A reply is streaming in. |
+| `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
+| `OFFLINE` | Not connected to the server. |
+
+### Link panel
+
+- **Bridge**: whether the HUD is connected.
+- **Ollama**: `online` or `offline` (red). If it's offline, replies say "Local model
+  unavailable. Please verify Ollama is running."
+- **Model**: the model Vulcan uses.
+
+### Last reply panel
+
+Numbers for the latest reply:
+
+- **First token**: how long until the first word appeared.
+- **Total**: how long the whole reply took.
+- **Chunks**: how many pieces it streamed in.
+- **Recalled**: how many long-term memories were added to the prompt.
+- **Vault notes**: how many notes from your Obsidian vault were used (0 unless you
+  [connected one](#9-your-obsidian-vault)).
+
+### Queue panel
+
+- **Waiting**: your messages that haven't been answered yet.
+- **Memory retry**: past turns whose memory extraction failed (usually because Ollama was busy
+  or down) and will be retried, up to 3 times.
+
+### Session panel
+
+- **Messages**: messages sent from this page.
+- **Uptime**: how long this page has been connected.
+
+### Memory panel
+
+This panel and the Life Log refresh by themselves every 15 seconds. What Vulcan has stored (see [Memory](#8-memory-chat-history-and-the-life-log)):
+
+- **Memories**: long-term facts it has saved about you.
+- **Saved turns**: saved exchanges in the chat history.
+- **Database**: the size of its SQLite database.
+- **Search index**: memories in the search index (Chroma). `-` means the index isn't available
+  and memory search falls back to the database.
+- **Vault chunks**: pieces of your Obsidian vault that are indexed; `-` when that feature is off.
+- **Summary**: when the running summary of past conversations was last updated.
+
+### Life Log panel
+
+The latest 8 things Vulcan did or decided, newest first: tools run or refused, skills switched on
+or off, memories saved, screens read. See [the Life Log](#the-life-log).
+
+### Voice panel
+
+Only shown when voice is installed. See [Voice](#11-voice).
+
+### Toolbox panel
+
+Every skill Vulcan found, what it does, the permissions it declares, and an **ON/OFF** switch.
+At the top is the **Let Vulcan pick tools** switch. See [Skills and permissions](#7-skills-and-permissions).
+
+### Conversation
+
+Your messages (`YOU`), Vulcan's replies (`VULCAN`), approved or denied actions (`ACTION`) and
+Claude prompts (`FOR CLAUDE`). When you open the HUD, the latest 50 saved exchanges are shown
+again, dimmed, so you can see what was said before.
+
+### The message box and its buttons
+
+| Control | What it does |
+|---|---|
+| Message box | Type here. **Enter** sends; **Shift+Enter** starts a new line. |
+| **Mic** | Hands-free talking (voice only). |
+| **Voice** | Read replies aloud (voice only). |
+| **Claude** | Prepare your question for claude.ai. See [Asking Claude](#10-asking-claude). |
+| **Screen** | Read the window in front of you and explain it. Needs the `screen` skill switched on. |
+| **Send** | Send the message. |
+| **Esc** (key) | Stops Vulcan speaking, stops the mic, and denies an open approval pop-up. |
+
+### The approval pop-up
+
+When something needs your permission, a pop-up covers the HUD. It shows the action (for example
+`shell.run`), the permissions it needs, the exact arguments (the command, the file and its text,
+the search words), and a countdown. Read the arguments, then click **Approve** or **Deny**.
+
+If you don't answer within **60 seconds**, it's denied. It's also denied if no HUD is open, or
+if Vulcan shuts down while it waits. If **Vulcan picked this tool itself** appears, the model
+chose the tool rather than your exact words asking for it. The reply waits while the pop-up is
+open, and so does any message after it. The outcome is shown in the conversation as an `ACTION`
+line.
+
+## 6. Talking to Vulcan
+
+Most of the time, just type. Vulcan answers from the local model, using:
+
+- the recent messages of this conversation,
+- long-term memories that match what you said,
+- a short summary of past conversations,
+- up to 3 relevant snippets from your Obsidian vault, if you connected one.
+
+### Phrases that run a tool directly
+
+These start with fixed words and run a skill without asking the model, so they're quick. The
+skill has to be switched on in the toolbox first.
+
+| Say | Skill | What happens |
+|---|---|---|
+| `read file notes/plan.txt` | filesystem | Shows the file (from Vulcan's workspace folder). |
+| `write file notes/todo.md: buy milk` | filewriter | Creates the file, after you approve. Refused if it exists. |
+| `append to file notes/todo.md: call the bank` | filewriter | Adds a line at the end, after you approve. |
+| `git status`, `git log`, `git branches` (plus a repo's folder name if you listed several) | git | Shows the repository's state. |
+| `run command: dir` | terminal | Runs the command in the workspace folder, after you approve. |
+| `search the web for cast iron kilns` | websearch | Opens a Google search in Chrome, after you approve. |
+| `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
+| `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
+
+For these, the reply is the tool's output (for the screen, it's the model's explanation of the
+window's text).
+
+### Letting the model pick a tool
+
+You can also ask in plain words, for example "what does plan.txt say?". The model is offered the
+tools of the skills you switched on and can pick one. What happens next depends on the **Let
+Vulcan pick tools** switch:
+
+- **Off (the default):** every tool the model picks asks you first, even read-only ones.
+- **On:** read-only tools (reading a file, git status) run without asking. Everything else still
+  asks every time.
+
+Only one tool runs per reply, and the tool's output is the reply: the model doesn't see it and
+comment on it. A 4B model on a CPU picks tools less reliably than the fixed phrases, so use the
+phrases when you know what you want.
+
+## 7. Skills and permissions
+
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Seven come with it:
+
+| Skill | Permission | Asks each time? | What it does |
+|---|---|---|---|
+| `filesystem` | `filesystem.read` | No | Reads text files inside the workspace folder (first 4,000 characters). |
+| `git` | `git.read` | No | `status`, `log` (last 15 commits) and `branches` of repositories you list in `VULCAN_GIT_REPOS`. |
+| `filewriter` | `filesystem.write` | Yes | Creates or appends to text files in the workspace folder. Never overwrites or deletes. Up to 20,000 characters. |
+| `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
+| `websearch` | `web.open` | Yes | Opens a Google search in Chrome (or your default browser). Vulcan doesn't read the results. |
+| `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
+| `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+
+The rules, enforced by the server whatever sends the request:
+
+1. **Every skill starts off.** Switch one on in the HUD's toolbox. Your choices are saved in
+   `vulcan\workspace\toolbox.json` and survive a restart.
+2. **Only reading runs on its own.** A permission ending in `.read` runs once the skill is on.
+   Anything else (writing, running commands, opening web pages, reading the screen) shows the
+   approval pop-up every single time. There is no "always allow".
+3. **Files stay in the workspace.** `filesystem` and `filewriter` refuse absolute paths, `..`, and
+   links that lead outside the workspace folder, and `filewriter` refuses Vulcan's own files
+   (its database, `toolbox.json`, `bridge_token`).
+
+The `terminal` skill can do anything a command prompt can, once you approve. Read the command in
+the pop-up before you click **Approve**.
+
+### Reading your screen
+
+1. Switch on `screen` in the toolbox.
+2. Type a question (optional) and click **Screen**, or say `read my screen: <question>`.
+3. Click **Approve**, then switch to the window you want read within 3 seconds.
+4. Vulcan reads that one window (not the whole screen) and explains its text. If the HUD is
+   still in front, it says so and stops.
+
+The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect 10
+to 20 extra seconds before the reply starts, because the window's text goes into the prompt.
+
+### Adding a skill
+
+Drop a folder with a `manifest.json` and its code into `vulcan/skills/` and restart. The
+manifest's `entry_point` (for example `"skill:create_skill"`) names the function that builds it.
+A new skill starts off like the rest. Look at `vulcan/skills/git/` for a small example.
+
+## 8. Memory, chat history and the Life Log
+
+### What Vulcan remembers
+
+- **Chat history.** Every exchange is saved and shown again when you open the HUD (the latest
+  50). After a restart the model doesn't reread those exchanges; it carries on from long-term
+  memories and the summary.
+- **Long-term memories.** After each reply, Vulcan asks the model in the background what's
+  worth keeping ("Shreyas prefers VS Code") and saves it. Relevant memories are added to later
+  prompts. This happens after the reply, so it never slows the reply down, but a message sent
+  right after a reply may wait a moment for it.
+- **Conversation summary.** Every 10 saved exchanges, Vulcan folds them into a short running
+  summary that goes into every prompt. The latest few exchanges may not be in it yet.
+- **Memory retry.** If extraction fails (Ollama busy or down), the turn is retried later, up to 3
+  times. The **Memory retry** count in the Queue panel shows how many are waiting.
+
+The Memory panel shows how much is stored. There's no button to edit or delete memories in the
+HUD yet.
+
+### The Life Log
+
+A record of what Vulcan did and decided: tools run or refused, skills switched on or off,
+memories saved, screens read (with the window's title). The latest 8 entries are in the HUD; the
+whole log is in Vulcan's database and in `LifeLog\Life_Log_Timeline.md` in its memory folder
+(see [Where Vulcan keeps its files](#13-where-vulcan-keeps-its-files)).
+
+## 9. Your Obsidian vault
+
+Vulcan can use your own Obsidian vault in two ways. Both are off until you set
+`VULCAN_KNOWLEDGE_VAULT_PATH`.
+
+```powershell
+$env:VULCAN_KNOWLEDGE_VAULT_PATH="C:\Users\you\Documents\MyVault"
+python -m vulcan.server
+```
+
+**As knowledge for replies (read-only).** Vulcan indexes the vault's Markdown notes in the
+background when it starts, and checks for added, changed or deleted notes every minute. Each
+reply gets up to 3 short snippets that are relevant enough, or none. The **Vault notes** number
+in the Last reply panel shows how many were used, and **Vault chunks** in the Memory panel shows
+how much is indexed. Hidden folders such as `.obsidian`, `.git` and `.trash` are skipped. This
+never writes to the vault.
+
+**Adding to notes (`vaultwriter`).** With the `vaultwriter` skill switched on,
+`add to note Inbox.md: <text>` adds the text to the end of that note (or creates it), after you
+approve. It only adds; it never changes or deletes what's there.
+
+Two separate settings are easy to confuse:
+
+| Setting | What it is | Default |
+|---|---|---|
+| `VULCAN_KNOWLEDGE_VAULT_PATH` | **Your** vault. Read for knowledge, appended to only by `vaultwriter`. | off |
+| `VULCAN_OBSIDIAN_VAULT_PATH` | **Vulcan's own** memory folder, which it writes freely. | `~\.vulcan\obsidian_vault` |
+
+Never point `VULCAN_OBSIDIAN_VAULT_PATH` at your own vault: Vulcan would write its memory files
+into it. As a safeguard, Vulcan turns the knowledge feature off (and logs an error) if its own
+memory folder or search index sits inside the vault you name.
+
+## 10. Asking Claude
+
+For questions too hard for the local model, Vulcan can prepare a prompt for Claude. It never
+calls Claude itself.
+
+1. Type the question (or leave the box empty to use your last one) and click **Claude**.
+2. A `FOR CLAUDE` block appears with your question and, under "Context about me from my
+   personal assistant", the memories and vault snippets that match it. Read it: this is exactly what you'd be sharing.
+3. Click **Copy & open Claude**. The prompt is copied and claude.ai opens in a new tab. Paste it.
+
+Nothing leaves your PC until you paste it. Preparing the prompt makes no model call and isn't
+saved to the chat history.
+
+## 11. Voice
+
+Install it with `pip install -e .[voice]` and restart the server. The HUD then shows **Mic** and
+**Voice** buttons and a Voice panel. Speech is turned into text with faster-whisper and read
+aloud with Piper, both on your CPU. The browser's own speech features aren't used, because some
+send audio to the cloud.
+
+The first time you use voice, the models download (about 280 MB together: speech-to-text into
+`%USERPROFILE%\.cache\huggingface`, the reading voice into `vulcan\workspace\voices`, and the
+wake word model when you first switch it on). After that it works offline.
+
+### Talking (Mic)
+
+Click **Mic** once and allow the microphone when the browser asks. Then just talk. When you pause
+for about a second, what you said is turned into text and sent like a typed message. While you
+speak, a rough live transcript appears under the conversation. Click **Mic** again to stop.
+
+The final text usually arrives a little over a second after you stop talking.
+
+### Hearing replies (Voice)
+
+Click **Voice** to have replies read aloud. Speech starts after the first sentence is ready, not
+after the whole reply. To stop it, start talking (it stops straight away), or press **Esc**.
+
+Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
+can still mishear itself.
+
+### The wake word ("hey jarvis")
+
+In the Voice panel, switch **Wake word** on. The mic then stays open and listens only for the
+phrase "hey jarvis":
+
+- "Hey Jarvis, what's the time?" sends "what's the time?".
+- "Hey Jarvis" on its own gives you 8 seconds to say your request.
+- Anything said without the phrase is ignored and never turned into text.
+- Saying the phrase while Vulcan speaks interrupts it.
+
+The listening happens on your PC and the audio isn't kept. The choice is saved and remembered
+next time. There is no "hey Vulcan" yet: training one isn't practical on a CPU. The "hey jarvis"
+model is licensed for non-commercial use only.
+
+### The Voice panel
+
+- **Mic state**: `MIC OFF`, `MIC MUTED`, `SAY "HEY JARVIS"`, `LISTENING`, `HEARING YOU`,
+  `TRANSCRIBING`, or `CLICK TO START MIC` when the browser needs a click on the page before it
+  allows audio.
+- **Level meter**: how loud the mic is. The mark shows where sound starts counting as speech.
+- **Wake word** switch.
+- **Speech to text**: how long the last transcription took.
+- **Speech start**: how long from a reply's text being ready to its voice starting.
+
+Voice settings (models, voice, threads) are in [Settings](#12-settings).
+
+## 12. Settings
+
+Vulcan reads its settings from environment variables that start with `VULCAN_`. Set them in the
+PowerShell window before starting the server (they last until you close it):
+
+```powershell
+$env:VULCAN_GIT_REPOS="C:\dev\VulcanAI;C:\dev\other-project"
+python -m vulcan.server
+```
+
+To keep a setting for every new window, use `setx` once and open a new PowerShell window:
+
+```powershell
+setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
+```
+
+| Variable | Default | What it does |
+|---|---|---|
+| `VULCAN_MODEL_DEFAULT_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | The Ollama model for chat. Must be an instruct (non-thinking) model, and pulled with `ollama pull` first. |
+| `VULCAN_MODEL_OLLAMA_URL` | `http://localhost:11434` | Where Ollama is. |
+| `VULCAN_MODEL_TEMPERATURE` | `0.7` | How varied replies are. |
+| `VULCAN_MODEL_GENERATION_TIMEOUT_SECONDS` | `300` | How long a reply may take before it's given up. |
+| `VULCAN_MODEL_DISABLE_THINKING` | `true` | Asks Qwen3 to skip its reasoning pass. Leave it on for a CPU. |
+| `VULCAN_BRIDGE_PORT` | `8765` | The HUD's port. The server always listens on 127.0.0.1 only. |
+| `VULCAN_APP_WORKSPACE_DIR` | `./vulcan/workspace` | Vulcan's data folder, and the folder the file and terminal skills work in. |
+| `VULCAN_SQLITE_DB_PATH` | `./vulcan/workspace/vulcan.db` | The database (memories, chat history, Life Log). |
+| `VULCAN_CHROMA_PERSIST_DIRECTORY` | `./vulcan/workspace/chroma` | The search index. |
+| `VULCAN_OBSIDIAN_VAULT_PATH` | `~/.vulcan/obsidian_vault/` | Vulcan's own memory notes. Never your personal vault. |
+| `VULCAN_KNOWLEDGE_VAULT_PATH` | off | Your Obsidian vault, read for knowledge and used by `vaultwriter`. |
+| `VULCAN_GIT_REPOS` | none | Repositories the `git` skill may look at, separated by `;`. |
+| `VULCAN_LOGGING_LEVEL` | `INFO` | Log detail (`DEBUG`, `INFO`, `WARNING`). |
+| `VULCAN_LOGGING_LOG_FILE_PATH` | `./logs/vulcan.log` | The log file. |
+| `VULCAN_VOICE_STT_MODEL` | `base.en` | Speech-to-text model. `small.en` is more accurate and about 3 times slower. |
+| `VULCAN_VOICE_STT_LANGUAGE` | `en` | Spoken language, or empty to detect it. |
+| `VULCAN_VOICE_STT_THREADS` | `0` | CPU threads for speech-to-text (0 = its default). |
+| `VULCAN_VOICE_STT_PARTIAL_MODEL` | `tiny.en` | Model for the live transcript while you speak, or empty to turn it off. |
+| `VULCAN_VOICE_TTS_VOICE` | `en_GB-alan-medium` | The Piper voice that reads replies. Others download on first use. |
+| `VULCAN_VOICE_TTS_THREADS` | `4` | CPU threads for reading aloud. |
+| `VULCAN_VOICE_VOICES_DIR` | `<workspace>\voices` | Where voice models are kept. |
+| `VULCAN_VOICE_WAKE_MODEL` | `hey_jarvis_v0.1` | The wake word model, or the path to your own `.onnx` model. |
+| `VULCAN_VOICE_WAKE_THRESHOLD` | `0.5` | How sure (0 to 1) it must be that it heard the wake word. Raise it if it wakes by mistake. |
+
+Paths starting with `./` are relative to the folder you start Vulcan from, which is why you
+should always start it from the repository folder.
+
+## 13. Where Vulcan keeps its files
+
+With the default settings, started from the repository folder:
+
+| Where | What |
+|---|---|
+| `vulcan\workspace\vulcan.db` | Memories, chat history, conversation summary, Life Log. |
+| `vulcan\workspace\chroma\` | The search index for memories and your vault. |
+| `vulcan\workspace\toolbox.json` | Which skills are on, and "Let Vulcan pick tools". |
+| `vulcan\workspace\bridge_token` | The HUD sign-in token. Delete it to sign out every browser; a new one is made at the next start. |
+| `vulcan\workspace\voice_settings.json` | Whether the wake word is on. |
+| `vulcan\workspace\voices\` | Piper and wake word models. |
+| `vulcan\workspace\` (everything else) | Files you read, write or run commands in with the skills. |
+| `%USERPROFILE%\.vulcan\obsidian_vault\` | Vulcan's own memory notes, including `LifeLog\Life_Log_Timeline.md`. |
+| `logs\vulcan.log` | The server log. |
+| `%USERPROFILE%\.cache\` | Downloaded speech-to-text and search-index models. |
+
+To start over, stop the server and move `vulcan\workspace` and `%USERPROFILE%\.vulcan` somewhere
+else (or delete them if you're sure). Both are made again at the next start.
+
+## 14. Privacy: what leaves your PC
+
+Vulcan runs entirely on your machine. The only things that go out:
+
+- **One-time downloads:** the language model (through Ollama), the search index's text model,
+  and the voice models (from Hugging Face and GitHub).
+- **Web searches you approve:** the `websearch` skill opens Google with your search words in the
+  address. Don't search for anything private.
+- **What you paste into Claude:** the Claude button only prepares text; you decide whether to
+  paste it.
+
+Your chat, memories, screen text and voice audio stay on your PC. Audio is handled in memory and
+never saved.
+
+The HUD's sign-in token keeps out other programs and other user accounts that can't read your
+files. It doesn't protect against a program already running as you, which could read the token
+file.
+
+## 15. Troubleshooting
+
+**`python` opens the Microsoft Store, or "Python was not found".** Use `py` instead (for example
+`py -m venv .venv`), or activate `.venv` first; inside it, `python` works.
+
+**"cannot be loaded because running scripts is disabled on this system" when activating.** Run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
+
+**Replies say "Local model unavailable. Please verify Ollama is running."** Start Ollama (from the
+Start menu or `ollama serve`) and check it with `ollama list`. The Link panel shows Ollama as
+online once it's back; you don't need to restart Vulcan.
+
+**Replies time out, or take minutes.** Check you're using an instruct model: `ollama list` should
+show `qwen3:4b-instruct-2507-q4_K_M`, and `VULCAN_MODEL_DEFAULT_MODEL` should be unset or name an
+instruct build. The plain `qwen3:4b` is a thinking model and is far too slow on a CPU. Also close
+other heavy programs; the first reply after starting Ollama includes loading the model.
+
+**Replies end in "Ollama stream returned status code 404".** Ollama is running but doesn't have
+the model Vulcan asked for. Pull it (`ollama pull qwen3:4b-instruct-2507-q4_K_M`), or fix
+`VULCAN_MODEL_DEFAULT_MODEL` so it names a model `ollama list` shows.
+
+**The HUD says "LOCKED - OPEN THE LINK VULCAN PRINTED".** Your browser isn't signed in (a new
+browser, cleared cookies, a deleted `bridge_token`, or a different workspace). Open the link from
+the server window again.
+
+**The HUD says "LINK LOST" or "OFFLINE".** The server stopped. Start it again; the HUD reconnects
+by itself.
+
+**"address already in use" or error 10048 when starting.** Another Vulcan (or another program)
+is using port 8765. Stop the other one, or start this one with a different
+`VULCAN_BRIDGE_PORT`.
+
+**A skill does nothing, or says it's disabled.** Switch it on in the Toolbox panel. For `git`,
+also set `VULCAN_GIT_REPOS`. For `vaultwriter`, set `VULCAN_KNOWLEDGE_VAULT_PATH`.
+
+**An action was denied though I didn't click Deny.** Approvals time out after 60 seconds, and are
+denied when no HUD is open. Keep the HUD open and answer the pop-up.
+
+**"Vault notes" is always 0.** Check `VULCAN_KNOWLEDGE_VAULT_PATH` points at a folder that
+exists, and look at the Memory panel's **Vault chunks**: indexing a large vault takes a while
+after start. If the server log says the vault "overlaps" a folder Vulcan writes to, move
+Vulcan's memory folder or index out of the vault.
+
+**Read my screen says the HUD is in front.** After approving, switch to the window you want read
+within 3 seconds.
+
+**The Mic and Voice buttons don't appear.** Install the voice extra (`pip install -e .[voice]`)
+in the same `.venv` and restart the server.
+
+**The mic shows "CLICK TO START MIC".** Browsers only allow audio after you interact with the
+page. Click anywhere on the HUD.
+
+**Vulcan keeps hearing itself.** Use headphones, or turn **Voice** off while using the **Mic**.
+
+**The wake word triggers by mistake, or never.** Raise or lower `VULCAN_VOICE_WAKE_THRESHOLD`
+(default 0.5) and restart.
+
+**Tests fail with "no Qt platform plugin could be initialized".** Set
+`$env:QT_QPA_PLATFORM="offscreen"` before `pytest`, and keep the project at a short path such as
+`C:\dev\VulcanAI`.
+
+**Where are the details of an error?** In `logs\vulcan.log`, and in the server window.
+
+## 16. For developers
+
+The project's working guide is [CLAUDE.md](CLAUDE.md), and contributor setup is in
+[docs/setup_guide.md](docs/setup_guide.md). The checks to run before calling a change done:
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"; pytest tests/
+```
+
+```powershell
+ruff check vulcan/ tests/
+```
+
+```powershell
+black --check vulcan/ tests/
+```
+
+```powershell
+mypy vulcan/
+```
+
+The HUD's messages to and from the server are documented in
+[docs/architecture/bridge_protocol.md](docs/architecture/bridge_protocol.md).
+
+The older PySide6 desktop window still starts with `python -m vulcan.main`. It's being retired:
+it has no toolbox, approvals or voice, and doesn't stream replies. Use the HUD.

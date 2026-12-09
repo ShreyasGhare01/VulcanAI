@@ -23,7 +23,7 @@ def setup_logger(config: LoggingConfig) -> None:
         sys.stderr,
         level=config.level,
         format=log_format,
-        colorize=True,
+        colorize=None,  # colors in a console, plain text in a file (--background)
         enqueue=True,
     )
 

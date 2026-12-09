@@ -468,7 +468,28 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
 ## Phase 9 — AI Operating System
 
 ### Status
-⬜ Planned
+🟡 Partly done. These parts fit the rules (local only, CPU only, your approval for actions):
+- **Running in the background:** `python -m vulcan.server --background` starts Vulcan with no
+  browser window. Its output goes to `<workspace>/server.log`. `python -m vulcan.startup
+  install` adds `Vulcan.cmd` to your Windows Startup folder, so Vulcan starts windowless
+  (pythonw) when you sign in; `remove` takes it out, and `open` opens the HUD of the running
+  Vulcan. Nothing is installed until you run `install` yourself.
+- **Idle footprint, measured on this PC:** about 113 MB of memory and about 50 ms of CPU per
+  30 s while idle. That's Vulcan only; Ollama's model is a separate process.
+- **Folder watching:** set `VULCAN_WATCH_FOLDERS` (folders separated by `;`) and every 30 s
+  (`VULCAN_WATCH_INTERVAL_SECONDS`) Vulcan notes files added, changed or removed there in the
+  Life Log, for example "Files changed in Notes: added todo.md". It only compares file sizes
+  and times and never opens a file. It skips hidden and build folders and Vulcan's own files.
+  It's off by default.
+
+Left out:
+- **Email and calendar:** they'd need cloud accounts and their sign-ins.
+- **Running agents in parallel ("swarms"):** one CPU-bound model call at a time is already
+  slow; agents still take turns, and only while chat is idle.
+- **Self-healing code patches:** a fix Vulcan applied by itself would skip your approval.
+  `develop:` with Claude's inspection is the supervised way to change code.
+- **Dockable widgets and a tray icon:** the HUD stays a browser page.
+- **Folder changes as context for replies:** they're in the Life Log, not in the prompt.
 
 ### Objective
 Unify every subsystem into a persistent, modular, and highly polished AI Operating System. Realize Vulcan as a cohesive computing companion capable of managing your local hardware, digital knowledge, and professional workflows natively.

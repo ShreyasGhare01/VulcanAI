@@ -90,7 +90,10 @@ the Workflows panel), and the development agent ("develop: <goal>": the `develop
 new skill in a sandbox clone with checks, self-repair and a Claude hand-off before the commit;
 nothing is pushed or merged), and reflection (the HUD's Reflection panel, `cognition/reflection.py`:
 no model call; it suggests lessons for agents, saved in `<workspace>/persona_notes.json`, and
-archiving duplicate memories, each applied only by the user). ROADMAP Phases 0 to 8 are done; the ROADMAP lists what each one
+archiving duplicate memories, each applied only by the user), and Phase 9's background mode
+(`python -m vulcan.server --background`, `python -m vulcan.startup install|remove|open`) and folder
+watching (`VULCAN_WATCH_FOLDERS`, `services/folder_watch.py`: stats files only, never opens them,
+off by default). ROADMAP Phases 0 to 8 are done and Phase 9 is partly done; the ROADMAP lists what each one
 does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

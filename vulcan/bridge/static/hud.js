@@ -606,10 +606,24 @@ ui.input.addEventListener("input", autoGrow);
 
 // ---------- voice ----------
 // Local speech (voice.js): the bridge turns speech into text with faster-whisper and reads
-// replies aloud with Piper, both on this computer. The buttons stay hidden until the server says
+// replies aloud with Piper, both on this computer. The controls stay hidden until the server says
 // it has them (pip install -e .[voice]).
 
 const voice = window.VulcanVoice;
+const voiceUi = {
+  panel: $("voice-panel"),
+  state: $("voice-state"),
+  meter: $("mic-meter"),
+  level: $("mic-level"),
+  mark: $("mic-threshold"),
+  wakeRow: $("wake-row"),
+  wake: $("wake"),
+  wakeLabel: $("wake-label"),
+  partial: $("partial"),
+};
+let wakeOn = false;
+let wakePhrase = "";
+let transcribeStartedAt = null;
 
 function speakFeed(r) {
   voice.feed(r, r.text);
@@ -639,21 +653,77 @@ function stopListening() {
 
 const MIC_TITLES = {
   off: "Talk to Vulcan hands-free. Your speech is turned into text on this computer.",
+  blocked: "Click anywhere on the page to let the mic start.",
+  waiting: "Waiting for the wake word. Click to mute the mic.",
   listening: "Listening. Just speak; click to stop.",
   hearing: "Hearing you...",
   transcribing: "Turning your speech into text...",
   error: "",
 };
 
+function voiceStateText(s) {
+  switch (s) {
+    case "off":
+      return wakeOn ? "MIC MUTED" : "MIC OFF";
+    case "blocked":
+      return "CLICK TO START MIC";
+    case "waiting":
+      return `SAY "${wakePhrase.toUpperCase()}"`;
+    case "listening":
+      return "LISTENING";
+    case "hearing":
+      return "HEARING YOU";
+    case "transcribing":
+      return "TRANSCRIBING";
+    default:
+      return "MIC ERROR";
+  }
+}
+
 voice.hooks.onListenState = (s) => {
   ui.mic.dataset.state = s;
   const on = s !== "off" && s !== "error";
   ui.mic.classList.toggle("listening", on);
   ui.mic.setAttribute("aria-pressed", String(on));
+  ui.mic.textContent = s === "off" && wakeOn ? "Muted" : "Mic";
   if (MIC_TITLES[s]) ui.mic.title = MIC_TITLES[s];
+  voiceUi.state.dataset.state = s;
+  voiceUi.state.textContent = voiceStateText(s);
+  if (s === "transcribing" && transcribeStartedAt === null) transcribeStartedAt = performance.now();
+  if (s !== "transcribing" && s !== "hearing") transcribeStartedAt = null;
+};
+
+// The meter: the mic level on a log scale (speech is roughly 0.01-0.3 RMS), and a mark where
+// the voice detector would count it as speech. Drawn at most once per frame.
+let pendingLevel = null;
+const levelPct = (rms) =>
+  rms <= 0 ? 0 : Math.max(0, Math.min(100, ((Math.log10(rms) + 3) / 2.7) * 100));
+
+voice.hooks.onLevel = (rms, threshold) => {
+  const first = pendingLevel === null;
+  pendingLevel = { rms, threshold };
+  if (!first) return;
+  requestAnimationFrame(() => {
+    const { rms: level, threshold: mark } = pendingLevel;
+    pendingLevel = null;
+    const pct = Math.round(levelPct(level));
+    voiceUi.level.style.width = `${pct}%`;
+    voiceUi.meter.setAttribute("aria-valuenow", String(pct));
+    voiceUi.mark.hidden = !mark;
+    voiceUi.mark.style.left = `${levelPct(mark)}%`;
+  });
+};
+
+voice.hooks.onPartial = (text) => {
+  voiceUi.partial.textContent = text;
+  voiceUi.partial.hidden = !text;
 };
 
 voice.hooks.onTranscript = (text) => {
+  if (transcribeStartedAt !== null) {
+    setT("t-stt", fmtMs(performance.now() - transcribeStartedAt));
+    transcribeStartedAt = null;
+  }
   // Anything already typed goes first, like dictating the end of a message.
   const before = ui.input.value.trim();
   ui.input.value = before ? `${before} ${text}` : text;
@@ -666,10 +736,46 @@ voice.hooks.onSpeakingChange = (speaking) => {
   ui.speak.classList.toggle("talking", speaking);
 };
 
+voice.hooks.onSpeechLag = ({ ms, turnEnd }) => {
+  setT("t-voice-lag", `${fmtMs(ms)}${turnEnd ? " (turn end)" : ""}`, ms > 500 ? "bad" : "");
+};
+
 voice.hooks.onError = (message) => {
   ui.mic.title = message;
   console.warn(`Vulcan voice: ${message}`);
 };
+
+function showWake(on) {
+  wakeOn = on;
+  voiceUi.wake.textContent = on ? "ON" : "OFF";
+  voiceUi.wake.setAttribute("aria-pressed", String(on));
+  voiceUi.wake.title = on
+    ? `On: the mic stays open and Vulcan answers after "${wakePhrase}"`
+    : `Off: use the Mic button to talk`;
+  voice.setWakeMode(on);
+}
+
+async function setWake(on) {
+  voiceUi.wake.disabled = true;
+  try {
+    const res = await fetch("/voice/wake", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: on }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    showWake(body.wake_enabled === true);
+    // On: open the mic and wait for the phrase. Off: back to the Mic button.
+    if (wakeOn) voice.startListening();
+    else stopListening();
+  } catch (e) {
+    voice.hooks.onError(`Wake word: ${e.message || e}`);
+  } finally {
+    voiceUi.wake.disabled = false;
+  }
+}
 
 voice.checkAvailable().then((has) => {
   if (has.tts) {
@@ -687,10 +793,19 @@ voice.checkAvailable().then((has) => {
   }
   if (has.stt && navigator.mediaDevices && window.AudioWorkletNode) {
     ui.mic.hidden = false;
+    voiceUi.panel.hidden = false;
     ui.mic.addEventListener("click", () => {
       if (voice.isListening()) voice.stopListening();
       else voice.startListening();
     });
+    if (has.wake) {
+      wakePhrase = has.wake_phrase || "the wake word";
+      voiceUi.wakeLabel.textContent = `Wake word "${wakePhrase}"`;
+      voiceUi.wakeRow.hidden = false;
+      voiceUi.wake.addEventListener("click", () => setWake(!wakeOn));
+      showWake(has.wake_enabled === true);
+      if (wakeOn) voice.startListening();
+    }
   }
 });
 

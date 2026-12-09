@@ -2,6 +2,9 @@
 // Speech-to-text (faster-whisper) and text-to-speech (Piper) run in the bridge on this computer
 // (POST /voice/transcribe and /voice/speak). The browser's own speech services are never used,
 // because some of them send audio or text to the cloud.
+//
+// With the wake word on, the mic stays open and its audio streams to the bridge (/voice/wake, on
+// this computer) to listen for the phrase. Nothing said before the phrase is turned into text.
 "use strict";
 
 window.VulcanVoice = (() => {
@@ -24,15 +27,38 @@ window.VulcanVoice = (() => {
     speakingOnsetMs: 200,
   };
 
+  // Live text while speaking: a rough transcript from a smaller model. Only while speech is
+  // actually going on, one request at a time, so it's done by the time the pause that ends the
+  // utterance (hangoverMs) is over and doesn't hold up the real transcript.
+  const PARTIAL = {
+    firstAfterMs: 700, // speech before the first one
+    gapMs: 500, // after one returns, wait this long before the next
+    stopAfterQuietMs: 200, // none started once the speaker has been quiet this long
+  };
+
+  const WAKE = {
+    chunkMs: 80, // what openWakeWord works on
+    windowMs: 8000, // after the phrase alone, how long to wait for the request
+    earlyMs: 1500, // a phrase heard this soon before an utterance starts belongs to it
+    backlogMs: 3000, // audio kept while the model loads, so a phrase said straight away counts
+    retryMs: 3000,
+  };
+
   const hooks = {
     onTranscript: (_text) => {},
-    onListenState: (_state) => {}, // off | listening | hearing | transcribing | error
+    // off | blocked (needs a click before audio can start) | waiting (for the wake word) |
+    // listening | hearing | transcribing | error
+    onListenState: (_state) => {},
+    onLevel: (_rms, _threshold) => {}, // every 20 ms frame while the mic is open
+    onPartial: (_text) => {}, // live text of the utterance so far ("" clears it)
+    onWake: () => {},
     onSpeakingChange: (_speaking) => {},
+    onSpeechLag: (_lag) => {}, // { ms, turnEnd }: from text ready to its audio starting
     onError: (_message) => {},
   };
 
   let ctx = null;
-  let available = { stt: false, tts: false };
+  let available = { stt: false, tts: false, partials: false, wake: false, wake_phrase: "" };
 
   function audioContext() {
     if (!ctx) ctx = new AudioContext();
@@ -60,6 +86,8 @@ window.VulcanVoice = (() => {
     pumping: false,
     offsets: new WeakMap(), // reply -> how much of its text has been queued
     recent: [], // { text, at } spoken lately, to spot Vulcan hearing itself
+    started: new WeakSet(), // replies that have had a chunk queued
+    lags: [], // the last few speech lags, for the HUD and for measuring
   };
 
   function isSpeaking() {
@@ -83,12 +111,20 @@ window.VulcanVoice = (() => {
   }
 
   // Where the last complete sentence in text ends (0 if none yet). Long run-ons are split at a
-  // comma so speech can start before the model finishes them.
-  function sentenceEnd(text) {
+  // comma so speech can start before the model finishes them. A reply's first chunk may also
+  // end at its first clause (first = true): the model writes a few words a second on this CPU,
+  // so waiting for a whole first sentence would hold the voice back by seconds.
+  function sentenceEnd(text, first = false) {
     let end = 0;
     const re = /[.!?…]+["')\]]*(?=\s)|\n+/g;
     let m;
     while ((m = re.exec(text)) !== null) end = m.index + m[0].length;
+    if (end === 0 && first) {
+      const clause = /[,;:](?=\s)/g;
+      while ((m = clause.exec(text)) !== null) {
+        if (m.index >= 30) return m.index + 1;
+      }
+    }
     if (end === 0 && text.length > 180) {
       const comma = text.lastIndexOf(", ", 180);
       if (comma > 40) end = comma + 1;
@@ -96,10 +132,13 @@ window.VulcanVoice = (() => {
     return end;
   }
 
-  function say(raw) {
+  function say(raw, turnEnd = false) {
     const text = speakable(raw);
     if (!text || !/[\p{L}\p{N}]/u.test(text)) return;
     const gen = speaker.generation;
+    // Lag only means something when nothing is playing or waiting: otherwise this chunk is
+    // just in line behind speech that is already going.
+    const lag = isSpeaking() ? null : { from: performance.now(), turnEnd };
     speaker.recent.push({ text, at: Date.now() });
     const audio = fetch("/voice/speak", {
       method: "POST",
@@ -119,9 +158,16 @@ window.VulcanVoice = (() => {
         if (gen === speaker.generation) hooks.onError(String(e.message || e));
         return null;
       });
-    speaker.queue.push({ gen, audio });
+    speaker.queue.push({ gen, audio, lag });
     setSpeaking();
     pump();
+  }
+
+  function noteLag(lag) {
+    const entry = { ms: Math.round(performance.now() - lag.from), turnEnd: lag.turnEnd };
+    speaker.lags.push(entry);
+    if (speaker.lags.length > 20) speaker.lags.shift();
+    hooks.onSpeechLag(entry);
   }
 
   async function pump() {
@@ -129,7 +175,7 @@ window.VulcanVoice = (() => {
     speaker.pumping = true;
     try {
       while (speaker.queue.length) {
-        const { gen, audio } = speaker.queue[0];
+        const { gen, audio, lag } = speaker.queue[0];
         const buffer = await audio;
         if (gen !== speaker.generation) continue; // stop() already cleared the queue
         speaker.queue.shift();
@@ -142,6 +188,7 @@ window.VulcanVoice = (() => {
           speaker.playing = src;
           setSpeaking();
           src.start();
+          if (lag) noteLag(lag);
         });
         speaker.playing = null;
         setSpeaking();
@@ -156,9 +203,10 @@ window.VulcanVoice = (() => {
   function feed(reply, text) {
     if (!speaker.on || !available.tts) return;
     const from = speaker.offsets.get(reply) || 0;
-    const end = sentenceEnd(text.slice(from));
+    const end = sentenceEnd(text.slice(from), !speaker.started.has(reply));
     if (end === 0) return;
     speaker.offsets.set(reply, from + end);
+    speaker.started.add(reply);
     say(text.slice(from, from + end));
   }
 
@@ -167,7 +215,8 @@ window.VulcanVoice = (() => {
     if (!speaker.on || !available.tts) return;
     const from = speaker.offsets.get(reply) || 0;
     speaker.offsets.set(reply, text.length);
-    say(text.slice(from));
+    speaker.started.add(reply);
+    say(text.slice(from), true);
   }
 
   function stopSpeaking() {
@@ -203,12 +252,29 @@ window.VulcanVoice = (() => {
     loud: 0, // loud frames lately (a quiet one takes one back)
     quiet: 0, // consecutive quiet frames while in an utterance
     inUtterance: false,
+    utterance: 0, // bumped at each onset, so late live text for an old one is dropped
     startedWhileSpeaking: false,
     preRoll: [], // last few frames before an onset
     frames: [], // the utterance being recorded
     voicedFrames: 0,
     busy: 0, // transcriptions in flight
+    partialBusy: false,
+    partialAt: 0, // when the last live-text request returned
     tapLoaded: false,
+  };
+
+  // The wake word: mic audio streams to the bridge, which answers when it hears the phrase.
+  const wake = {
+    on: false,
+    ws: null,
+    ready: false,
+    retry: null,
+    chunk: [], // frames waiting to make up the next 80 ms
+    backlog: [], // chunks recorded while the server loads the model, sent once it's ready
+    heardAt: -Infinity, // when the phrase was last heard (performance.now())
+    windowUntil: 0, // listening for a request without the phrase until then
+    utteranceAwake: false, // the current utterance began inside the window
+    utteranceWoke: false, // the phrase was heard during the current utterance
   };
 
   function setListenState(s) {
@@ -216,10 +282,17 @@ window.VulcanVoice = (() => {
     hooks.onListenState(s);
   }
 
+  // Whether speech now would be turned into text.
+  function awake() {
+    return !wake.on || performance.now() < wake.windowUntil;
+  }
+
   function idleState() {
     if (!mic.stream) return mic.busy ? "transcribing" : "off";
-    if (mic.inUtterance) return "hearing";
-    return mic.busy ? "transcribing" : "listening";
+    if (ctx && ctx.state !== "running") return "blocked";
+    if (mic.inUtterance && (awake() || wake.utteranceWoke)) return "hearing";
+    if (mic.busy) return "transcribing";
+    return awake() ? "listening" : "waiting";
   }
 
   const ms = (n) => Math.max(1, Math.round(n / FRAME_MS));
@@ -245,6 +318,8 @@ window.VulcanVoice = (() => {
     const threshold = talking
       ? Math.max(VAD.speakingMinRms, mic.floor * VAD.speakingRatio)
       : Math.max(VAD.minRms, mic.floor * VAD.ratio);
+    hooks.onLevel(rms, threshold);
+    if (wake.on) wakeFrame(frame);
 
     if (!mic.inUtterance) {
       // Track the noise floor only between utterances: fall fast, rise slowly.
@@ -255,13 +330,18 @@ window.VulcanVoice = (() => {
       mic.loud = rms > threshold ? mic.loud + 1 : Math.max(0, mic.loud - 1);
       if (mic.loud >= ms(talking ? VAD.speakingOnsetMs : VAD.onsetMs)) {
         mic.inUtterance = true;
+        mic.utterance += 1;
         mic.startedWhileSpeaking = talking;
         mic.frames = mic.preRoll;
         mic.preRoll = [];
         mic.voicedFrames = mic.loud;
         mic.quiet = 0;
-        if (talking) stopSpeaking(); // barge-in: the user is talking over Vulcan
-        setListenState("hearing");
+        wake.utteranceAwake = awake();
+        wake.utteranceWoke = performance.now() - wake.heardAt < WAKE.earlyMs;
+        // Barge-in: the user is talking over Vulcan. With the wake word on, only the phrase
+        // (or talking inside the window after it) interrupts.
+        if (talking && (wake.utteranceAwake || wake.utteranceWoke)) stopSpeaking();
+        setListenState(idleState());
       }
       return;
     }
@@ -274,6 +354,7 @@ window.VulcanVoice = (() => {
     } else {
       mic.quiet += 1;
     }
+    maybePartial();
     const tooLong = mic.frames.length >= ms(VAD.maxUtteranceMs);
     if (mic.quiet >= ms(VAD.hangoverMs) || tooLong) endUtterance();
   }
@@ -282,15 +363,51 @@ window.VulcanVoice = (() => {
     const frames = mic.frames;
     const voiced = mic.voicedFrames;
     const whileSpeaking = mic.startedWhileSpeaking;
+    const woke = wake.utteranceWoke;
+    const wanted = !wake.on || wake.utteranceAwake || woke;
     mic.inUtterance = false;
     mic.frames = [];
     mic.loud = 0;
     mic.quiet = 0;
-    if (voiced < ms(VAD.minSpeechMs)) {
+    wake.utteranceAwake = false;
+    wake.utteranceWoke = false;
+    hooks.onPartial("");
+    // With the wake word on, speech without the phrase is dropped here, never transcribed.
+    if (!wanted || voiced < ms(VAD.minSpeechMs)) {
       setListenState(idleState());
       return;
     }
-    transcribe(toPcm16(frames), whileSpeaking);
+    transcribe(toPcm16(frames), whileSpeaking, woke);
+  }
+
+  // Live text: the utterance so far, while it's still going.
+  function maybePartial() {
+    if (!available.partials || mic.partialBusy) return;
+    if (wake.on && !wake.utteranceAwake && !wake.utteranceWoke) return;
+    if (mic.voicedFrames < ms(PARTIAL.firstAfterMs)) return;
+    if (mic.quiet >= ms(PARTIAL.stopAfterQuietMs)) return;
+    if (performance.now() - mic.partialAt < PARTIAL.gapMs) return;
+    const utterance = mic.utterance;
+    const woke = wake.utteranceWoke;
+    mic.partialBusy = true;
+    fetch("/voice/transcribe?partial=1", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: toPcm16(mic.frames),
+    })
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((body) => {
+        if (typeof body.text !== "string") return; // the previous one was still running
+        if (mic.inUtterance && mic.utterance === utterance) {
+          hooks.onPartial(woke ? afterWakePhrase(body.text) : body.text);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        mic.partialBusy = false;
+        mic.partialAt = performance.now();
+      });
   }
 
   // Concatenates the frames, resamples to 16 kHz (averaging each output sample's span, which
@@ -330,7 +447,24 @@ window.VulcanVoice = (() => {
     return echoed / heard.length >= 0.7;
   }
 
-  async function transcribe(pcm, whileSpeaking) {
+  // The request after the wake phrase: "Hey, Jarvis. What time is it?" -> "What time is it?"
+  // Whisper may mishear the name, so a transcript starting with the phrase's first word ("hey")
+  // loses as many words as the phrase has.
+  function afterWakePhrase(text, phrase = available.wake_phrase) {
+    const parts = words(phrase || "");
+    if (!parts.length) return text.trim();
+    const sep = "[^\\p{L}\\p{N}']+";
+    const exact = new RegExp(`(^|${sep})${parts.join(sep)}(${sep}|$)`, "iu");
+    const m = exact.exec(text);
+    if (m) return text.slice(m.index + m[0].length).trim();
+    const tokens = text.trim().split(/\s+/);
+    if (tokens.length && words(tokens[0])[0] === parts[0]) {
+      return tokens.slice(parts.length).join(" ").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    }
+    return text.trim();
+  }
+
+  async function transcribe(pcm, whileSpeaking, woke) {
     mic.busy += 1;
     setListenState(idleState());
     try {
@@ -342,9 +476,15 @@ window.VulcanVoice = (() => {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `transcription failed (HTTP ${res.status})`);
-      const text = (body.text || "").trim();
-      if (!/[\p{L}\p{N}]/u.test(text)) return;
+      let text = (body.text || "").trim();
+      if (woke) text = afterWakePhrase(text);
+      if (!/[\p{L}\p{N}]/u.test(text)) {
+        // Just the phrase: keep listening for the request.
+        if (woke) wake.windowUntil = performance.now() + WAKE.windowMs;
+        return;
+      }
       if (whileSpeaking && isEcho(text)) return;
+      wake.windowUntil = 0; // one request per wake word
       hooks.onTranscript(text);
     } catch (e) {
       hooks.onError(String(e.message || e));
@@ -353,6 +493,87 @@ window.VulcanVoice = (() => {
       setListenState(idleState());
     }
   }
+
+  // ---------- wake word ----------
+
+  function wakeFrame(frame) {
+    wake.chunk.push(frame);
+    if (wake.chunk.length < ms(WAKE.chunkMs)) return;
+    const pcm = toPcm16(wake.chunk);
+    wake.chunk = [];
+    if (wake.ws && wake.ready && wake.ws.readyState === WebSocket.OPEN) {
+      wake.ws.send(pcm);
+    } else {
+      wake.backlog.push(pcm);
+      if (wake.backlog.length > WAKE.backlogMs / WAKE.chunkMs) wake.backlog.shift();
+    }
+  }
+
+  function onWakeWord() {
+    wake.heardAt = performance.now();
+    wake.windowUntil = wake.heardAt + WAKE.windowMs;
+    if (mic.inUtterance) wake.utteranceWoke = true;
+    stopSpeaking(); // the phrase always interrupts Vulcan
+    hooks.onWake();
+    setListenState(idleState());
+  }
+
+  function connectWake() {
+    clearTimeout(wake.retry);
+    if (!wake.on || !mic.stream) return;
+    const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/voice/wake`);
+    ws.binaryType = "arraybuffer";
+    wake.ws = ws;
+    wake.ready = false;
+    ws.onmessage = (event) => {
+      let m;
+      try {
+        m = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (m.type === "ready") {
+        wake.ready = true;
+        for (const pcm of wake.backlog) ws.send(pcm);
+        wake.backlog = [];
+      }
+      else if (m.type === "wake") onWakeWord();
+      else if (m.type === "error") hooks.onError(`Wake word: ${m.message}`);
+    };
+    ws.onclose = (event) => {
+      if (wake.ws !== ws) return;
+      wake.ws = null;
+      wake.ready = false;
+      // 1008: the server has the wake word off (or refused us); don't keep knocking.
+      if (wake.on && mic.stream && event.code !== 1008) {
+        wake.retry = setTimeout(connectWake, WAKE.retryMs);
+      } else if (wake.on && event.code === 1008) {
+        hooks.onError("The wake word was refused by the server.");
+      }
+    };
+  }
+
+  function closeWake() {
+    clearTimeout(wake.retry);
+    const ws = wake.ws;
+    wake.ws = null;
+    wake.ready = false;
+    wake.chunk = [];
+    wake.backlog = [];
+    if (ws) ws.close();
+  }
+
+  // Wake word on: the mic stays open and only speech after the phrase is turned into text.
+  // Off: everything said while the mic is on is.
+  function setWakeMode(on) {
+    wake.on = on && available.wake;
+    wake.windowUntil = 0;
+    if (wake.on && mic.stream) connectWake();
+    if (!wake.on) closeWake();
+    if (mic.stream) setListenState(idleState());
+  }
+
+  // ---------- mic ----------
 
   async function startListening() {
     if (mic.stream || !available.stt) return;
@@ -381,10 +602,18 @@ window.VulcanVoice = (() => {
     mic.sink = ac.createGain();
     mic.sink.gain.value = 0;
     source.connect(mic.node).connect(mic.sink).connect(ac.destination);
-    setListenState("listening");
+    if (wake.on) connectWake();
+    if (ac.state !== "running") {
+      // Opened without a click (the wake word, on page load): audio waits for the first one.
+      const resume = () => ac.resume().then(() => setListenState(idleState()));
+      document.addEventListener("pointerdown", resume, { once: true });
+      document.addEventListener("keydown", resume, { once: true });
+    }
+    setListenState(idleState());
   }
 
   function stopListening() {
+    closeWake();
     if (mic.node) {
       mic.node.port.onmessage = null;
       mic.node.disconnect();
@@ -396,6 +625,9 @@ window.VulcanVoice = (() => {
     mic.sink = null;
     mic.inUtterance = false;
     mic.frames = [];
+    wake.windowUntil = 0;
+    hooks.onPartial("");
+    hooks.onLevel(0, 0);
     setListenState("off");
   }
 
@@ -412,9 +644,11 @@ window.VulcanVoice = (() => {
     stopSpeaking,
     startListening,
     stopListening,
+    setWakeMode,
     isListening,
     isSpeaking,
+    speechLags: () => speaker.lags.slice(),
     // For tests.
-    _internals: { sentenceEnd, speakable, isEcho, VAD },
+    _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, VAD, PARTIAL, WAKE },
   };
 })();

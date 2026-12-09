@@ -137,7 +137,7 @@ The development of Vulcan is organized into consecutive, highly-structured phase
 *   **Phase 1 — Cognitive Core** |  ✅ Completed
 *   **Phase 2 — Memory & Context** |  🚧 In Progress
 *   **Phase 3 — Skills & Capability Framework** |  ⬜ Planned
-*   **Phase 4 — Voice Interface** |  🚧 In Progress
+*   **Phase 4 — Voice Interface** |  ✅ Completed (local voice in the browser HUD: `pip install -e .[voice]`)
 *   **Phase 5 — Planning & Workflows** |  ⬜ Planned
 *   **Phase 6 — Multi-Agent System** |  ⬜ Planned
 *   **Phase 7 — Development Agent** |  ⬜ Planned

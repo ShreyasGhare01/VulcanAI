@@ -30,7 +30,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │         Phase 4: Voice Interface       │  🚧 In Progress
+                      │         Phase 4: Voice Interface       │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -220,11 +220,16 @@ Transition Vulcan from a conversational system into an actionable desktop tool. 
 ## Phase 4 — Voice Interface
 
 ### Status
-🚧 In Progress. Done, in the browser HUD (`pip install -e .[voice]`): hands-free mic with voice
-activity detection, faster-whisper speech-to-text, Piper read-aloud sentence by sentence as the
-reply streams, and barge-in (talking over Vulcan stops it). Not done: the wake word, streaming
-(partial) transcripts, and a mic level meter. The PySide6 audio dock is dropped with the
-PySide6 UI.
+✅ Completed, in the browser HUD (`pip install -e .[voice]`): hands-free mic with voice activity
+detection, faster-whisper speech-to-text with live text while you speak, Piper read-aloud
+sentence by sentence as the reply streams, barge-in, and an optional wake word (openWakeWord's
+pretrained "hey jarvis", off by default; there is no custom "hey Vulcan" model, which isn't
+practical to train on this CPU). The audio dashboard is the HUD's Voice panel (mic state, level
+meter, wake word switch, timings) instead of a PySide6 dock, since the PySide6 UI is being
+retired. Measured on this PC: speech started 365 ms after the model finished its turn (goal
+500 ms); the final transcript arrives about 1.3 s after you stop talking. Tested end to end in
+Chrome with generated speech fed in as the mic; a check with a real microphone is still to be
+done by hand. Details: `docs/architecture/bridge_protocol.md`, "Local voice".
 
 ### Objective
 Incorporate physical desktop presence by adding voice inputs and outputs. Empower users to converse with their local assistant hands-free.

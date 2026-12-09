@@ -3,13 +3,15 @@
   "name": "filesystem",
   "version": "0.1.0",
   "author": "Vulcan Core",
-  "description": "Reads text files in Vulcan's workspace folder. Say \"read file <path>\".",
+  "description": "Reads text files in Vulcan's workspace folder (say \"read file <path>\"), finds files by pattern and lists Markdown headings.",
   "required_permissions": [
     "filesystem.read"
   ],
   "dependencies": [],
   "exposed_capabilities": [
-    "filesystem.read"
+    "filesystem.read",
+    "filesystem.find",
+    "filesystem.headings"
   ],
   "minimum_vulcan_version": "0.1.0",
   "entry_point": "skill:create_skill"

@@ -21,6 +21,7 @@ from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
 from vulcan.cognition.router import CognitiveRouter
 from vulcan.cognition.session import SessionManager
+from vulcan.cognition.workflows import WorkflowCoordinator
 from vulcan.config import VulcanConfig
 from vulcan.core.approvals import ApprovalBroker
 from vulcan.core.bootstrap import Bootstrapper
@@ -35,6 +36,7 @@ from vulcan.memory.interfaces import IMemoryManager
 from vulcan.memory.knowledge_vault import KnowledgeVault
 from vulcan.memory.life_log_recorder import LifeLogRecorder
 from vulcan.memory.manager import MemoryManager
+from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.utils.logging import get_logger
@@ -54,12 +56,16 @@ class Core:
     life_log: LifeLogRecorder
     # Consequential actions wait here for the user's approval; the bridge asks the user.
     approvals: ApprovalBroker
+    # Runs the workflows "plan: <goal>" creates (ROADMAP Phase 5).
+    workflows: WorkflowCoordinator
     # The user's personal vault as a read-only knowledge source; None when the feature is off.
     knowledge_vault: KnowledgeVault | None = None
 
     def shutdown(self) -> None:
         """Lets in-flight memory extraction finish, then stops the background workers."""
+        self.workflows.stop()  # No new workflow step starts.
         self.approvals.close()  # Anything still waiting for approval is denied.
+        self.workflows.close()
         if self.knowledge_vault is not None:
             self.knowledge_vault.stop()
         self.router.shutdown()
@@ -182,6 +188,12 @@ def build_core(
         knowledge_vault.start_indexing()
         context_pipeline.register_provider(VaultKnowledgeProvider(knowledge_vault))
 
+    # Workflows share Vulcan's database; their steps run through the command bus (and so
+    # through the permission gate and approvals, set up below).
+    workflows = WorkflowCoordinator(
+        command_bus, WorkflowStore(config.sqlite.db_path, config.sqlite.timeout_seconds), event_bus
+    )
+
     router = CognitiveRouter(
         session_manager=session_manager,
         context_pipeline=context_pipeline,
@@ -194,6 +206,7 @@ def build_core(
         disable_thinking=config.model.disable_thinking,
         # The model may pick tools of enabled skills; running one still goes through the gate.
         tools=lambda: [t for t in tool_list if permissions.check(t.name) is None],
+        workflows=workflows,
     )
 
     # Milestones (capabilities run or refused, memories saved) go to the Life Log.
@@ -221,5 +234,6 @@ def build_core(
         permissions=permissions,
         life_log=life_log,
         approvals=approvals,
+        workflows=workflows,
         knowledge_vault=knowledge_vault,
     )

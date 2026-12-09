@@ -44,6 +44,8 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 HISTORY_TURNS = 50
 # How many of the latest Life Log entries the HUD shows.
 LIFE_LOG_ENTRIES = 8
+# What the HUD can do to a workflow (WebSocket "workflow_action").
+WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -274,6 +276,10 @@ def create_app(
         return True
 
     core.approvals.set_listener(deliver)
+    # Every change to a workflow (a step started or finished, a control used) updates the HUD.
+    core.workflows.set_listener(
+        lambda workflows: deliver({"type": "workflows", "workflows": workflows})
+    )
 
     @app.get("/", response_model=None)
     async def index(request: Request) -> Response:
@@ -325,6 +331,7 @@ def create_app(
         await client.send({"type": "status", **await asyncio.to_thread(get_status, core)})
         await client.send({"type": "history", "turns": await asyncio.to_thread(get_history, core)})
         await client.send(await asyncio.to_thread(get_toolbox, core))
+        await client.send({"type": "workflows", "workflows": core.workflows.snapshot()})
         loop_holder["loop"] = asyncio.get_running_loop()
         clients.add(client)
         # A reloaded HUD shows requests that are still waiting for an answer.
@@ -374,6 +381,18 @@ def create_app(
                                 "message": "That request is no longer waiting for an answer.",
                             }
                         )
+                    continue
+                if message["type"] == "workflow_action":
+                    # Handled right away: steps run on their own thread, not as replies.
+                    try:
+                        await asyncio.to_thread(
+                            core.workflows.control,
+                            message["workflow_id"],
+                            message["action"],
+                            message["step_id"],
+                        )
+                    except ValueError as e:
+                        await client.send({"type": "error", "id": message["id"], "message": str(e)})
                     continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
@@ -450,6 +469,30 @@ def _parse_message(raw: str) -> dict[str, Any]:
             "id": msg_id,
             "request_id": request_id,
             "approved": approved,
+        }
+    if data.get("type") == "workflow_action":
+        workflow_id = data.get("workflow_id")
+        action = data.get("action")
+        step_id = data.get("step_id")
+        if (
+            not isinstance(workflow_id, str)
+            or action not in WORKFLOW_ACTIONS
+            or not (step_id is None or isinstance(step_id, str))
+        ):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "workflow_action needs a 'workflow_id', an 'action' ("
+                    + ", ".join(WORKFLOW_ACTIONS)
+                    + ") and, to retry or skip, a 'step_id'.",
+                }
+            }
+        return {
+            "type": "workflow_action",
+            "id": msg_id,
+            "workflow_id": workflow_id,
+            "action": action,
+            "step_id": step_id,
         }
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):

@@ -5,7 +5,8 @@ transcript (that is saved separately). It listens on the event bus for:
 
 - a capability that ran, or was refused or failed (and why);
 - a memory the Memory Council saved or updated, or a turn it gave up extracting from;
-- a new summary of past conversations (memory consolidation).
+- a new summary of past conversations (memory consolidation);
+- a workflow that started, paused, stopped on a failed step, finished or was aborted.
 
 Chat replies themselves aren't logged. Writes go through `run` (the router's background
 worker), so logging never delays a reply.
@@ -37,6 +38,7 @@ class LifeLogRecorder:
         event_bus.subscribe("MemoryUpdated", self._on_memory_saved)
         event_bus.subscribe("Memory.ExtractionAbandoned", self._on_extraction_abandoned)
         event_bus.subscribe("Memory.Consolidated", self._on_consolidated)
+        event_bus.subscribe("Workflow.StatusChanged", self._on_workflow)
 
     def record(
         self,
@@ -121,4 +123,23 @@ class LifeLogRecorder:
             "conversations.",
             event.correlation_id,
             dict(event.data),
+        )
+
+    def _on_workflow(self, event: Event) -> None:
+        status = str(event.data.get("status", "?"))
+        goal = str(event.data.get("goal", ""))
+        verb = {
+            "running": "Running",
+            "paused": "Paused",
+            "failed": "Stopped on a failed step in",
+            "done": "Finished",
+            "aborted": "Aborted",
+        }.get(status, status)
+        self.record(
+            "workflows",
+            f"{verb} workflow: {goal[:60]}",
+            status,
+            f"Workflow '{goal}' is now {status}.",
+            event.correlation_id,
+            {"workflow_id": event.data.get("workflow_id")},
         )

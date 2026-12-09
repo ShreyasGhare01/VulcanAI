@@ -195,7 +195,7 @@ def core(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Core]:
 
 
 def _skip_greeting(ws: Any) -> None:
-    for expected in ("status", "history", "toolbox"):
+    for expected in ("status", "history", "toolbox", "workflows"):
         assert ws.receive_json()["type"] == expected
 
 

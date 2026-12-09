@@ -162,6 +162,7 @@ def test_tokens_arrive_in_order_then_reply_end_with_metrics(
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         _send(ws, "m1", "What's my favorite language?")
         received = _read_until(ws, "reply_end", "m1")
 
@@ -191,6 +192,7 @@ def test_chat_survives_a_reload_and_a_server_restart(temp_memory: Path) -> None:
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         _send(ws, "m1", "Hello")
         _read_until(ws, "reply_end", "m1")
 
@@ -238,6 +240,7 @@ def test_reply_end_reports_memory_hits(bridge: tuple[Core, TestClient]) -> None:
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         _send(ws, "m1", "Hello")
         assert _read_until(ws, "reply_end", "m1")[-1]["metrics"]["memory_hits"] == 0
 
@@ -254,6 +257,7 @@ def test_model_error_is_reported_with_the_message_id(temp_memory: Path) -> None:
             ws.receive_json()  # status
             ws.receive_json()  # history
             ws.receive_json()  # toolbox
+            ws.receive_json()  # workflows
             _send(ws, "m1", "Hello")
             received = _read_until(ws, "error", "m1")
     finally:
@@ -272,6 +276,7 @@ def test_invalid_messages_get_an_error_and_the_connection_stays_open(
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         ws.send_text("not json")
         assert ws.receive_json()["type"] == "error"
         ws.send_json({"type": "user_message", "id": "m0", "text": "   "})
@@ -325,6 +330,7 @@ def test_two_messages_are_answered_in_order(
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         _send(ws, "first", "One")
         _send(ws, "second", "Two")  # sent mid-reply: waits, isn't dropped
         received = _read_until(ws, "reply_end", "second")
@@ -349,6 +355,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
             ws.receive_json()  # status
             ws.receive_json()  # history
             ws.receive_json()  # toolbox
+            ws.receive_json()  # workflows
             _send(ws, "m1", "My favorite color is red")
             gate.release()  # let one token through
             assert ws.receive_json()["type"] == "reply_start"
@@ -369,6 +376,7 @@ def test_disconnect_mid_reply_keeps_server_up_and_memory_work_runs(temp_memory: 
             ws.receive_json()  # status
             ws.receive_json()  # history
             ws.receive_json()  # toolbox
+            ws.receive_json()  # workflows
             _send(ws, "m2", "Hello again")
             assert _read_until(ws, "reply_end", "m2")[-1]["type"] == "reply_end"
     finally:
@@ -463,6 +471,7 @@ def _connect_and_read_toolbox(ws: Any) -> dict[str, Any]:
     ws.receive_json()  # status
     ws.receive_json()  # history
     toolbox: dict[str, Any] = ws.receive_json()
+    assert ws.receive_json()["type"] == "workflows"
     return toolbox
 
 
@@ -473,7 +482,7 @@ def test_toolbox_lists_skills_disabled_by_default(bridge: tuple[Core, TestClient
     assert toolbox["type"] == "toolbox"
     fs = next(s for s in toolbox["skills"] if s["name"] == "filesystem")
     assert fs["enabled"] is False
-    assert fs["capabilities"] == ["filesystem.read"]
+    assert fs["capabilities"] == ["filesystem.read", "filesystem.find", "filesystem.headings"]
     assert fs["permissions"] == [{"name": "filesystem.read", "consequential": False}]
 
 
@@ -555,6 +564,7 @@ def _handoff(client: TestClient, text: str) -> dict[str, Any]:
         ws.receive_json()  # status
         ws.receive_json()  # history
         ws.receive_json()  # toolbox
+        ws.receive_json()  # workflows
         ws.send_json({"type": "claude_handoff", "id": "h1", "text": text})
         message: dict[str, Any] = ws.receive_json()
         return message

@@ -1,5 +1,7 @@
-"""Filesystem skill: reads text files inside Vulcan's workspace folder."""
+"""Filesystem skill: reads text files inside Vulcan's workspace folder, finds files by pattern
+and lists the headings of Markdown files (all read-only)."""
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +64,142 @@ class ReadFileTool(ITool):
         return text
 
 
+# How many paths filesystem.find lists, and how many files filesystem.headings reads.
+MAX_FILES = 200
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+
+
+def _relative(root: Path, target: Path) -> str:
+    return target.relative_to(root).as_posix()
+
+
+def find_in_workspace(root: Path, pattern: str) -> list[Path]:
+    """Files under root matching a glob pattern ("*.md", "notes/**/*.txt"), sorted. A pattern
+    with no folder part matches at any depth. Nothing outside root is returned."""
+    pattern = pattern.strip().strip("\"'").replace("\\", "/")
+    if not pattern or Path(pattern).anchor or ".." in Path(pattern).parts:
+        return []
+    if "/" not in pattern:
+        pattern = "**/" + pattern
+    found = []
+    for target in root.glob(pattern):
+        real = target.resolve()
+        if target.is_file() and real.is_relative_to(root):
+            found.append(target)
+    return sorted(found)
+
+
+class FindFilesTool(ITool):
+    def __init__(self, workspace_dir: str) -> None:
+        self.root = Path(workspace_dir).expanduser().resolve()
+
+    @property
+    def name(self) -> str:
+        return "filesystem.find"
+
+    @property
+    def description(self) -> str:
+        return (
+            "Lists the files in Vulcan's workspace folder that match a pattern such as *.md, "
+            "one path per line."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        return {
+            "type": "object",
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "description": "Glob pattern, e.g. *.md or notes/*.txt.",
+                }
+            },
+            "required": ["pattern"],
+        }
+
+    def execute(self, arguments: dict[str, Any]) -> Any:
+        pattern = str(arguments.get("pattern", ""))
+        if not pattern.strip():
+            return "Error: no pattern given."
+        found = find_in_workspace(self.root, pattern)
+        if not found:
+            return f"No files match '{pattern.strip()}'."
+        lines = [_relative(self.root, f) for f in found[:MAX_FILES]]
+        if len(found) > MAX_FILES:
+            lines.append(f"[... {len(found) - MAX_FILES} more]")
+        return "\n".join(lines)
+
+
+class HeadingsTool(ITool):
+    def __init__(self, workspace_dir: str) -> None:
+        self.root = Path(workspace_dir).expanduser().resolve()
+
+    @property
+    def name(self) -> str:
+        return "filesystem.headings"
+
+    @property
+    def description(self) -> str:
+        return (
+            "Lists the Markdown headings of files in Vulcan's workspace folder, file by file. "
+            "Takes paths or patterns, one per line (e.g. the output of filesystem_find)."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any] | None:
+        return {
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "string",
+                    "description": "File paths or glob patterns, one per line.",
+                }
+            },
+            "required": ["paths"],
+        }
+
+    def _files(self, paths: str) -> list[Path]:
+        files: list[Path] = []
+        for line in paths.splitlines():
+            line = line.strip().strip("\"'")
+            if not line or line.startswith("[..."):
+                continue
+            if any(c in line for c in "*?["):
+                matches = find_in_workspace(self.root, line)
+            else:
+                target = resolve_in_workspace(self.root, line)
+                matches = [target] if target is not None and target.is_file() else []
+            files += [m for m in matches if m not in files]
+        return files[:MAX_FILES]
+
+    def execute(self, arguments: dict[str, Any]) -> Any:
+        files = self._files(str(arguments.get("paths", "")))
+        if not files:
+            return "Error: no matching files in the workspace."
+        out: list[str] = []
+        for f in files:
+            try:
+                text = f.read_text(encoding="utf-8", errors="replace")
+            except OSError as e:
+                out.append(f"{_relative(self.root, f)}: couldn't read it ({e})")
+                continue
+            heads = []
+            in_code = False
+            for line in text.splitlines():
+                if line.lstrip().startswith("```"):
+                    in_code = not in_code
+                    continue
+                m = None if in_code else HEADING.match(line)
+                if m:
+                    heads.append("  " * (len(m.group(1)) - 1) + "- " + m.group(2))
+            out.append(_relative(self.root, f) + ":")
+            out += heads or ["  (no headings)"]
+        text = "\n".join(out)
+        if len(text) > MAX_CHARS:
+            text = text[:MAX_CHARS] + "\n[... truncated]"
+        return text
+
+
 class FilesystemSkill(ISkill):
     def __init__(self, workspace_dir: str) -> None:
         self.workspace_dir = workspace_dir
@@ -72,7 +210,11 @@ class FilesystemSkill(ISkill):
 
     @property
     def tools(self) -> list[ITool]:
-        return [ReadFileTool(self.workspace_dir)]
+        return [
+            ReadFileTool(self.workspace_dir),
+            FindFilesTool(self.workspace_dir),
+            HeadingsTool(self.workspace_dir),
+        ]
 
 
 def create_skill(context: SkillContext) -> ISkill:

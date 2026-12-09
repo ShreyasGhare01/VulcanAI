@@ -28,7 +28,7 @@ Run the tests and ruff before saying a change is done.
 
 - `vulcan/app.py`: `build_core()`, the composition shared by the PySide6 app and the bridge
 - `vulcan/core/`: bootstrap, DI container, event bus, command bus, capability registry, permission gate (`permissions.py`)
-- `vulcan/cognition/`: router (the cognitive loop), planner, context pipeline, prompt builder, sessions
+- `vulcan/cognition/`: router (the cognitive loop), planner, context pipeline, prompt builder, sessions, workflows (`workflows.py`: "plan: <goal>" plans in one model call; `WorkflowCoordinator` runs the steps through the command bus, saved by `memory/workflow_store.py`)
 - `vulcan/memory/`: MemoryManager, Memory Council, SQLite store, Obsidian vault, Chroma
 - `vulcan/services/`: Ollama inference provider, Chroma client
 - `vulcan/skills/`: skill packages (`manifest.json` + code). A folder with a valid manifest is loaded at startup; its `entry_point` (`"skill:create_skill"`) builds its code (`vulcan/agents/plugins.py`). No list to edit, and every skill still starts disabled.
@@ -83,8 +83,9 @@ backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button,
 approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `terminal`,
 `websearch` and `screen` (OCR of the window in front, on request) skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
 switch, off by default), memory consolidation (rolling conversation summary), search index counts
-in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, and a history budget (ROADMAP Phases 2 and 3
-are in progress; the ROADMAP lists what is and isn't done).
+in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
+Workflows panel in the HUD). ROADMAP Phases 0 to 5 are done; the ROADMAP lists what each one
+does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
 `docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.

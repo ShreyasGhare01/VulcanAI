@@ -20,6 +20,13 @@ from vulcan.cognition.models import (
 from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
 from vulcan.cognition.session import SessionManager
+from vulcan.cognition.workflows import (
+    PlanError,
+    WorkflowCoordinator,
+    build_plan_request,
+    describe_plan,
+    parse_plan,
+)
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
@@ -66,6 +73,7 @@ class CognitiveRouter:
         memory_manager: Any = None,
         disable_thinking: bool = True,
         tools: Callable[[], list[ITool]] | None = None,
+        workflows: WorkflowCoordinator | None = None,
     ):
         self.session_manager = session_manager
         self.context_pipeline = context_pipeline
@@ -78,6 +86,8 @@ class CognitiveRouter:
         self.disable_thinking = disable_thinking
         # The tools the model may pick right now (those of enabled skills). None offers none.
         self.tools = tools
+        # Runs the workflows that "plan: <goal>" creates. None: planning isn't available.
+        self.workflows = workflows
         self.logger = get_logger("cognitive_router")
         # Memory extraction runs here, after the reply is returned, so it never delays the user.
         # One worker keeps memory writes in order.
@@ -280,9 +290,12 @@ class CognitiveRouter:
         )
 
     def _non_model_reply(self, turn: "_Turn") -> str | None:
-        """Returns the reply for decisions answered without the model, or None. Also None when
-        a typed command's tool returned AskModel: the model then answers its prompt."""
+        """Returns the reply for decisions answered without the chat reply call, or None. Also
+        None when a typed command's tool returned AskModel: the model then answers its prompt.
+        Planning a workflow makes this message's one model call here."""
         decision = turn.decision
+        if decision.decision_type == DecisionType.SCHEDULE_TASK:
+            return self._plan_workflow(turn, str(decision.arguments.get("goal", "")))
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
             return "Local model unavailable. Please verify Ollama is running."
         if decision.decision_type == DecisionType.REJECT_REQUEST:
@@ -315,6 +328,33 @@ class CognitiveRouter:
             except Exception as e:
                 return f"Failed to execute command '{cmd_name}': {e}"
         return None
+
+    def _plan_workflow(self, turn: "_Turn", goal: str) -> str:
+        """Plans a workflow for the goal in one model call (no chat context, to keep it quick),
+        starts it, and returns the plan as the reply. Only enabled skills' tools are offered."""
+        if self.workflows is None:
+            return "Workflows aren't available here."
+        tools = [t for t in (self.tools() if self.tools else []) if t.parameters is not None]
+        if not tools:
+            return (
+                "There's nothing to plan with yet: enable a skill in the HUD toolbox first. "
+                "Plans only use enabled skills."
+            )
+        self._transition_state(
+            CognitiveState.INFERENCE_RUNNING, turn.session_id, turn.correlation_id
+        )
+        request = build_plan_request(
+            goal, tools, turn.session.active_model, False if self.disable_thinking else None
+        )
+        try:
+            response = self.inference_provider.generate(request)
+            steps = parse_plan(response.assistant_message, tools)
+        except PlanError as e:
+            return f"Couldn't make a plan: {e}"
+        except Exception as e:
+            self.logger.error(f"Planning failed: {e}")
+            return f"Couldn't make a plan: {e}"
+        return describe_plan(self.workflows.start(goal, steps))
 
     @staticmethod
     def _capability_reply(capability: Any, result: Any) -> str:

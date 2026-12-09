@@ -35,7 +35,7 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │      Phase 5: Planning & Workflows     │  ⬜ Planned
+                      │      Phase 5: Planning & Workflows     │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
@@ -258,7 +258,26 @@ Incorporate physical desktop presence by adding voice inputs and outputs. Empowe
 ## Phase 5 — Planning & Workflows
 
 ### Status
-⬜ Planned
+✅ Completed. "plan: <goal>" makes the message's one model call, which returns the plan as JSON
+(Ollama structured output): up to 8 steps, each running one tool of an enabled skill, with the
+earlier steps it depends on. A step's arguments can use an earlier step's output (`{{s1}}`).
+The plan is checked before it runs (known tools, declared and required arguments, dependencies
+on earlier steps only, so no cycles). The steps then run on a background thread without further
+model calls, through the command bus, so the permission gate and approval pop-ups apply to each
+step: steps count as tools the model picked (read-only ones ask unless "Let Vulcan pick tools"
+is on; anything else always asks). A failure that may be temporary is retried once; then the
+workflow stops on that step with a suggested fix (e.g. "enable the filesystem skill, then
+Retry") and you pick Retry, Skip (later steps get an empty result) or Abort. Pause and Resume
+take effect between steps. Workflows, step outputs and a log are saved in SQLite after every
+change; after a restart an unfinished one comes back paused, never resumed on its own. The
+planner monitor is the HUD's Workflows panel (step nodes with status, dependencies, outputs and
+the controls) rather than a PySide6 dock. Two read-only tools were added so the example goal can
+run: `filesystem.find` and `filesystem.headings`. Measured on this PC: planning takes 15-40 s
+(qwen3 4B instruct, CPU), and the example goal ran end to end, asking only for the report write.
+Left out on purpose (one model call per message): steps that ask the model to write or summarize
+text, so a "summary report" is assembled from step outputs rather than written by the model;
+re-planning around a failure (the "workaround" is a suggested fix for the user); and parallel
+steps (one at a time, since Ollama serves one request at a time on CPU anyway).
 
 ### Objective
 Empower Vulcan to accomplish complex, multi-stage goals. Move past immediate query-response structures toward sustained, persistent task planning, tracking, and recovery.

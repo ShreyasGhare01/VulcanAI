@@ -15,9 +15,17 @@ python -m vulcan.server           # prints the HUD link and opens it
 
 The server prints a link like `http://127.0.0.1:8765/?token=...` and opens it in your browser.
 That link signs the browser in (see "Access token" below); after that, http://127.0.0.1:8765 opens
-the browser HUD: streamed chat, a live "forging" timer while the
-model works on its first token, telemetry (model, latency, recalled memories, queue), a toolbox of skills you can switch on and
-off, a "Claude" button that prepares a question for you to paste into claude.ai, and optional hands-free voice (see "Local voice" below).
+the browser HUD, a command center with ten modules (Overview, Assistant, Workflows, Agents,
+Memory, Capabilities, System Monitor, Activity, Voice Studio, Settings; described in MANUAL.md):
+streamed chat with a live "forging" timer while the model works on its first token, an operating
+state worked out from real events, telemetry, skills you can switch on and off, approvals, a
+"Claude" button that prepares a question for you to paste into claude.ai, and optional hands-free
+voice (see "Local voice" below).
+
+The HUD is plain HTML, CSS and JavaScript modules in `vulcan/bridge/static/` (`index.html`,
+`hud.css`, `views.css`, `hud.js` and `js/`), with no build step. It holds no authority: every rule
+is enforced by the server, and its own preferences (accent, density, widgets) are kept in the
+browser's localStorage and never include permissions.
 
 Set `VULCAN_BRIDGE_PORT` to use another port. Stop the server with Ctrl+C (or Ctrl+Break); it lets
 memory extraction for the last reply finish before exiting.
@@ -32,11 +40,23 @@ memory extraction for the last reply finish before exiting.
 | `GET /health` | `{"status": "ok"}` once the server is up. Makes no model call. |
 | `GET /status` | `{"ollama_online": bool, "model": str, "pending_memory": int, "memories": int, "saved_turns": int, "db_bytes": int, "memory_vectors": int \| null, "vault_chunks": int \| null, "summary_updated": float \| null, "life_log": [{"timestamp": float, "action": str, "result": str}]}` for a signed-in client; otherwise HTTP 401. |
 
+| `GET /hud/life_log?limit=200` | `{"entries": [{"id": int, "timestamp": float, "subsystem": str, "action": str, "result": str, "summary": str, "correlation_id": str \| null, "metadata": {...}}]}`: Life Log entries, newest first (`limit` 1-500). The HUD's Activity module. |
+| `GET /hud/memories` | `{"memories": [{"uuid", "title", "category", "memory_type", "importance", "confidence", "version", "source", "created_at", "updated_at"}]}`: the long-term memory catalog, most recently updated first (at most 500). |
+| `GET /hud/memories/{uuid}` | One memory: the fields above plus `text` (from Vulcan's memory vault, cut at 4000 characters), `metadata` and `relationships`. 404 for an unknown one. |
+| `GET /hud/conversations?q=` | `{"current": str, "conversations": [{"session_id", "created_at", "updated_at", "active_model", "turns", "first_message"}]}`: saved conversations (one per session), newest first (at most 200); with `q`, only those with a message containing it (any case). `current` is the session the model is in now. |
+| `GET /hud/conversations/{session_id}` | `{"turns": [{"user", "assistant", "timestamp"}]}`: that conversation's saved exchanges, oldest first. |
+| `GET /hud/agents` | `{"agents": [{"name", "title", "prompt", "capabilities"}]}`: the agent personas (`vulcan/agents/personas/`). |
+| `GET /hud/system` | Versions, `started_at`, `workspace_dir`, `bridge_port`, the model settings (`name`, `ollama_url`, `temperature`, timeouts, `thinking_off`), `knowledge_vault` (bool), `folder_watch` (folder count), the voice settings, and `resources`: `{"available": bool, "cpu_percent", "cpu_count", "ram_total", "ram_used", "ram_percent", "process_rss", "disk": {"total", "used", "free"}}`, or `{"available": false, "reason": str, "disk": ...}` without `psutil`. No secrets. |
 | `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str, "partials": bool, "wake": bool, "wake_enabled": bool, "wake_phrase": str}`: what is installed, whether live text is on, and whether the wake word is installed and switched on. Also starts loading (and running once) the models in the background. |
 | `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). With `?partial=1`: live text for speech still going on, from the smaller model; `{"text": null}` means the previous live-text request is still running. |
 | `POST /voice/speak` | Body: `{"text": str}` (at most 1000 characters). Returns `audio/wav`. |
 | `POST /voice/wake` | Body: `{"enabled": bool}`. Switches the wake word on or off and saves the choice in `<workspace>/voice_settings.json`. Returns `{"wake_enabled": bool}`; 503 if the wake word engine's package (faster-whisper, or openwakeword) isn't installed. |
 | `WS /voice/wake` | While the wake word is on: binary messages of 16 kHz mono 16-bit PCM in (the HUD sends 80 ms at a time); `{"type": "ready"}` once the model is loaded and `{"type": "wake", "score": float}` each time the phrase is heard, out. Closed with 1008 while the wake word is off. |
+
+The `/hud/*` endpoints only read (code: `vulcan/bridge/hud_routes.py`): nothing in them changes
+anything, runs a tool or calls the model. They need the access cookie (401 without it) and refuse
+a request whose `Origin` isn't local (403). `cpu_percent` is measured since the previous call (the
+HUD reads `/hud/system` every 5 s only while System Monitor > Resources is open).
 
 The `/voice/*` endpoints need the access cookie (401 without it) and refuse a request whose
 `Origin` isn't local (403; the wake word socket refuses the handshake). A bad body gets 400 and audio over the limit 413, both with
@@ -122,6 +142,15 @@ All messages are JSON objects with a `type`.
   with this `id` when the action doesn't apply (unknown workflow, already finished, ...).
 
 ```json
+{"type": "new_conversation", "id": "conv-1"}
+```
+
+- Starts a new conversation: the model's chat context starts empty, as after a restart. Long-term
+  memories, the rolling summary and the saved chats are kept, and later exchanges are saved under
+  the new session. Queued like a `user_message` (so a reply in progress finishes first), makes no
+  model call, and is answered with `conversation_started`.
+
+```json
 {"type": "reflect", "id": "refl-1"}
 {"type": "reflection_action", "id": "refl-2", "action": "apply", "proposal_id": "9b1c0e2f4a6d"}
 {"type": "reflection_action", "id": "refl-3", "action": "remove_note", "persona": "coder", "note": "..."}
@@ -147,6 +176,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2, "chat_turns": 6}` | In answer to a `claude_handoff`. `prompt` is the question, followed by the recent exchanges (when asked for) and a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reflection", "id": "refl-1", "generated_at": 1765000000.0, "looked_at": {"life_log": 120, "workflows": 4, "memories": 30}, "findings": [{"kind": "refused", "text": "...", "count": 3}], "proposals": [{"id": "9b1c0e2f4a6d", "kind": "persona_note", "title": "...", "why": "...", "persona": "coder", "note": "...", "keep": null, "archive": []}], "notes": {"coder": ["..."]}}` | In answer to `reflect` and `reflection_action`. Finding `kind` is `refused`, `circular`, `repairs` or `memory`; proposal `kind` is `persona_note` (a lesson for `persona`) or `archive_memories` (keep `keep`, archive the memories in `archive`). `notes` are the lessons agents are given now. |
+| `{"type": "conversation_started", "id": "conv-1", "session_id": "..."}` | In answer to `new_conversation`, once the new session is active. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |

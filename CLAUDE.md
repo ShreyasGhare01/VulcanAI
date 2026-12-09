@@ -93,7 +93,7 @@ no model call; it suggests lessons for agents, saved in `<workspace>/persona_not
 archiving duplicate memories, each applied only by the user), and Phase 9's background mode
 (`python -m vulcan.server --background`, `python -m vulcan.startup install|remove|open`) and folder
 watching (`VULCAN_WATCH_FOLDERS`, `services/folder_watch.py`: stats files only, never opens them,
-off by default; `FileChangesProvider` adds recent changes to replies about files) with an optional tray icon (`vulcan/tray.py`, `pip install -e .[tray]`). ROADMAP Phases 0 to 8 are done and Phase 9 is partly done; the ROADMAP lists what each one
+off by default; `FileChangesProvider` adds recent changes to replies about files) with an optional tray icon (`vulcan/tray.py`, `pip install -e .[tray]`). The HUD is a command center (`vulcan/bridge/static/`: `index.html`, `hud.css`, `views.css`, `hud.js` and ES modules in `js/` and `js/views/`, no build step): ten modules, an operating state from real events (`js/opstate.js`), a command palette and notifications. Its extra data comes from read-only `/hud/*` endpoints (`bridge/hud_routes.py`); presentation preferences live in localStorage, never permissions. ROADMAP Phases 0 to 8 are done and Phase 9 is partly done; the ROADMAP lists what each one
 does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

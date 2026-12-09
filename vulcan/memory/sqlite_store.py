@@ -368,6 +368,38 @@ class SQLiteRepository:
             ).fetchall()
             return [dict(r) for r in reversed(rows)]
 
+    def list_conversations(self, limit: int = 200, query: str = "") -> list[dict[str, Any]]:
+        """Saved conversations (one per session), newest first, with their turn count and
+        first question; with query, only those with a message containing it (any case).
+        Read-only, for the HUD's conversation archive."""
+        match = ""
+        params: list[Any] = []
+        if query:
+            match = (
+                "WHERE c.session_id IN (SELECT session_id FROM conversation_turns "
+                "WHERE user_message LIKE ? ESCAPE '\\' OR assistant_message LIKE ? ESCAPE '\\')"
+            )
+            like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            params = [like, like]
+        with self._get_connection() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT c.session_id, c.created_at, c.updated_at, c.active_model,
+                       COUNT(t.id) AS turns,
+                       (SELECT user_message FROM conversation_turns f
+                        WHERE f.session_id = c.session_id ORDER BY f.id ASC LIMIT 1) AS first_message
+                FROM conversations c
+                LEFT JOIN conversation_turns t ON t.session_id = c.session_id
+                {match}
+                GROUP BY c.session_id
+                HAVING turns > 0
+                ORDER BY c.updated_at DESC
+                LIMIT ?
+                """,
+                (*params, limit),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
     def get_turns_after(self, turn_id: int) -> list[dict[str, Any]]:
         """Saved turns with an id above turn_id, across all sessions, oldest first."""
         with self._get_connection() as conn:

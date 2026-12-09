@@ -547,7 +547,7 @@ function showLifeLog(entries) {
       li.className = `lifelog-entry ${e.result === "ok" ? "ok" : "not-ok"}`;
       const when = document.createElement("time");
       const d = new Date(e.timestamp * 1000);
-      when.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      when.textContent = clockTime(d, false);
       when.dateTime = d.toISOString();
       when.title = d.toLocaleString();
       const what = document.createElement("span");
@@ -585,9 +585,16 @@ function pad(n) {
   return String(n).padStart(2, "0");
 }
 
+// 12-hour time with AM/PM, e.g. "9:05:07 PM" (or "9:05 PM" without seconds).
+function clockTime(d, withSeconds) {
+  const h = d.getHours() % 12 || 12;
+  const s = withSeconds ? `:${pad(d.getSeconds())}` : "";
+  return `${h}:${pad(d.getMinutes())}${s} ${d.getHours() < 12 ? "AM" : "PM"}`;
+}
+
 function tickClock() {
   const now = new Date();
-  $("clock").textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  $("clock").textContent = clockTime(now, true);
   const up = Math.floor((Date.now() - startedAt) / 1000);
   const h = Math.floor(up / 3600);
   const mmss = `${pad(Math.floor(up / 60) % 60)}:${pad(up % 60)}`;

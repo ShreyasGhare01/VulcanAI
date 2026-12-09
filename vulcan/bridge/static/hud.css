@@ -205,7 +205,7 @@ body::after {
 .lifelog-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 11px; }
 .lifelog-empty { color: var(--muted); }
 .lifelog-entry { display: grid; grid-template-columns: auto 1fr; gap: 8px; }
-.lifelog-entry time { color: var(--muted); }
+.lifelog-entry time { color: var(--muted); white-space: nowrap; }
 .lifelog-entry span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lifelog-entry.not-ok span { color: var(--red); }
 

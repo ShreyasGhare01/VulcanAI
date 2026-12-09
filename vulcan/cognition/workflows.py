@@ -70,6 +70,11 @@ FINAL = (DONE, ABORTED)
 
 # The step kind where an agent writes text in its own model call (not a tool).
 ASK = "agent.ask"
+# A step that hands a prompt to the user to paste into Claude; their paste of Claude's answer
+# becomes its output. No model call: Vulcan never calls Claude itself.
+HANDOFF = "claude.handoff"
+# A Claude prompt can carry the code, the check results and a review.
+HANDOFF_MAX_CHARS = 40000
 # Where a delegated workflow's agents keep files, inside the workspace.
 SANDBOX_DIR = "agents"
 # The longest text an agent writes in one step, in tokens (each costs time on CPU).
@@ -384,6 +389,27 @@ The change:
 
 Check results:
 {{checks}}"""
+# The prompt the user pastes into Claude for the final inspection (no API call).
+DEV_CLAUDE = """Please inspect a new skill for Vulcan, my local Python 3.12 assistant, \
+before I commit it.
+
+Goal: {{goal}}
+
+How a Vulcan skill is built, and its rules:
+{{s1}}
+
+The files:
+{{s2}}
+
+Check results (ruff, black, mypy, pytest, Vulcan's skill loader):
+{{s4}}
+
+Review by Vulcan's Tester agent:
+{{s5}}
+
+If everything is correct and follows the rules, reply only "LGTM". Otherwise fix it and reply \
+with every file, complete, each starting with a line "=== <path> ===", and nothing else. Only \
+new files under vulcan/skills/<name>/ and tests/test_<name>.py are allowed."""
 
 
 def develop_plan(goal: str) -> list[Step]:
@@ -431,24 +457,39 @@ def develop_plan(goal: str) -> list[Step]:
         ),
         Step(
             "s6",
-            "Commit on the sandbox branch",
-            "dev.commit",
-            dict(where, message=f"Add a skill: {goal}"[:200]),
+            "Final inspection by Claude",
+            HANDOFF,
+            {"task": DEV_CLAUDE.replace("{{goal}}", goal)},
             ["s5"],
         ),
         Step(
             "s7",
+            "Write Claude's fixes, if any",
+            "dev.write",
+            dict(where, files="{{s6}}", optional=True),
+            ["s6"],
+        ),
+        Step("s8", "Run the checks again", "dev.check", dict(where), ["s7"]),
+        Step(
+            "s9",
+            "Commit on the sandbox branch",
+            "dev.commit",
+            dict(where, message=f"Add a skill: {goal}"[:200]),
+            ["s8"],
+        ),
+        Step(
+            "s10",
             "Write the pull request description",
             ASK,
             {
                 "task": f"Write a short pull request description for this change to Vulcan. "
-                f"Goal: {goal}\n\nCommit:\n{{{{s6}}}}\n\nReview notes:\n{{{{s5}}}}\n\n"
+                f"Goal: {goal}\n\nCommit:\n{{{{s9}}}}\n\nReview notes:\n{{{{s5}}}}\n\n"
                 "Use Markdown with a title line, a Summary section and a Test plan section."
             },
-            ["s6"],
+            ["s9"],
             agent="writer",
         ),
-        Step("s8", "Save the pull request text", "dev.pr", dict(where, text="{{s7}}"), ["s7"]),
+        Step("s11", "Save the pull request text", "dev.pr", dict(where, text="{{s10}}"), ["s10"]),
     ]
 
 
@@ -688,7 +729,12 @@ class WorkflowCoordinator:
                         raise ValueError(
                             "Only an agent's output waiting for review can be approved or rejected."
                         )
-                    if action == "approve":
+                    if action == "approve" and step.capability == HANDOFF:
+                        # The output was the prompt for Claude; Claude's answer replaces it
+                        # (empty: Claude found nothing to change).
+                        step.status, step.output = DONE, (text or "")[:ASK_MAX_CHARS]
+                        edited = False
+                    elif action == "approve":
                         edited = text is not None and text != step.output
                         step.status = DONE
                         step.output = (text if text is not None else step.output or "")[
@@ -698,7 +744,8 @@ class WorkflowCoordinator:
                             f"You approved step {step.step_id}"
                             + (" with your edits." if edited else ".")
                         )
-                        self._publish_message(wf, step)
+                        if step.agent:
+                            self._publish_message(wf, step)
                     else:
                         step.status, step.error = FAILED, "You rejected what the agent wrote."
                         step.hint = "Retry to have the agent try again, or Skip it."
@@ -720,6 +767,13 @@ class WorkflowCoordinator:
                     step.finished_at = time.time()
                     wf.note(f"Skipped step {step.step_id}; steps after it get an empty result.")
                 if wf.status == FAILED and action in ("retry", "skip"):
+                    wf.status, run = RUNNING, True
+            elif action == "claude":
+                step = wf.step(step_id or "")
+                if step is None or step.status != FAILED:
+                    raise ValueError("Only a failed step can be handed to Claude.")
+                self._to_claude(wf, step)
+                if wf.status == FAILED:
                     wf.status, run = RUNNING, True
             else:
                 raise ValueError(f"Unknown workflow action: {action!r}.")
@@ -814,10 +868,16 @@ class WorkflowCoordinator:
                     self._save(wf)
                     return
                 step.finished_at = time.time()
-                if ok and step.capability == ASK:
-                    # Nothing an agent writes is used until the user has reviewed it.
-                    step.status, step.output, step.error = REVIEW, text[:ASK_MAX_CHARS], None
-                    wf.note(f"The {step.agent} agent finished step {step.step_id}; review it.")
+                if ok and step.capability in (ASK, HANDOFF):
+                    # Nothing an agent writes is used until the user has reviewed it; a Claude
+                    # hand-off waits for the user to paste Claude's answer.
+                    limit = HANDOFF_MAX_CHARS if step.capability == HANDOFF else ASK_MAX_CHARS
+                    step.status, step.output, step.error = REVIEW, text[:limit], None
+                    wf.note(
+                        f"Step {step.step_id}: copy the prompt to Claude and paste its answer."
+                        if step.capability == HANDOFF
+                        else f"The {step.agent} agent finished step {step.step_id}; review it."
+                    )
                     if wf.status == RUNNING:
                         wf.status = REVIEW
                         self._changed(wf, status_changed=True)
@@ -832,6 +892,11 @@ class WorkflowCoordinator:
                     wf.note(f"Step {step.step_id} failed ({text}); trying it once more.")
                 else:
                     step.status, step.error, step.hint = FAILED, text, _hint(status, text)
+                    if step.repair_to and any(s.capability == HANDOFF for s in wf.steps):
+                        step.hint = (
+                            "The Coder couldn't fix it. Ask Claude to finish it, or Retry, "
+                            "Skip or Abort."
+                        )
                     wf.note(f"Step {step.step_id} failed: {text}")
                     if wf.status == RUNNING:
                         wf.status = FAILED
@@ -858,11 +923,41 @@ class WorkflowCoordinator:
         )
         return True
 
+    def _to_claude(self, wf: Workflow, failed: Step) -> None:
+        """Hands a failed step to Claude: the next hand-off step (or, if it comes after the
+        last one, that one again) gets the failure, and the steps in between are skipped."""
+        position, failure = wf.steps.index(failed), failed.error or ""
+        later = [s for s in wf.steps[position + 1 :] if s.capability == HANDOFF]
+        earlier = [s for s in wf.steps[:position] if s.capability == HANDOFF]
+        if later:
+            handoff = later[0]
+            for s in wf.steps[position : wf.steps.index(handoff)]:
+                if s.status not in (DONE, SKIPPED):
+                    s.status, s.output, s.hint = SKIPPED, "", None
+                    s.finished_at = time.time()
+        elif earlier:
+            handoff = earlier[-1]
+            for s in wf.steps[wf.steps.index(handoff) : position + 1]:
+                s.status, s.output, s.error, s.hint = PENDING, None, None, None
+                s.started_at = s.finished_at = None
+        else:
+            raise ValueError("This workflow has no step that hands over to Claude.")
+        handoff.feedback = failure[:MAX_OUTPUT_CHARS]
+        wf.note(f"Handing step {failed.step_id}'s failure to Claude (step {handoff.step_id}).")
+
     def _execute(
         self, wf: Workflow, step: Step, arguments: dict[str, Any]
     ) -> tuple[bool, str, str]:
         """Runs one step through the command bus (or, for "ask", the agent). Returns (ok,
         output or error, status)."""
+        if step.capability == HANDOFF:
+            prompt = str(arguments.get("task", ""))
+            if step.feedback:
+                prompt += (
+                    "\n\nVulcan's own agents couldn't get it to pass. The last failure:\n"
+                    + step.feedback
+                )
+            return True, prompt, "ok"
         if step.capability == ASK:
             if self.ask is None or step.agent is None:
                 return False, "Agents can't run here.", "unimplemented"

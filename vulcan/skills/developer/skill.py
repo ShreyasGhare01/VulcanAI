@@ -154,12 +154,32 @@ def _run(
     except OSError as e:
         return 1, f"couldn't start {args[0]}: {e}"
     # Logs (stderr) first, so a tool's own result lines end the output.
-    return done.returncode, (done.stderr + "\n" + done.stdout).strip()
+    # Only line breaks are trimmed: git status lines start with a meaningful space.
+    return done.returncode, (done.stderr + "\n" + done.stdout).strip("\r\n")
 
 
 def _git(clone: Path, *args: str) -> tuple[int, str]:
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
     return _run(["git", "-c", "core.fsmonitor=false", *args], clone, GIT_TIMEOUT, env)
+
+
+def _problem(path: str, tracked: set[str]) -> str | None:
+    """Why an agent may not write this path, or None. Only new files in a new skill folder, or a
+    new test file. Compared case-insensitively, since Windows treats Skill.py as skill.py."""
+    if not ALLOWED_PATH.fullmatch(path) or ".." in path.split("/"):
+        return f"{path}: only vulcan/skills/<new skill>/... and tests/test_<name>.py"
+    folded = path.casefold()
+    if folded in tracked:
+        return f"{path}: already exists in Vulcan; only new files are allowed"
+    parts = folded.split("/")
+    if parts[0] == "vulcan" and any(t.startswith("/".join(parts[:3]) + "/") for t in tracked):
+        return f"{path}: vulcan/skills/{parts[2]} is an existing skill; write a new one"
+    return None
+
+
+def _tracked(clone: Path) -> set[str]:
+    """The repository's own files, case-folded."""
+    return {p.casefold() for p in _git(clone, "ls-files")[1].splitlines() if p.strip()}
 
 
 def parse_files(text: str) -> dict[str, str]:
@@ -168,7 +188,9 @@ def parse_files(text: str) -> dict[str, str]:
     files: dict[str, str] = {}
     for i, header in enumerate(headers):
         end = headers[i + 1].start() if i + 1 < len(headers) else len(text)
-        body = text[header.end() : end].strip("\n")
+        # Small models sometimes add a bare "===" line; it's never part of a file.
+        lines = text[header.end() : end].split("\n")
+        body = "\n".join(line for line in lines if line.strip() != "===").strip("\n")
         fenced = FENCE.match(body.strip())
         if fenced:
             body = fenced.group(1)
@@ -253,14 +275,13 @@ class WriteTool(_DevTool):
     @override
     def run(self, sandbox: Path, clone: Path, arguments: dict[str, Any]) -> str:
         files = parse_files(str(arguments.get("files", "")))
+        if not files and arguments.get("optional") is True:
+            # Claude's final inspection found nothing to change ("LGTM" or an empty answer).
+            return "No file changes."
         if not files:
             return 'exit code 1\nNo files found. Start each file with a line "=== <path> ===".'
-        problems = []
-        for path in files:
-            if not ALLOWED_PATH.fullmatch(path) or ".." in path.split("/"):
-                problems.append(f"{path}: only vulcan/skills/<name>/... and tests/test_<name>.py")
-            elif _git(clone, "cat-file", "-e", f"HEAD:{path}")[0] == 0:
-                problems.append(f"{path}: already exists in Vulcan; only new files are allowed")
+        tracked = _tracked(clone)
+        problems = [p for p in (_problem(path, tracked) for path in files) if p]
         if problems:
             return "exit code 1\nThese files can't be written:\n" + "\n".join(problems)
         # A new attempt replaces the last one: files it no longer has don't linger.
@@ -317,7 +338,20 @@ class CommitTool(_DevTool):
     @override
     def run(self, sandbox: Path, clone: Path, arguments: dict[str, Any]) -> str:
         message = str(arguments.get("message", "")).strip() or "Add a skill written by Vulcan"
-        code, out = _git(clone, "add", "--", "vulcan/skills", "tests")
+        # Commit only new files that the write rules allow; refuse if anything else changed
+        # (a check run could have touched a tracked file).
+        status = _git(clone, "status", "--porcelain", "--untracked-files=all")[1].splitlines()
+        changed = [line[3:] for line in status if line.strip() and not line.startswith("??")]
+        if changed:
+            return "Refused: Vulcan's own files changed in the sandbox: " + ", ".join(changed)
+        tracked = _tracked(clone)
+        new = [line[3:].strip().strip('"') for line in status if line.startswith("??")]
+        problems = [p for p in (_problem(path, tracked) for path in new) if p]
+        if problems:
+            return "Refused: " + "; ".join(problems)
+        if not new:
+            return "exit code 1\nThere's nothing new to commit."
+        code, out = _git(clone, "add", "--", *new)
         if code != 0:
             return f"Error: git add failed: {out}"
         code, out = _git(clone, *AUTHOR, "commit", "--quiet", "--no-verify", "-m", message[:500])

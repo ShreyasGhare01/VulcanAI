@@ -1,5 +1,6 @@
 """Cognitive Router (traffic controller) managing cognitive loop orchestration and state transitions."""
 
+import threading
 import time
 from collections.abc import Callable, Generator
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -8,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from vulcan.agents.framework import ITool
+from vulcan.agents.personas import AgentPersona
 from vulcan.cognition.context import ContextAssemblyPipeline, ContextPiece
 from vulcan.cognition.models import (
     AssistantMessage,
@@ -74,6 +76,7 @@ class CognitiveRouter:
         disable_thinking: bool = True,
         tools: Callable[[], list[ITool]] | None = None,
         workflows: WorkflowCoordinator | None = None,
+        personas: dict[str, AgentPersona] | None = None,
     ):
         self.session_manager = session_manager
         self.context_pipeline = context_pipeline
@@ -88,6 +91,12 @@ class CognitiveRouter:
         self.tools = tools
         # Runs the workflows that "plan: <goal>" creates. None: planning isn't available.
         self.workflows = workflows
+        # The agents "delegate: <goal>" can give steps to.
+        self.personas = personas or {}
+        # Clear while a chat turn is being worked on; agents wait for it before their own
+        # model calls, so they never hold up a reply that hasn't started.
+        self.idle = threading.Event()
+        self.idle.set()
         self.logger = get_logger("cognitive_router")
         # Memory extraction runs here, after the reply is returned, so it never delays the user.
         # One worker keeps memory writes in order.
@@ -228,6 +237,7 @@ class CognitiveRouter:
         # Generate a unique Correlation ID for tracing this interaction run
         correlation_id = str(uuid4())
 
+        self.idle.clear()
         # Transition: RECEIVING_INPUT
         self._transition_state(CognitiveState.RECEIVING_INPUT, session_id, correlation_id)
 
@@ -295,7 +305,11 @@ class CognitiveRouter:
         Planning a workflow makes this message's one model call here."""
         decision = turn.decision
         if decision.decision_type == DecisionType.SCHEDULE_TASK:
-            return self._plan_workflow(turn, str(decision.arguments.get("goal", "")))
+            return self._plan_workflow(
+                turn,
+                str(decision.arguments.get("goal", "")),
+                decision.arguments.get("agents") is True,
+            )
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
             return "Local model unavailable. Please verify Ollama is running."
         if decision.decision_type == DecisionType.REJECT_REQUEST:
@@ -329,13 +343,16 @@ class CognitiveRouter:
                 return f"Failed to execute command '{cmd_name}': {e}"
         return None
 
-    def _plan_workflow(self, turn: "_Turn", goal: str) -> str:
+    def _plan_workflow(self, turn: "_Turn", goal: str, use_agents: bool = False) -> str:
         """Plans a workflow for the goal in one model call (no chat context, to keep it quick),
-        starts it, and returns the plan as the reply. Only enabled skills' tools are offered."""
+        starts it, and returns the plan as the reply. Only enabled skills' tools are offered.
+        With use_agents, each step goes to an agent persona, which can also write text."""
         if self.workflows is None:
             return "Workflows aren't available here."
+        if use_agents and not self.personas:
+            return "There are no agents to delegate to."
         tools = [t for t in (self.tools() if self.tools else []) if t.parameters is not None]
-        if not tools:
+        if not tools and not use_agents:
             return (
                 "There's nothing to plan with yet: enable a skill in the HUD toolbox first. "
                 "Plans only use enabled skills."
@@ -343,12 +360,17 @@ class CognitiveRouter:
         self._transition_state(
             CognitiveState.INFERENCE_RUNNING, turn.session_id, turn.correlation_id
         )
+        agents = self.personas if use_agents else None
         request = build_plan_request(
-            goal, tools, turn.session.active_model, False if self.disable_thinking else None
+            goal,
+            tools,
+            turn.session.active_model,
+            False if self.disable_thinking else None,
+            agents,
         )
         try:
             response = self.inference_provider.generate(request)
-            steps = parse_plan(response.assistant_message, tools)
+            steps = parse_plan(response.assistant_message, tools, agents)
         except PlanError as e:
             return f"Couldn't make a plan: {e}"
         except Exception as e:
@@ -542,6 +564,7 @@ class CognitiveRouter:
 
         # Transition: IDLE
         self._transition_state(CognitiveState.IDLE, session_id, correlation_id)
+        self.idle.set()
 
     def _save_transcript(self, turn: "_Turn", assistant_text: str) -> None:
         """Saves the exchange as shown to the user, so the chat survives a restart."""

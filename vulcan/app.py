@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass
 
 from vulcan.agents.framework import SkillContext
+from vulcan.agents.personas import load_personas
 from vulcan.agents.plugins import build_skills
 from vulcan.cognition.context import (
     ActiveTaskProvider,
@@ -21,7 +22,7 @@ from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
 from vulcan.cognition.router import CognitiveRouter
 from vulcan.cognition.session import SessionManager
-from vulcan.cognition.workflows import WorkflowCoordinator
+from vulcan.cognition.workflows import AgentAsker, WorkflowCoordinator
 from vulcan.config import VulcanConfig
 from vulcan.core.approvals import ApprovalBroker
 from vulcan.core.bootstrap import Bootstrapper
@@ -190,8 +191,21 @@ def build_core(
 
     # Workflows share Vulcan's database; their steps run through the command bus (and so
     # through the permission gate and approvals, set up below).
+    # Agent personas for "delegate: <goal>" (Phase 6). Their own model calls happen only on
+    # the workflow thread, after the chat reply in progress (see AgentAsker).
+    personas = load_personas()
+    asker = AgentAsker(
+        inference_provider,
+        config.model.default_model,
+        personas,
+        think=False if config.model.disable_thinking else None,
+    )
     workflows = WorkflowCoordinator(
-        command_bus, WorkflowStore(config.sqlite.db_path, config.sqlite.timeout_seconds), event_bus
+        command_bus,
+        WorkflowStore(config.sqlite.db_path, config.sqlite.timeout_seconds),
+        event_bus,
+        ask=asker,
+        workspace_dir=config.app.workspace_dir,
     )
 
     router = CognitiveRouter(
@@ -207,7 +221,10 @@ def build_core(
         # The model may pick tools of enabled skills; running one still goes through the gate.
         tools=lambda: [t for t in tool_list if permissions.check(t.name) is None],
         workflows=workflows,
+        personas=personas,
     )
+    # A turn that crashed before finishing must not stop agents for good: wait at most 5 min.
+    asker.wait_for_chat = lambda: router.idle.wait(timeout=300)
 
     # Milestones (capabilities run or refused, memories saved) go to the Life Log.
     life_log = LifeLogRecorder(

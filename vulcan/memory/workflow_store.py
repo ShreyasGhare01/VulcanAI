@@ -17,6 +17,7 @@ STEP_FIELDS = (
     "capability",
     "arguments",
     "depends_on",
+    "agent",
     "status",
     "output",
     "error",
@@ -51,6 +52,7 @@ class WorkflowStore:
                     capability TEXT NOT NULL,
                     arguments TEXT NOT NULL,
                     depends_on TEXT NOT NULL,
+                    agent TEXT,
                     status TEXT NOT NULL,
                     output TEXT,
                     error TEXT,
@@ -62,6 +64,10 @@ class WorkflowStore:
                     FOREIGN KEY (workflow_id) REFERENCES workflows (id) ON DELETE CASCADE
                 );
                 """)
+            # Migration: databases from before agents (Phase 6) have no agent column.
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(workflow_steps)")}
+            if "agent" not in columns:
+                conn.execute("ALTER TABLE workflow_steps ADD COLUMN agent TEXT")
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

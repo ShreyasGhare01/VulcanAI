@@ -6,7 +6,8 @@ transcript (that is saved separately). It listens on the event bus for:
 - a capability that ran, or was refused or failed (and why);
 - a memory the Memory Council saved or updated, or a turn it gave up extracting from;
 - a new summary of past conversations (memory consolidation);
-- a workflow that started, paused, stopped on a failed step, finished or was aborted.
+- a workflow that started, paused, stopped on a failed step, finished or was aborted;
+- an agent's output the user approved, passed on to the agents that use it.
 
 Chat replies themselves aren't logged. Writes go through `run` (the router's background
 worker), so logging never delays a reply.
@@ -39,6 +40,7 @@ class LifeLogRecorder:
         event_bus.subscribe("Memory.ExtractionAbandoned", self._on_extraction_abandoned)
         event_bus.subscribe("Memory.Consolidated", self._on_consolidated)
         event_bus.subscribe("Workflow.StatusChanged", self._on_workflow)
+        event_bus.subscribe("Agent.Message", self._on_agent_message)
 
     def record(
         self,
@@ -132,6 +134,7 @@ class LifeLogRecorder:
             "running": "Running",
             "paused": "Paused",
             "failed": "Stopped on a failed step in",
+            "review": "Waiting for your review in",
             "done": "Finished",
             "aborted": "Aborted",
         }.get(status, status)
@@ -142,4 +145,17 @@ class LifeLogRecorder:
             f"Workflow '{goal}' is now {status}.",
             event.correlation_id,
             {"workflow_id": event.data.get("workflow_id")},
+        )
+
+    def _on_agent_message(self, event: Event) -> None:
+        sender = str(event.data.get("from") or "?")
+        readers = [str(r) for r in event.data.get("to") or []]
+        self.record(
+            "agents",
+            f"Passed the {sender} agent's work on"
+            + (f" to {', '.join(readers)}" if readers else ""),
+            "ok",
+            f"You approved what the {sender} agent wrote in step {event.data.get('step_id')}.",
+            event.correlation_id,
+            {"workflow_id": event.data.get("workflow_id"), "step_id": event.data.get("step_id")},
         )

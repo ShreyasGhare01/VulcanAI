@@ -84,7 +84,9 @@ approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `t
 `websearch` and `screen` (OCR of the window in front, on request) skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
 switch, off by default), memory consolidation (rolling conversation summary), search index counts
 in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
-Workflows panel in the HUD). ROADMAP Phases 0 to 5 are done; the ROADMAP lists what each one
+Workflows panel in the HUD), and agents ("delegate: <goal>": personas in `vulcan/agents/personas/`,
+agent writing steps run as background model calls only while chat is idle, and wait for review in
+the Workflows panel). ROADMAP Phases 0 to 6 are done; the ROADMAP lists what each one
 does and leaves out.
 Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/jarvis) is done.
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in

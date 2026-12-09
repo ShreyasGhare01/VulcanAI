@@ -45,7 +45,7 @@ HISTORY_TURNS = 50
 # How many of the latest Life Log entries the HUD shows.
 LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
-WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip")
+WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -390,6 +390,7 @@ def create_app(
                             message["workflow_id"],
                             message["action"],
                             message["step_id"],
+                            message["text"],
                         )
                     except ValueError as e:
                         await client.send({"type": "error", "id": message["id"], "message": str(e)})
@@ -474,17 +475,19 @@ def _parse_message(raw: str) -> dict[str, Any]:
         workflow_id = data.get("workflow_id")
         action = data.get("action")
         step_id = data.get("step_id")
+        text = data.get("text")
         if (
             not isinstance(workflow_id, str)
             or action not in WORKFLOW_ACTIONS
             or not (step_id is None or isinstance(step_id, str))
+            or not (text is None or isinstance(text, str))
         ):
             return {
                 "error": {
                     "id": msg_id,
                     "message": "workflow_action needs a 'workflow_id', an 'action' ("
                     + ", ".join(WORKFLOW_ACTIONS)
-                    + ") and, to retry or skip, a 'step_id'.",
+                    + ") and, to act on a step, a 'step_id' (approve may add 'text').",
                 }
             }
         return {
@@ -493,6 +496,7 @@ def _parse_message(raw: str) -> dict[str, Any]:
             "workflow_id": workflow_id,
             "action": action,
             "step_id": step_id,
+            "text": text,
         }
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):

@@ -380,17 +380,21 @@ const WF_STATUS = {
   running: "RUNNING",
   paused: "PAUSED",
   failed: "NEEDS YOU",
+  review: "REVIEW",
   done: "DONE",
   aborted: "ABORTED",
 };
 let wfSeq = 0;
 
-function wfAction(workflowId, action, stepId = null) {
+function wfAction(workflowId, action, stepId = null, text = null) {
   if (!state.connected) return;
   state.ws.send(JSON.stringify({
-    type: "workflow_action", id: `wf-${++wfSeq}`, workflow_id: workflowId, action, step_id: stepId,
+    type: "workflow_action", id: `wf-${++wfSeq}`, workflow_id: workflowId, action, step_id: stepId, text,
   }));
 }
+
+// What the user has typed into a review box, kept across redraws until they answer.
+const wfDrafts = new Map();
 
 function wfButton(label, title, onClick) {
   const b = el("button", "switch", label);
@@ -442,7 +446,30 @@ function showWorkflows(workflows) {
       head.append(el("span", "wf-dot"), el("span", "wf-title", `${number.get(s.step_id)}. ${s.title}`));
       head.title = `${s.status}${s.attempts > 1 ? ` (${s.attempts} tries)` : ""}`;
       const after = s.depends_on.map((d) => number.get(d)).filter(Boolean);
-      step.append(head, el("p", "wf-meta", s.capability + (after.length ? ` - after ${after.join(", ")}` : "")));
+      const what = s.capability === "agent.ask" ? "writes" : s.capability;
+      if (s.agent) head.prepend(el("span", "wf-agent", s.agent));
+      step.append(head, el("p", "wf-meta", what + (after.length ? ` - after ${after.join(", ")}` : "")));
+      if (s.status === "review") {
+        // The human-in-the-loop gate: nothing an agent writes is used until approved here.
+        const key = `${wf.id}:${s.step_id}`;
+        const box = el("textarea", "wf-review");
+        box.value = wfDrafts.has(key) ? wfDrafts.get(key) : s.output || "";
+        box.rows = 6;
+        box.setAttribute("aria-label", `What the ${s.agent} agent wrote; edit it before approving if you like`);
+        box.addEventListener("input", () => wfDrafts.set(key, box.value));
+        const decide = el("div", "wf-controls");
+        decide.append(
+          wfButton("APPROVE", "Use this (with your edits) in the next steps", () => {
+            wfDrafts.delete(key);
+            wfAction(wf.id, "approve", s.step_id, box.value);
+          }),
+          wfButton("REJECT", "Don't use it; then Retry or Skip", () => {
+            wfDrafts.delete(key);
+            wfAction(wf.id, "reject", s.step_id);
+          }),
+        );
+        step.append(el("p", "wf-hint", `Review what the ${s.agent} agent wrote:`), box, decide);
+      }
       if (s.status === "failed") {
         step.append(el("p", "wf-error", s.error || "Failed."));
         if (s.hint) step.append(el("p", "wf-hint", s.hint));
@@ -453,7 +480,7 @@ function showWorkflows(workflows) {
         );
         step.append(fix);
       }
-      if (s.output) {
+      if (s.output && s.status !== "review") {
         const out = wfDetails(`out:${wf.id}:${s.step_id}`, false, "wf-output");
         out.append(el("summary", "", "output"), el("pre", "", s.output));
         step.append(out);

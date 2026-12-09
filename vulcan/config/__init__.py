@@ -148,10 +148,22 @@ class VoiceConfig:
     voices_dir: where Piper voices are kept; "" means <workspace>/voices (VULCAN_VOICE_VOICES_DIR).
     stt_partial_model: a smaller faster-whisper model for the live text shown while you speak,
     or "" for no live text (VULCAN_VOICE_STT_PARTIAL_MODEL).
+    stt_hint: text Whisper is told to expect, so it spells the name "Vulcan" rather than
+    "vulture" or "Volcan"; "" for none (VULCAN_VOICE_STT_HINT). Used for every transcription,
+    the wake word check included.
+    The wake word itself is off until switched on in the HUD.
+    wake_engine: how the wake word is heard (VULCAN_VOICE_WAKE_ENGINE). "whisper" (the default)
+    turns each short burst of speech into text with a tiny Whisper model and looks for wake_word
+    in it: any word works, nothing to train. "openwakeword" runs an openWakeWord model
+    (wake_model) on the audio itself: lighter and quicker, but only for phrases it has a model of.
+    wake_word: the word the "whisper" engine listens for (VULCAN_VOICE_WAKE_WORD).
+    wake_stt_model: the faster-whisper model that engine uses (VULCAN_VOICE_WAKE_STT_MODEL).
     wake_model: an openWakeWord model, either the name of a pretrained one (downloaded on first
-    use) or a path to an .onnx file (VULCAN_VOICE_WAKE_MODEL). The wake word itself is off until
-    switched on in the HUD.
-    wake_threshold: score (0-1) at which the wake word counts as heard (VULCAN_VOICE_WAKE_THRESHOLD).
+    use) or a path to an .onnx file (VULCAN_VOICE_WAKE_MODEL).
+    wake_threshold: openWakeWord's score (0-1) at which the wake word counts as heard
+    (VULCAN_VOICE_WAKE_THRESHOLD).
+    wake_verifier: a custom verifier for the openWakeWord model, trained on your own voice with
+    `python -m vulcan.wake_verifier` (a .pkl file), or "" for none (VULCAN_VOICE_WAKE_VERIFIER).
     """
 
     def __init__(self) -> None:
@@ -162,8 +174,13 @@ class VoiceConfig:
         self.tts_threads: int = 4
         self.voices_dir: str = ""
         self.stt_partial_model: str = "tiny.en"
+        self.stt_hint: str = "Vulcan."
+        self.wake_engine: str = "whisper"
+        self.wake_word: str = "vulcan"
+        self.wake_stt_model: str = "tiny.en"
         self.wake_model: str = "hey_jarvis_v0.1"
         self.wake_threshold: float = 0.5
+        self.wake_verifier: str = ""
 
 
 class VulcanConfig:

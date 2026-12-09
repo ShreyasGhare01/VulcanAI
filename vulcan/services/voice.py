@@ -4,23 +4,29 @@ Both run on the CPU, on this machine. Audio and text never leave it; the only ne
 one-time download of the models the first time they're needed (faster-whisper fetches its model
 from Hugging Face, and Piper voices are fetched from the rhasspy/piper-voices repo there).
 
-The wake word uses openWakeWord (also in the voice extra) with a pretrained model fetched from
-the openWakeWord releases on GitHub on first use. It is off until switched on in the HUD; while
-it is on, the HUD streams mic audio to this server over the loopback, where it is checked 80 ms
-at a time and thrown away.
+The wake word is off until switched on in the HUD; while it is on, the HUD streams mic audio to
+this server over the loopback, where it is checked 80 ms at a time and thrown away. Two engines:
+
+- "whisper" (the default, for "Vulcan"): a cheap loudness check finds each burst of speech, and
+  only then is its first two seconds turned into text by a tiny Whisper model, in memory, to look
+  for the wake word. Silence costs next to nothing; each burst costs one small transcription.
+- "openwakeword": an openWakeWord model scores the audio itself, with a pretrained model fetched
+  from the openWakeWord releases on GitHub on first use (or your own .onnx file).
 
 All of these packages are optional (`pip install -e .[voice]`). Without them, `available()` says
 so and the HUD hides its voice controls; nothing else changes.
 """
 
+import difflib
 import importlib.util
 import io
 import json
 import re
 import threading
 import wave
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import httpx
 
@@ -42,6 +48,23 @@ WAKE_MODEL_URL = "https://github.com/dscripka/openWakeWord/releases/download/v0.
 WAKE_FEATURE_MODELS = ("melspectrogram", "embedding_model")
 # After a detection, the same phrase can't trigger again for this long.
 WAKE_REFRACTORY_SECONDS = 1.5
+# With a verifier trained on your voice, a model score above this is passed to the verifier,
+# whose answer (0-1) becomes the score (openWakeWord's own example uses 0.3).
+WAKE_VERIFIER_THRESHOLD = 0.3
+
+# The "whisper" wake engine. Loudness is RMS of 16-bit audio scaled to 0..1, as in the HUD.
+KEYWORD_CHUNK_SAMPLES = 1280  # 80 ms, what the HUD sends
+KEYWORD_MIN_RMS = 0.012  # never call anything quieter than this speech
+KEYWORD_RATIO = 3.0  # speech is this many times louder than the room's noise floor
+KEYWORD_ONSET_CHUNKS = 2  # 160 ms of loud audio starts a burst
+KEYWORD_END_CHUNKS = 4  # 320 ms of quiet ends one
+KEYWORD_PREROLL_CHUNKS = 3  # audio kept from before the onset, so "Vul-" isn't cut
+KEYWORD_MIN_VOICED_CHUNKS = 3  # shorter bursts (a click, a cough) aren't transcribed
+KEYWORD_CHECK_SECONDS = 2.0  # only a burst's start is transcribed: the wake word comes first
+KEYWORD_SEARCH_WORDS = 4  # the wake word must be among the first few words heard
+# How close a heard word must be to the wake word (difflib ratio): "Vulkan", "Volcan" and
+# "volcano" pass for "vulcan"; "falcon" and "Balkan" don't.
+KEYWORD_SIMILARITY = 0.75
 
 PIPER_VOICE_URL = (
     "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
@@ -75,7 +98,7 @@ def _priming_audio() -> Any:
     return (np.random.default_rng(0).standard_normal(SAMPLE_RATE) * 0.01).astype(np.float32)
 
 
-def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool) -> str:
+def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool, hint: str = "") -> str:
     segments, _info = model.transcribe(
         audio,
         language=language,
@@ -83,6 +106,9 @@ def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool) -> str
         vad_filter=vad,
         condition_on_previous_text=False,
         without_timestamps=True,
+        # Text the model takes as coming just before the audio, which steers how it spells
+        # names it heard ("Vulcan", not "vulture").
+        initial_prompt=hint or None,
     )
     return " ".join(s.text.strip() for s in segments).strip()
 
@@ -118,8 +144,89 @@ def wake_phrase(model: str) -> str:
     return re.sub(r"_v\d+(\.\d+)*$", "", stem).replace("_", " ").strip()
 
 
+class WakeDetector(Protocol):
+    def feed(self, pcm16: bytes) -> float: ...
+
+
+def wake_word_score(text: str, word: str) -> float:
+    """How closely the start of a transcript holds the wake word (0-1, best match).
+
+    Single words and pairs of neighbours are both tried, since Whisper may split a name it
+    doesn't know ("Vulcan" -> "Vul can")."""
+    target = re.sub(r"[^a-z0-9]", "", word.lower())
+    heard = re.findall(r"[a-z0-9']+", text.lower())[:KEYWORD_SEARCH_WORDS]
+    heard = [w.replace("'", "") for w in heard]
+    candidates = heard + [a + b for a, b in zip(heard, heard[1:], strict=False)]
+    if not target or not candidates:
+        return 0.0
+    return max(difflib.SequenceMatcher(None, target, c).ratio() for c in candidates)
+
+
+class KeywordWakeDetector:
+    """The "whisper" engine for one mic stream: transcribes the start of each burst of speech
+    with a tiny model and answers when it begins with the wake word.
+
+    transcribe takes float32 audio in [-1, 1] and returns its text. Feed 16 kHz mono 16-bit PCM
+    as it arrives; feed returns the match (0-1) when the word is heard, else 0.0."""
+
+    def __init__(self, transcribe: Callable[[Any], str], word: str) -> None:
+        self.transcribe = transcribe
+        self.word = word
+        self.floor = KEYWORD_MIN_RMS / KEYWORD_RATIO
+        self.loud = 0
+        self.preroll: list[Any] = []
+        self.burst: list[Any] | None = None  # chunks of the burst going on, None between bursts
+        self.voiced = 0
+        self.quiet = 0
+        self.checked = False  # the current burst was already transcribed
+
+    def feed(self, pcm16: bytes) -> float:
+        import numpy as np
+
+        if len(pcm16) % 2:
+            pcm16 = pcm16[:-1]
+        audio = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
+        if not len(audio):
+            return 0.0
+        rms = float(np.sqrt(np.mean(audio * audio)))
+        threshold = max(KEYWORD_MIN_RMS, self.floor * KEYWORD_RATIO)
+
+        if self.burst is None:
+            # Follow the noise floor between bursts: fall fast, rise slowly.
+            weight = 0.1 if rms < self.floor else 0.005
+            self.floor = self.floor * (1 - weight) + rms * weight
+            self.preroll = [*self.preroll, audio][-KEYWORD_PREROLL_CHUNKS:]
+            self.loud = self.loud + 1 if rms > threshold else max(0, self.loud - 1)
+            if self.loud >= KEYWORD_ONSET_CHUNKS:
+                self.burst, self.preroll = self.preroll, []
+                self.voiced, self.quiet, self.checked = self.loud, 0, False
+            return 0.0
+
+        self.burst.append(audio)
+        if rms > threshold * 0.7:
+            self.voiced += 1
+            self.quiet = 0
+        else:
+            self.quiet += 1
+        ended = self.quiet >= KEYWORD_END_CHUNKS
+        long_enough = sum(len(c) for c in self.burst) >= SAMPLE_RATE * KEYWORD_CHECK_SECONDS
+        score = 0.0
+        if (ended or long_enough) and not self.checked:
+            self.checked = True
+            if self.voiced >= KEYWORD_MIN_VOICED_CHUNKS:
+                clip = np.concatenate(self.burst)[: int(SAMPLE_RATE * KEYWORD_CHECK_SECONDS)]
+                match = wake_word_score(self.transcribe(clip), self.word)
+                score = match if match >= KEYWORD_SIMILARITY else 0.0
+        if ended:
+            self.burst = None
+            self.loud = 0
+        elif self.checked:
+            self.burst = self.burst[-1:]  # only the end is needed now, to tell when it stops
+        return score
+
+
 class WakeWordDetector:
-    """One mic stream's wake word state. Feed it 16 kHz mono 16-bit PCM as it arrives."""
+    """One mic stream's openWakeWord state. Feed it 16 kHz mono 16-bit PCM as it arrives."""
 
     def __init__(self, model: Any, threshold: float) -> None:
         self.model = model
@@ -165,6 +272,7 @@ class VoiceService:
         self._stt: Any = None
         self._partial_stt: Any = None
         self._tts: Any = None
+        self._wake_stt: Any = None
         self._stt_lock = threading.Lock()
         self._partial_lock = threading.Lock()
         self._tts_lock = threading.Lock()
@@ -181,10 +289,26 @@ class VoiceService:
             "stt_model": self.config.stt_model,
             "tts_voice": self.config.tts_voice,
             "partials": stt and bool(self.config.stt_partial_model),
-            "wake": _installed("openwakeword"),
+            "wake": self._wake_installed(),
             "wake_enabled": self.wake_enabled(),
-            "wake_phrase": wake_phrase(self.config.wake_model),
+            "wake_phrase": self.current_wake_phrase(),
         }
+
+    def _keyword_engine(self) -> bool:
+        return self.config.wake_engine.strip().lower() != "openwakeword"
+
+    def _wake_installed(self) -> bool:
+        return _installed("faster_whisper" if self._keyword_engine() else "openwakeword")
+
+    def current_wake_phrase(self) -> str:
+        if self._keyword_engine():
+            return self.config.wake_word.strip().lower()
+        return wake_phrase(self.config.wake_model)
+
+    def wake_missing(self) -> str:
+        """What to install for the wake word."""
+        package = "faster-whisper" if self._keyword_engine() else "openwakeword"
+        return f"The wake word needs {package}: pip install -e .[voice]"
 
     # ---------- saved settings ----------
 
@@ -294,7 +418,11 @@ class VoiceService:
             model = self._load_partial_stt()
             # No VAD pass: speech is known to be going on, and it saves time.
             return _run_whisper(
-                model, pcm16_to_float(pcm16), self.config.stt_language or None, vad=False
+                model,
+                pcm16_to_float(pcm16),
+                self.config.stt_language or None,
+                vad=False,
+                hint=self.config.stt_hint,
             )
         finally:
             self._partial_lock.release()
@@ -310,7 +438,7 @@ class VoiceService:
         language = self.config.stt_language or None
         with self._stt_lock:
             # VAD drops leading/trailing silence and pure-noise clips.
-            return _run_whisper(model, audio, language, vad=True)
+            return _run_whisper(model, audio, language, vad=True, hint=self.config.stt_hint)
 
     # ---------- wake word ----------
 
@@ -331,19 +459,60 @@ class VoiceService:
                 _download(WAKE_MODEL_URL.format(name=target.stem), target)
         return model, features[0], features[1]
 
-    def wake_detector(self) -> WakeWordDetector:
+    def _load_wake_stt(self) -> Any:
+        """The tiny model the "whisper" engine listens with. Caller holds _wake_lock."""
+        if self._wake_stt is None:
+            from faster_whisper import WhisperModel
+
+            name = self.config.wake_stt_model
+            logger.info(f"Loading Whisper model {name!r} for the wake word...")
+            # Two threads: a wake check is a second or two of audio, and it shouldn't take
+            # many cores from a reply being written or read aloud.
+            self._wake_stt = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=2)
+        return self._wake_stt
+
+    def _listen_for_wake_word(self, audio: Any) -> str:
+        with self._wake_lock:
+            model = self._load_wake_stt()
+            return _run_whisper(
+                model,
+                audio,
+                self.config.stt_language or None,
+                vad=False,
+                hint=self.config.stt_hint,
+            )
+
+    def wake_detector(self) -> WakeDetector:
         """A detector for one mic stream (each keeps its own audio history)."""
-        if not _installed("openwakeword"):
-            raise VoiceUnavailable("The wake word needs openwakeword: pip install -e .[voice]")
+        if not self._wake_installed():
+            raise VoiceUnavailable(self.wake_missing())
+        if self._keyword_engine():
+            word = self.current_wake_phrase()
+            if not word:
+                raise VoiceUnavailable("The wake word is empty (VULCAN_VOICE_WAKE_WORD).")
+            with self._wake_lock:  # loaded (downloaded on first use) before "ready" is sent
+                self._load_wake_stt()
+            return KeywordWakeDetector(self._listen_for_wake_word, word)
         with self._wake_lock:  # one download at a time
             model, melspec, embedding = self._wake_files()
         from openwakeword.model import Model
 
+        verifier: dict[str, Any] = {}
+        if self.config.wake_verifier:
+            path = Path(self.config.wake_verifier).expanduser()
+            if not path.exists():
+                raise VoiceUnavailable(f"Wake word verifier {str(path)!r} doesn't exist.")
+            # openWakeWord names a model after its file name without the extension.
+            verifier = {
+                "custom_verifier_models": {model.stem: str(path)},
+                "custom_verifier_threshold": WAKE_VERIFIER_THRESHOLD,
+            }
         oww = Model(
             wakeword_models=[str(model)],
             inference_framework="onnx",
             melspec_model_path=str(melspec),
             embedding_model_path=str(embedding),
+            **verifier,
         )
         return WakeWordDetector(oww, self.config.wake_threshold)
 

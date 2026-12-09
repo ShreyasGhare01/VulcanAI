@@ -71,9 +71,7 @@ def voice_router(
         if not isinstance(enabled, bool):
             return JSONResponse({"error": "wake needs a boolean 'enabled'."}, status_code=400)
         if enabled and not service.available()["wake"]:
-            return failed(
-                VoiceUnavailable("The wake word needs openwakeword: pip install -e .[voice]")
-            )
+            return failed(VoiceUnavailable(service.wake_missing()))
         await asyncio.to_thread(service.set_wake_enabled, enabled)
         return {"wake_enabled": enabled}
 

@@ -35,7 +35,7 @@ memory extraction for the last reply finish before exiting.
 | `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str, "partials": bool, "wake": bool, "wake_enabled": bool, "wake_phrase": str}`: what is installed, whether live text is on, and whether the wake word is installed and switched on. Also starts loading (and running once) the models in the background. |
 | `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). With `?partial=1`: live text for speech still going on, from the smaller model; `{"text": null}` means the previous live-text request is still running. |
 | `POST /voice/speak` | Body: `{"text": str}` (at most 1000 characters). Returns `audio/wav`. |
-| `POST /voice/wake` | Body: `{"enabled": bool}`. Switches the wake word on or off and saves the choice in `<workspace>/voice_settings.json`. Returns `{"wake_enabled": bool}`; 503 if openwakeword isn't installed. |
+| `POST /voice/wake` | Body: `{"enabled": bool}`. Switches the wake word on or off and saves the choice in `<workspace>/voice_settings.json`. Returns `{"wake_enabled": bool}`; 503 if the wake word engine's package (faster-whisper, or openwakeword) isn't installed. |
 | `WS /voice/wake` | While the wake word is on: binary messages of 16 kHz mono 16-bit PCM in (the HUD sends 80 ms at a time); `{"type": "ready"}` once the model is loaded and `{"type": "wake", "score": float}` each time the phrase is heard, out. Closed with 1008 while the wake word is off. |
 
 The `/voice/*` endpoints need the access cookie (401 without it) and refuse a request whose
@@ -206,16 +206,36 @@ panel.
   CPU (i5-12450H) with generated speech: the final transcript took a median of 1.3 s after you
   stop talking both with and without live text (16 runs, outliers to 3 s either way when the CPU
   was busy), and each live-text request takes about 0.4-0.6 s of CPU.
-- **Wake word** (off by default; the switch is in the HUD's Voice panel): openWakeWord with its
-  pretrained "hey jarvis" model. While it's on, the mic stays open and its audio streams over
-  the loopback to `WS /voice/wake`, checked 80 ms at a time (about 3 ms of CPU each) and thrown
-  away. Speech without the phrase is dropped in the browser and never transcribed. "Hey Jarvis,
-  what's the time?" sends "what's the time?"; the phrase alone opens an 8 s window for the
-  request. The phrase also interrupts Vulcan while it speaks (other talking doesn't, with the
-  wake word on). There is no "hey Vulcan" model: training one needs openWakeWord's training
-  pipeline, thousands of synthetic clips and a large negative dataset, which isn't practical on
-  this CPU. `VULCAN_VOICE_WAKE_MODEL` takes the path of a custom `.onnx` model if one is made.
-  The pretrained models are licensed CC BY-NC-SA 4.0 (non-commercial use).
+- **Wake word** (off by default; the switch is in the HUD's Voice panel): "Vulcan". While it's
+  on, the mic stays open and its audio streams over the loopback to `WS /voice/wake` in 80 ms
+  chunks, thrown away once checked. Speech the server doesn't wake on is dropped in the browser
+  and never sent as a message. "Vulcan, what's the time?" sends "what's the time?"; the word
+  alone opens an 8 s window for the request. The word also interrupts Vulcan while it speaks
+  (other talking doesn't, with the wake word on). Two engines (`VULCAN_VOICE_WAKE_ENGINE`):
+  - `whisper` (default, `KeywordWakeDetector` in `vulcan/services/voice.py`): an energy check on
+    each chunk (the same noise-floor rule as the HUD) finds bursts of speech; the first 2 s of
+    each burst (or all of it, if it ends sooner) is transcribed once by faster-whisper `tiny.en`
+    (int8, 2 threads, greedy, no VAD pass), and the wake word counts as heard if one of the first
+    four words, or two neighbours joined, is at least 0.75 similar to `VULCAN_VOICE_WAKE_WORD`
+    (difflib ratio: "Vulkan" and "volcano" pass, "falcon" doesn't). Silence costs one RMS per
+    chunk; a burst costs one small transcription. The check text is never logged, stored or
+    returned. Chosen because openWakeWord has no "vulcan" model, and training one needs its
+    training pipeline (thousands of synthetic clips, a large negative dataset, a GPU notebook),
+    and short one-word custom models are prone to false wakes. The cost is a little latency (the
+    wake arrives after the name is transcribed, so the HUD keeps a dropped utterance 2.5 s in
+    case the wake for it arrives late) and CPU for every burst of speech in the room.
+  - `openwakeword`: openWakeWord scores the audio itself, 80 ms at a time (about 3 ms of CPU
+    each), with its pretrained "hey jarvis" model (`VULCAN_VOICE_WAKE_MODEL`, which also takes the
+    path of a custom `.onnx` model, such as a "vulcan" model trained with openWakeWord's Colab
+    notebook: steps in MANUAL.md) and `VULCAN_VOICE_WAKE_THRESHOLD`. The pretrained models are
+    licensed CC BY-NC-SA 4.0 (non-commercial use). `VULCAN_VOICE_WAKE_VERIFIER` adds an
+    openWakeWord custom verifier (a logistic regression on your own recordings, built by
+    `python -m vulcan.wake_verifier <folder>` from `vulcan/` and `other/` WAV folders): a model
+    score of 0.3 or more is passed to it, and its score replaces the model's. It is a pickle
+    file, so only point it at one you made.
+- **Hint:** every faster-whisper call (final, live text and the wake check) gets
+  `initial_prompt` = `VULCAN_VOICE_STT_HINT` (default "Vulcan."), so the name is spelled
+  "Vulcan". Empty turns it off.
 - **Voice panel:** the mic state (off or muted, waiting for the wake word, listening, hearing
   you, transcribing, or "click to start mic" when the browser needs a click before audio can
   start), a mic level meter with a mark where speech starts counting, the wake word switch, the
@@ -238,13 +258,16 @@ panel.
 Audio and text are handled in memory and never saved. The only network use is downloading the
 models once: faster-whisper's models from Hugging Face on first use, the Piper voice from the
 `rhasspy/piper-voices` repository on Hugging Face into `<workspace>/voices`, and the wake word
-models from the openWakeWord releases on GitHub into `<workspace>/voices/openwakeword`. Settings:
+models (`openwakeword` engine only) from the openWakeWord releases on GitHub into
+`<workspace>/voices/openwakeword`. Settings:
 `VULCAN_VOICE_STT_MODEL` (default `base.en`; `small.en` is more accurate and about three times
 slower), `VULCAN_VOICE_STT_LANGUAGE` (default `en`, empty to detect), `VULCAN_VOICE_STT_THREADS`,
 `VULCAN_VOICE_TTS_VOICE` (default `en_GB-alan-medium`), `VULCAN_VOICE_TTS_THREADS` (default 4),
 `VULCAN_VOICE_VOICES_DIR`, `VULCAN_VOICE_STT_PARTIAL_MODEL` (default `tiny.en`, empty for no live
-text), `VULCAN_VOICE_WAKE_MODEL` (default `hey_jarvis_v0.1`) and `VULCAN_VOICE_WAKE_THRESHOLD`
-(default 0.5).
+text), `VULCAN_VOICE_STT_HINT` (default `Vulcan.`), `VULCAN_VOICE_WAKE_ENGINE` (default `whisper`), `VULCAN_VOICE_WAKE_WORD` (default
+`vulcan`), `VULCAN_VOICE_WAKE_STT_MODEL` (default `tiny.en`), `VULCAN_VOICE_WAKE_MODEL` (default
+`hey_jarvis_v0.1`), `VULCAN_VOICE_WAKE_THRESHOLD` (default 0.5) and `VULCAN_VOICE_WAKE_VERIFIER`
+(default none).
 
 ## Security rules
 

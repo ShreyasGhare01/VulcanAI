@@ -23,6 +23,11 @@ from vulcan.services.inference import (
 )
 
 
+def _said(request: InferenceRequest) -> str:
+    """What the user typed in the request's last message, without the context in front of it."""
+    return str(request.messages[-1]["content"]).split("=== THE USER SAYS ===")[-1]
+
+
 class MockChromaService:
     def __init__(self) -> None:
         self._available = True
@@ -105,7 +110,7 @@ class LifecycleMockInferenceProvider(IInferenceProvider):
 
         # Phase 3: Conversational Response generation
         # Session 1 conversational reply
-        if "favorite programming language is Python" in request.messages[-1]["content"]:
+        if "favorite programming language is Python" in _said(request):
             return InferenceResponse(
                 assistant_message="Got it! I will remember that Python is your favorite programming language.",
                 finish_reason="stop",
@@ -114,10 +119,11 @@ class LifecycleMockInferenceProvider(IInferenceProvider):
         # Session 2 conversational reply (where it should answer based on injected memory context)
         if "What programming language do I prefer" in request.messages[-1]["content"]:
             # Check if Python is injected in system prompts/context messages
-            # Only the system prompt counts: that is where retrieved memories are injected.
-            # Chat history from session 1 must not leak in and fake a pass.
-            if "Python" in self.last_prompt and not any(
-                "Python" in m["content"] for m in request.messages
+            # Only the context in front of this message counts: that is where retrieved
+            # memories are injected. Chat history from session 1 must not leak in and fake a pass.
+            context = request.messages[-1]["content"].split("=== THE USER SAYS ===")[0]
+            if "Python" in context and not any(
+                "Python" in m["content"] for m in request.messages[:-1]
             ):
                 return InferenceResponse(
                     assistant_message="Based on what you told me, you prefer Python.",

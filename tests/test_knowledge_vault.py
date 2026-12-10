@@ -250,5 +250,7 @@ def test_reply_end_reports_vault_notes(vault_bridge: tuple[Core, TestClient]) ->
     assert isinstance(fake, FakeInference)
     # Still one model call per message, and the note reached the prompt.
     assert len(fake.chat_requests) == 2
-    assert "optics" in (fake.chat_requests[-1].system_prompt or "")
-    assert "optics" not in (fake.chat_requests[0].system_prompt or "")
+    assert "optics and lenses" in fake.chat_requests[-1].messages[-1]["content"]
+    assert "optics and lenses" not in str(fake.chat_requests[0].messages)
+    # The system prompt stays the same, so Ollama can reuse its work on it.
+    assert fake.chat_requests[0].system_prompt == fake.chat_requests[-1].system_prompt

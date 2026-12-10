@@ -153,7 +153,10 @@ Tools:
 TOOLS
 - ask(task: string): the step's agent writes text for the task.
 
-Example (it may use agents or tools you don't have):
+Examples (they may use agents or tools you don't have):
+Goal: summarize notes/plan.md
+{"steps": [{"id": "s1", "title": "Read the file", "agent": "researcher", "tool": "filesystem.read", "arguments": {"path": "notes/plan.md"}, "depends_on": []}, {"id": "s2", "title": "Summarize it", "agent": "writer", "tool": "ask", "arguments": {"task": "Summarize this text in a few sentences: {{s1}}"}, "depends_on": ["s1"]}]}
+
 Goal: write a hello world script and check it compiles
 {"steps": [{"id": "s1", "title": "Write the script", "agent": "coder", "tool": "ask", \
 "arguments": {"task": "Write a Python script that prints hello world."}, "depends_on": []}, \

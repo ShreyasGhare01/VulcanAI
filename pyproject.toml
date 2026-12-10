@@ -99,6 +99,8 @@ include = ["vulcan*"]
 
 [tool.setuptools.package-data]
 # The bridge serves the browser HUD from inside the package.
-"vulcan.bridge" = ["static/*.html", "static/*.css", "static/*.js"]
+"vulcan.bridge" = ["static/*.html", "static/*.css", "static/*.js", "static/js/*.js", "static/js/views/*.js"]
 # Agent personas (ROADMAP Phase 6).
 "vulcan.agents" = ["personas/*.json"]
+# Skill manifests: a skill folder without its manifest.json isn't loaded.
+"vulcan.skills" = ["*/manifest.json"]

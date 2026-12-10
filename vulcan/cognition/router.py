@@ -473,6 +473,7 @@ class CognitiveRouter:
             system_prompt=turn.system_instructions,
             conversation_history=turn.session.history[:-1],
             current_user_input=turn.model_prompt or turn.user_input,
+            message_context=self.prompt_builder.message_context(turn.context_pieces),
         )
 
         # Transition: INFERENCE_RUNNING
@@ -560,8 +561,14 @@ class CognitiveRouter:
             )
         )
 
-        # 8. Hand the turn to the Memory Council in the background
-        if self.memory_manager:
+        # 8. Hand the turn to the Memory Council in the background. Not for a typed command
+        # ("git status", "plan: ..."): it holds nothing to remember, and its extraction call would
+        # hold up the next reply on a CPU for up to a minute.
+        command = turn.decision.decision_type in (
+            DecisionType.EXECUTE_CAPABILITY,
+            DecisionType.SCHEDULE_TASK,
+        )
+        if self.memory_manager and not command:
             self._memory_tasks = [t for t in self._memory_tasks if not t.done()]
             self._memory_tasks.append(
                 self._memory_executor.submit(

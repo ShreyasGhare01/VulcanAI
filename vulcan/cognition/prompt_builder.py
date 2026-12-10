@@ -10,6 +10,12 @@ from vulcan.cognition.models import Message, MessageRole
 # system prompt included, is silently cut. Older messages beyond this are left out.
 HISTORY_CHAR_BUDGET = 6000
 
+# Context that changes from message to message. It goes with the user's message, not in the
+# system prompt: Ollama reuses its work on the part of a prompt that's the same as last time,
+# and the system prompt comes first, so any change there means reading the whole chat again
+# (about 50 s for a long chat on a CPU, against a few seconds).
+PER_MESSAGE_TYPES = ("long_term_knowledge", "vault_note", "file_changes")
+
 
 def recent_history(history: list[Message], budget: int = HISTORY_CHAR_BUDGET) -> list[Message]:
     """The newest messages that fit in budget characters, oldest first. The window never
@@ -88,14 +94,13 @@ class PromptBuilder:
             doc.add_section(
                 "Session Metadata",
                 f"Session ID: {meta.get('session_id')}\n"
-                f"Active Model: {meta.get('active_model')}\n"
-                f"Total Tokens Dispatched: {meta.get('total_tokens')}",
+                f"Active Model: {meta.get('active_model')}",
             )
 
         # 4. Context Providers (Other assembled pieces)
         other_pieces: list[str] = []
         for piece in context_pieces:
-            if piece.type in ("identity", "session_metadata"):
+            if piece.type in ("identity", "session_metadata") or piece.type in PER_MESSAGE_TYPES:
                 continue
             other_pieces.append(f"[{piece.source.upper()}] ({piece.type}): {piece.content}")
         if other_pieces:
@@ -114,10 +119,22 @@ class PromptBuilder:
                 cap_str += f"- {cap_name} (provided by: {', '.join(providers)})\n"
             doc.add_section("Available Capabilities", cap_str)
 
-        # 7. User Input / Prompt Goal
-        doc.add_section("User Input", f"The user says: {current_user_input}")
-
+        # The user's message itself is the last chat message (format_messages_for_provider), so
+        # this prompt stays the same from message to message.
+        _ = current_user_input
         return doc
+
+    def message_context(self, context_pieces: list[ContextPiece]) -> str:
+        """The context that changes with each message (memories, vault notes, file changes),
+        to go in front of the user's message; "" when there is none."""
+        lines = [
+            f"[{p.source.upper()}] ({p.type}): {p.content}"
+            for p in context_pieces
+            if p.type in PER_MESSAGE_TYPES
+        ]
+        if not lines:
+            return ""
+        return "=== CONTEXT FOR THIS MESSAGE ===\n" + "\n".join(lines)
 
     def build_prompt_sequence(
         self,
@@ -134,13 +151,18 @@ class PromptBuilder:
         system_prompt: str,
         conversation_history: list[Message],
         current_user_input: str,
+        message_context: str = "",
     ) -> list[dict[str, str]]:
-        """Maps conversation objects to raw message dictionaries for direct Provider consumption."""
+        """Maps conversation objects to raw message dictionaries for direct Provider consumption.
+        message_context goes in front of this message only; the history keeps the bare text."""
         _ = system_prompt
         messages: list[dict[str, str]] = []
         for msg in recent_history(conversation_history):
             messages.append({"role": msg.role.value, "content": msg.content})
 
         # Append latest turn user input
-        messages.append({"role": MessageRole.USER.value, "content": current_user_input})
+        content = current_user_input
+        if message_context:
+            content = f"{message_context}\n\n=== THE USER SAYS ===\n{current_user_input}"
+        messages.append({"role": MessageRole.USER.value, "content": content})
         return messages

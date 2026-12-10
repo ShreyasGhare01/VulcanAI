@@ -442,7 +442,7 @@ def test_the_roadmap_example_runs_with_one_model_call(env: Path) -> None:
         )
         # Only the write asked, once: reads are covered by "Let Vulcan pick tools".
         assert [m["capability"] for m in shown] == ["filesystem.write"]
-        core.router.wait_for_background_tasks(timeout=5)
+        core.wait_for_background_tasks(timeout=5)
         actions = [e["action"] for e in core.memory_manager.sqlite_repo.get_life_log(20)]
         assert any(a.startswith("Finished workflow") for a in actions)
     finally:

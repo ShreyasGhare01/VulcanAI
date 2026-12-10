@@ -2,7 +2,14 @@
 
 import json
 import os
+from pathlib import Path
 from typing import Any
+
+# The checkout Vulcan runs from. Relative data paths are read against it, not against the folder
+# Vulcan happens to be started in, so the startup script, the tray and `python -m vulcan.startup
+# open` all find the same workspace (and the same sign-in token) wherever they're run from.
+REPO_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_WORKSPACE = "./vulcan/workspace"
 
 
 class AppConfig:
@@ -13,7 +20,7 @@ class AppConfig:
         self.version: str = "0.1.0"
         self.debug: bool = False
         self.environment: str = "production"
-        self.workspace_dir: str = "./vulcan/workspace"
+        self.workspace_dir: str = DEFAULT_WORKSPACE
 
 
 class LoggingConfig:
@@ -32,7 +39,9 @@ class ModelConfig:
     """Model/Inference service configuration settings."""
 
     def __init__(self) -> None:
-        self.ollama_url: str = "http://localhost:11434"
+        # 127.0.0.1, not localhost: on Windows "localhost" tries IPv6 first, and Ollama only
+        # listens on IPv4, which cost about 2 s on every request.
+        self.ollama_url: str = "http://127.0.0.1:11434"
         # Small enough to run on CPU-only hardware. Override with VULCAN_MODEL_DEFAULT_MODEL.
         # Must be a non-thinking (instruct) model: the plain "qwen3:4b" tag pulls a thinking-only
         # build that ignores think=false and reasons for minutes before answering on CPU.
@@ -262,7 +271,28 @@ def load_config(
                         except Exception:
                             setattr(target, field, env_val)
 
+    _place_data(config)
     return config
+
+
+def _place_data(config: VulcanConfig) -> None:
+    """Puts the database and the search index in the workspace when only the workspace was
+    moved (VULCAN_APP_WORKSPACE_DIR), and reads relative data paths against the checkout."""
+    workspace = config.app.workspace_dir
+    if workspace != DEFAULT_WORKSPACE:
+        if config.sqlite.db_path == SQLiteConfig().db_path:
+            config.sqlite.db_path = os.path.join(workspace, "vulcan.db")
+        if config.chroma.persist_directory == ChromaConfig().persist_directory:
+            config.chroma.persist_directory = os.path.join(workspace, "chroma")
+
+    def anchored(path: str) -> str:
+        expanded = os.path.expanduser(path)
+        return expanded if os.path.isabs(expanded) else os.path.normpath(REPO_DIR / expanded)
+
+    config.app.workspace_dir = anchored(config.app.workspace_dir)
+    config.sqlite.db_path = anchored(config.sqlite.db_path)
+    config.chroma.persist_directory = anchored(config.chroma.persist_directory)
+    config.logging.log_file_path = anchored(config.logging.log_file_path)
 
 
 def _overlay_dict(config: VulcanConfig, overlay: dict[str, Any]) -> VulcanConfig:

@@ -865,7 +865,7 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | Variable | Default | What it does |
 |---|---|---|
 | `VULCAN_MODEL_DEFAULT_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | The Ollama model for chat. Must be an instruct (non-thinking) model, and pulled with `ollama pull` first. |
-| `VULCAN_MODEL_OLLAMA_URL` | `http://localhost:11434` | Where Ollama is. |
+| `VULCAN_MODEL_OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama is. |
 | `VULCAN_MODEL_TEMPERATURE` | `0.7` | How varied replies are. |
 | `VULCAN_MODEL_GENERATION_TIMEOUT_SECONDS` | `300` | How long a reply may take before it's given up. |
 | `VULCAN_MODEL_DISABLE_THINKING` | `true` | Asks Qwen3 to skip its reasoning pass. Leave it on for a CPU. |

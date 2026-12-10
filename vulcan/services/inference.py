@@ -3,6 +3,7 @@
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -133,13 +134,21 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
             config.generation_timeout_seconds, connect=config.timeout_seconds
         )
         self.logger = get_logger("ollama_provider")
+        self._http: httpx.Client | None = None
+
+    def _client(self) -> httpx.Client:
+        """One client for every request: making one costs about 0.4 s on Windows (it loads the
+        certificate store), several times per message. httpx clients are thread-safe."""
+        if self._http is None:
+            self._http = httpx.Client()
+        return self._http
 
     def _get(self, endpoint: str) -> httpx.Response | None:
         """Performs a GET query, recovering gracefully from connectivity issues."""
         url = f"{self.base_url}{endpoint}"
         try:
-            with httpx.Client(timeout=self.timeout) as client:
-                resp = client.get(url)
+            with nullcontext(self._client()) as client:
+                resp = client.get(url, timeout=self.timeout)
                 if resp.status_code == 200:
                     return resp
         except Exception as e:
@@ -308,10 +317,10 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         payload["stream"] = False
 
         try:
-            with httpx.Client(timeout=self.generation_timeout) as client:
-                resp = client.post(url, json=payload)
+            with nullcontext(self._client()) as client:
+                resp = client.post(url, json=payload, timeout=self.generation_timeout)
                 while self._drop_rejected_option(payload, resp.status_code, resp.text):
-                    resp = client.post(url, json=payload)
+                    resp = client.post(url, json=payload, timeout=self.generation_timeout)
                 if resp.status_code != 200:
                     from vulcan.core.exceptions import ModelError
 
@@ -367,9 +376,11 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         payload["stream"] = True
 
         try:
-            with httpx.Client(timeout=self.generation_timeout) as client:
+            with nullcontext(self._client()) as client:
                 while True:
-                    with client.stream("POST", url, json=payload) as r:
+                    with client.stream(
+                        "POST", url, json=payload, timeout=self.generation_timeout
+                    ) as r:
                         if r.status_code == 200:
                             yield from self._iter_stream_chunks(r, start_time)
                             return

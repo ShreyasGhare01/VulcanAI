@@ -57,6 +57,8 @@ window.VulcanVoice = (() => {
     onPartial: (_text) => {}, // live text of the utterance so far ("" clears it)
     onWake: () => {},
     onSpeakingChange: (_speaking) => {},
+    onVoiceLevel: (_level) => {}, // 0..1, once a frame while Vulcan's voice plays (0 when it stops)
+    onMute: () => {}, // "Vulcan, mute" turned the mic off
     onSpeechLag: (_lag) => {}, // { ms, turnEnd }: from text ready to its audio starting
     onError: (_message) => {},
   };
@@ -174,6 +176,38 @@ window.VulcanVoice = (() => {
     hooks.onSpeechLag(entry);
   }
 
+  // How loud Vulcan's voice is right now, for the AI core to pulse with it.
+  let analyser = null;
+  function voiceAnalyser() {
+    if (!analyser) {
+      analyser = audioContext().createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.connect(audioContext().destination);
+    }
+    return analyser;
+  }
+
+  let levelLoop = 0;
+  function trackVoiceLevel() {
+    if (levelLoop) return;
+    const data = new Float32Array(1024);
+    const step = () => {
+      if (!speaker.playing) {
+        levelLoop = 0;
+        hooks.onVoiceLevel(0);
+        return;
+      }
+      analyser.getFloatTimeDomainData(data);
+      let sum = 0;
+      for (const x of data) sum += x * x;
+      // Speech is roughly 0.02-0.3 RMS: a log scale makes quiet syllables still move the core.
+      const rms = Math.sqrt(sum / data.length);
+      hooks.onVoiceLevel(rms <= 0 ? 0 : Math.max(0, Math.min(1, (Math.log10(rms) + 2.2) / 1.7)));
+      levelLoop = requestAnimationFrame(step);
+    };
+    levelLoop = requestAnimationFrame(step);
+  }
+
   async function pump() {
     if (speaker.pumping) return;
     speaker.pumping = true;
@@ -187,11 +221,12 @@ window.VulcanVoice = (() => {
         await new Promise((resolve) => {
           const src = audioContext().createBufferSource();
           src.buffer = buffer;
-          src.connect(audioContext().destination);
+          src.connect(voiceAnalyser());
           src.onended = resolve;
           speaker.playing = src;
           setSpeaking();
           src.start();
+          trackVoiceLevel();
           if (lag) noteLag(lag);
         });
         speaker.playing = null;
@@ -240,6 +275,45 @@ window.VulcanVoice = (() => {
     speaker.on = on && available.tts;
     if (speaker.on) audioContext(); // a click is the user gesture that lets audio play
     else stopSpeaking();
+  }
+
+  // ---------- wake chime ----------
+
+  // A short rising two-note chime when the wake word is heard, so you know to start talking.
+  // Made here with oscillators: no audio file. Short and soft enough that the voice detector
+  // doesn't take it for speech (it's under VAD.minSpeechMs, and echo cancellation removes it).
+  const chime = { on: true, volume: 0.5 };
+
+  function playChime(volume = chime.volume) {
+    if (volume <= 0) return;
+    const ac = audioContext();
+    if (ac.state !== "running") return;
+    const t0 = ac.currentTime;
+    for (const [freq, at] of [[880, 0], [1320, 0.08]]) {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0, t0 + at);
+      gain.gain.linearRampToValueAtTime(0.25 * volume, t0 + at + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 0.12);
+      osc.connect(gain).connect(ac.destination);
+      osc.start(t0 + at);
+      osc.stop(t0 + at + 0.13);
+    }
+  }
+
+  function setChime(on, volume) {
+    chime.on = Boolean(on);
+    chime.volume = Math.max(0, Math.min(1, Number(volume) || 0));
+  }
+
+  // "Vulcan, mute" / "Vulcan, turn off the mic": said to Vulcan, these switch the mic off
+  // instead of going to the model.
+  const MUTE = /^(?:please\s+)?(?:mute|mute (?:the )?mic(?:rophone)?|turn off (?:the |your )?mic(?:rophone)?|turn (?:the |your )?mic(?:rophone)? off)(?:\s+please)?$/i;
+
+  function isMuteCommand(text) {
+    return MUTE.test(text.replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim());
   }
 
   // ---------- listening ----------
@@ -370,6 +444,7 @@ window.VulcanVoice = (() => {
     const whileSpeaking = mic.startedWhileSpeaking;
     const woke = wake.utteranceWoke;
     const wanted = !wake.on || wake.utteranceAwake || woke;
+    const addressed = woke || (wake.on && wake.utteranceAwake); // said after the wake word
     mic.inUtterance = false;
     mic.frames = [];
     mic.loud = 0;
@@ -388,7 +463,7 @@ window.VulcanVoice = (() => {
       return;
     }
     wake.held = null;
-    transcribe(toPcm16(frames), whileSpeaking, woke);
+    transcribe(toPcm16(frames), whileSpeaking, woke, addressed);
   }
 
   // Live text: the utterance so far, while it's still going.
@@ -495,7 +570,7 @@ window.VulcanVoice = (() => {
     return text.trim();
   }
 
-  async function transcribe(pcm, whileSpeaking, woke) {
+  async function transcribe(pcm, whileSpeaking, woke, addressed = woke) {
     mic.busy += 1;
     setListenState(idleState());
     try {
@@ -515,6 +590,13 @@ window.VulcanVoice = (() => {
         return;
       }
       if (whileSpeaking && isEcho(text)) return;
+      // A mute command must be said to Vulcan: after the wake word, or starting with its name.
+      const named = afterWakePhrase(text);
+      if ((addressed || named !== text.trim()) && isMuteCommand(named)) {
+        stopListening();
+        hooks.onMute();
+        return;
+      }
       wake.windowUntil = 0; // one request per wake word
       hooks.onTranscript(text);
     } catch (e) {
@@ -552,6 +634,7 @@ window.VulcanVoice = (() => {
     }
     wake.held = null;
     stopSpeaking(); // the phrase always interrupts Vulcan
+    if (chime.on) playChime();
     hooks.onWake();
     setListenState(idleState());
   }
@@ -686,8 +769,10 @@ window.VulcanVoice = (() => {
     setWakeMode,
     isListening,
     isSpeaking,
+    setChime,
+    playChime,
     speechLags: () => speaker.lags.slice(),
     // For tests.
-    _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, VAD, PARTIAL, WAKE },
+    _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, isMuteCommand, VAD, PARTIAL, WAKE },
   };
 })();

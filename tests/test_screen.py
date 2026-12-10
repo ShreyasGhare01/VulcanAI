@@ -191,7 +191,7 @@ def test_reading_the_screen_asks_every_time_then_explains_in_one_call(
         assert request.tools is None
         assert SCREEN_TEXT in request.messages[-1]["content"]
 
-        core.router.wait_for_background_tasks(timeout=10)
+        core.wait_for_background_tasks(timeout=10)
         # Nothing from the screen or the explanation goes to long-term memory.
         for extraction in fake.extraction_requests:
             assert SCREEN_TEXT not in str(extraction.messages)
@@ -201,7 +201,7 @@ def test_reading_the_screen_asks_every_time_then_explains_in_one_call(
         assert SCREEN_TEXT not in str(fake.chat_requests[-1].messages)
         assert "It's a Python error." in str(fake.chat_requests[-1].messages)
 
-        core.router.wait_for_background_tasks(timeout=10)
+        core.wait_for_background_tasks(timeout=10)
         log = core.memory_manager.sqlite_repo.get_life_log()
     finally:
         core.shutdown()

@@ -79,6 +79,32 @@ function drawAppearance() {
   );
 }
 
+function drawVoicePrefs() {
+  const volume = el("input");
+  volume.type = "range";
+  volume.min = "0";
+  volume.max = "100";
+  volume.step = "5";
+  volume.value = String(Math.round(prefs.get("wakeChimeVolume") * 100));
+  volume.setAttribute("aria-label", "Wake chime volume");
+  volume.disabled = !prefs.get("wakeChime");
+  // Saved (and played, to hear it) when let go, so dragging doesn't chime on every step.
+  volume.addEventListener("change", () => {
+    const v = Number(volume.value) / 100;
+    prefs.set("wakeChimeVolume", v);
+    if (window.VulcanVoice) window.VulcanVoice.playChime(v);
+  });
+  const onOff = seg("wake-chime", prefs.get("wakeChime") ? "on" : "off", [["on", "On"], ["off", "Off"]], (v) => {
+    prefs.set("wakeChime", v === "on");
+    volume.disabled = v !== "on";
+  });
+  $("set-voice-prefs").replaceChildren(
+    el("h2", "", "Wake chime"),
+    setting("Chime", "A short sound when Vulcan hears the wake word, so you know to start talking.", onOff),
+    setting("Volume", "Saved in this browser. Let go of the slider to hear it.", volume),
+  );
+}
+
 function drawWidgets() {
   const list = $("set-widgets");
   const order = widgetOrder();
@@ -151,6 +177,7 @@ function drawConfig() {
 }
 
 fillKv($("set-keys"), SHORTCUTS);
+drawVoicePrefs();
 bus.on("prefs", ({ key }) => {
   applyPrefs();
   if (key !== "widgets") drawAppearance();

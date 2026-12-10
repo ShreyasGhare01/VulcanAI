@@ -91,14 +91,15 @@ If PowerShell refuses to run the activation script, allow local scripts for your
 (`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`) and try again. Your prompt starts with
 `(.venv)` when it worked. From here on, `python` means the one inside `.venv`.
 
-**3. Install Vulcan.** `[dev]` adds the test and lint tools; leave it out if you only want to use
-Vulcan.
+**3. Install Vulcan.** This installs everything: `voice` adds talking and listening, `tray` the
+taskbar icon for background mode, and `dev` the test and lint tools.
 
 ```powershell
-pip install -e .[dev]
+pip install -e .[voice,tray,dev]
 ```
 
-This took about 2 minutes on the development laptop and makes `.venv` about 1.2 GB.
+This took about 2 minutes on the development PC and makes `.venv` about 1.6 GB. For Vulcan alone,
+without voice or the tools, `pip install -e .` is enough (about 1.2 GB).
 
 **4. Get the model.** Start Ollama (from the Start menu, or `ollama serve` in another window),
 then pull the default model:
@@ -111,31 +112,16 @@ Use this exact tag. The plain `qwen3:4b` tag is a "thinking" build that reasons 
 before answering on a CPU, so replies time out. To use another model, see
 [Settings](#16-settings).
 
-**5. Optional: voice.** For talking to Vulcan and hearing it answer:
+The speech models download the first time you use voice (about 280 MB). See [Voice](#11-voice).
 
-```powershell
-pip install -e .[voice]
-```
-
-This adds about 400 MB to `.venv` (under a minute to install). The speech models download on
-first use (about 280 MB). See [Voice](#11-voice).
-
-**Optional: tray icon.** For a taskbar icon when Vulcan runs in the background:
-
-```powershell
-pip install -e .[tray]
-```
-
-See [Running in the background](#15-running-in-the-background).
-
-**6. Optional: check everything works.**
+**5. Optional: check everything works.**
 
 ```powershell
 $env:QT_QPA_PLATFORM="offscreen"; pytest tests/
 ```
 
 Every test should pass (a couple are skipped on purpose). They don't need Ollama, and take
-about a minute.
+about two minutes. This needs the `dev` extra.
 
 ## 4. First run
 
@@ -145,8 +131,8 @@ Make sure Ollama is running, then, from the repository folder with `.venv` activ
 python -m vulcan.server
 ```
 
-Always start Vulcan from the repository folder: its data folder (`vulcan\workspace`) is found
-relative to where you start it.
+You can start it from any folder: its data folder (`vulcan\workspace`) is always found inside
+the repository.
 
 The server prints a link and opens it in your browser:
 
@@ -167,9 +153,15 @@ its search index uses to compare texts (about 80 MB, once). Give it a minute.
 Type a message and press **Enter**. The core in the middle shows **FORGING** with a timer while
 the model works on its first word, then the reply streams in. The first reply after starting
 Ollama is the slowest, because Ollama has to load the model into memory first: on the
-development laptop (an i5-12450H, no GPU) the first one-sentence reply of a fresh setup took 19
-seconds to start and 22 seconds in all. A message sent right after a reply can also wait a few
-seconds while Vulcan saves memories from the last one.
+development PC (an i5-12450H, no GPU) the first one-sentence reply of a fresh setup took 19
+seconds to start and 22 seconds in all. The first reply after starting Vulcan is slow for the
+same reason (up to about 50 seconds with several skills on), because Ollama reads Vulcan's whole
+prompt once. Later replies reuse that work and start in about 5 to 10 seconds. A message sent
+right after a reply can also wait a few seconds while Vulcan saves memories from the last one.
+Vulcan asks Ollama to keep the model loaded for an hour after each message (Ollama's own default
+is 5 minutes). Without that, a question after a short break took 70 to 100 seconds, because the
+model had to load and read the whole prompt again. To change it, set
+`VULCAN_MODEL_KEEP_ALIVE` (see [Settings](#16-settings)).
 
 To stop Vulcan, press **Ctrl+C** in its window. It waits for the last reply's memory work to
 finish before it exits. Closing the browser tab doesn't stop the server.
@@ -181,12 +173,12 @@ These settings last only for that PowerShell window:
 
 ```powershell
 $env:VULCAN_APP_WORKSPACE_DIR="$env:TEMP\vulcan-try"
-$env:VULCAN_SQLITE_DB_PATH="$env:TEMP\vulcan-try\vulcan.db"
-$env:VULCAN_CHROMA_PERSIST_DIRECTORY="$env:TEMP\vulcan-try\chroma"
 $env:VULCAN_OBSIDIAN_VAULT_PATH="$env:TEMP\vulcan-try\vault"
 $env:VULCAN_BRIDGE_PORT="8766"
 python -m vulcan.server
 ```
+
+The database and search index move with the workspace folder, unless you set their own paths.
 
 A different port lets it run next to your normal Vulcan. It has its own token, so open the link
 it prints. Browsers share cookies between ports, so signing in to one signs the other out: open
@@ -230,13 +222,13 @@ workflow, the mic), never from an animation for show. In order of priority:
 | `TRANSCRIBING` / `HEARING YOU` | The mic heard you and your speech is being turned into text. |
 | `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core speeds up. |
 | `RESPONDING` | A reply is streaming in. The core flares once per piece. |
-| `SPEAKING` | Vulcan is reading a reply aloud. |
+| `SPEAKING` | Vulcan is reading a reply aloud. The centre of the core swells and brightens with its voice. |
 | `MODEL OFFLINE` | Ollama isn't answering. Replies will fail until it's back. |
 | `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). |
 | `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
 | `WORKFLOW` | A workflow step is running in the background. |
 | `NEEDS YOU` | A workflow is waiting for you: an agent's output to review, or a failed step. |
-| `LISTENING` / `WAKE WORD` | The mic is open, or waiting for "Vulcan". The core's inner ring moves with the mic level. |
+| `LISTENING` / `WAKE WORD` | `LISTENING`: Vulcan is listening for your request (after "Vulcan", or with the mic on); the centre of the core turns sky blue. `WAKE WORD`: the mic is waiting for "Vulcan". The core's inner ring moves with the mic level. |
 | `STANDBY` | Ready. |
 
 ### 01 Overview
@@ -497,7 +489,8 @@ A new skill starts off like the rest. Look at `vulcan/skills/git/` for a small e
 - **Long-term memories.** After each reply, Vulcan asks the model in the background what's
   worth keeping ("Shreyas prefers VS Code") and saves it. Relevant memories are added to later
   prompts. This happens after the reply, so it never slows the reply down, but a message sent
-  right after a reply may wait a moment for it.
+  right after a reply may wait a moment for it. Typed commands (`git status`, `plan: ...`,
+  `read my screen` and the rest) are saved in the chat history but not sent to memory.
 - **Conversation summary.** Every 10 saved exchanges, Vulcan folds them into a short running
   summary that goes into every prompt. The latest few exchanges may not be in it yet.
 - **Memory retry.** If extraction fails (Ollama busy or down), the turn is retried later, up to 3
@@ -603,6 +596,10 @@ Vulcan answers only when you start with its name:
 - "Vulcan" on its own gives you 8 seconds to say your request.
 - Anything that doesn't start with "Vulcan" is ignored and never sent.
 - Saying "Vulcan" while it speaks interrupts it.
+- When it hears "Vulcan", it plays a short chime: start talking then. Switch the chime off or
+  change its volume in **Settings > Voice** (saved in that browser).
+- "Vulcan, mute" or "Vulcan, turn off mic" switches the mic off instead of being sent. Click
+  **Muted** (or **Start mic**) to turn it back on.
 
 How it listens: a quick loudness check spots when someone starts talking, and only then are the
 first two seconds turned into text by a tiny speech model (`tiny.en`, about 75 MB, downloaded the
@@ -811,7 +808,8 @@ python -m vulcan.startup open
 ```
 
 With the optional tray icon installed (`pip install -e .[tray]`), a red ring in the taskbar's
-notification area opens the HUD when clicked, and its menu has **Quit Vulcan**. Without it, stop
+notification area opens the HUD when clicked, and its menu has **Quit Vulcan**. Windows may put
+it under the **^** arrow at first; drag it out onto the taskbar to keep it in sight. Without it, stop
 background Vulcan in Task Manager (`pythonw.exe`).
 
 Idle, Vulcan uses about 113 MB of memory and almost no CPU. That doesn't count Ollama, which
@@ -865,14 +863,15 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | Variable | Default | What it does |
 |---|---|---|
 | `VULCAN_MODEL_DEFAULT_MODEL` | `qwen3:4b-instruct-2507-q4_K_M` | The Ollama model for chat. Must be an instruct (non-thinking) model, and pulled with `ollama pull` first. |
-| `VULCAN_MODEL_OLLAMA_URL` | `http://localhost:11434` | Where Ollama is. |
+| `VULCAN_MODEL_OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama is. |
 | `VULCAN_MODEL_TEMPERATURE` | `0.7` | How varied replies are. |
 | `VULCAN_MODEL_GENERATION_TIMEOUT_SECONDS` | `300` | How long a reply may take before it's given up. |
 | `VULCAN_MODEL_DISABLE_THINKING` | `true` | Asks Qwen3 to skip its reasoning pass. Leave it on for a CPU. |
+| `VULCAN_MODEL_KEEP_ALIVE` | `1h` | How long Ollama keeps the model in memory after a message: an Ollama duration such as `30m` or `1h`, `-1` for always, or empty for Ollama's default (5 minutes). The model uses about 3 GB of RAM while loaded. |
 | `VULCAN_BRIDGE_PORT` | `8765` | The HUD's port. The server always listens on 127.0.0.1 only. |
 | `VULCAN_APP_WORKSPACE_DIR` | `./vulcan/workspace` | Vulcan's data folder, and the folder the file and terminal skills work in. |
-| `VULCAN_SQLITE_DB_PATH` | `./vulcan/workspace/vulcan.db` | The database (memories, chat history, Life Log). |
-| `VULCAN_CHROMA_PERSIST_DIRECTORY` | `./vulcan/workspace/chroma` | The search index. |
+| `VULCAN_SQLITE_DB_PATH` | `<workspace>/vulcan.db` | The database (memories, chat history, Life Log). |
+| `VULCAN_CHROMA_PERSIST_DIRECTORY` | `<workspace>/chroma` | The search index. |
 | `VULCAN_OBSIDIAN_VAULT_PATH` | `~/.vulcan/obsidian_vault/` | Vulcan's own memory notes. Never your personal vault. |
 | `VULCAN_KNOWLEDGE_VAULT_PATH` | off | Your Obsidian vault, read for knowledge and used by `vaultwriter`. |
 | `VULCAN_GIT_REPOS` | none | Repositories the `git` skill may look at, separated by `;`. |
@@ -895,12 +894,11 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_VOICE_WAKE_THRESHOLD` | `0.5` | For the `openwakeword` engine: how sure (0 to 1) it must be that it heard the wake word. Raise it if it wakes by mistake. |
 | `VULCAN_VOICE_WAKE_VERIFIER` | (empty) | For the `openwakeword` engine: the `.pkl` verifier made by `python -m vulcan.wake_verifier` from recordings of your voice. |
 
-Paths starting with `./` are relative to the folder you start Vulcan from, which is why you
-should always start it from the repository folder.
+Paths starting with `./` are relative to the repository folder, wherever you start Vulcan from.
 
 ## 17. Where Vulcan keeps its files
 
-With the default settings, started from the repository folder:
+With the default settings:
 
 | Where | What |
 |---|---|

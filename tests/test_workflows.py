@@ -25,6 +25,7 @@ from vulcan.cognition.workflows import (
     build_plan_request,
     parse_plan,
 )
+from vulcan.config import ModelConfig
 from vulcan.core.command import Command
 from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.inference import InferenceRequest, OllamaProvider
@@ -179,7 +180,7 @@ def test_the_plan_request_lists_tools_and_asks_for_json() -> None:
     assert "mode: create, optional" in (request.system_prompt or "")
     assert request.messages == [{"role": "user", "content": "Goal: tidy my notes"}]
     assert request.format is not None and request.tools is None and request.think is False
-    payload = OllamaProvider.__new__(OllamaProvider)._build_ollama_payload(request)
+    payload = OllamaProvider(ModelConfig())._build_ollama_payload(request)
     assert payload["format"] == request.format
 
 
@@ -442,7 +443,7 @@ def test_the_roadmap_example_runs_with_one_model_call(env: Path) -> None:
         )
         # Only the write asked, once: reads are covered by "Let Vulcan pick tools".
         assert [m["capability"] for m in shown] == ["filesystem.write"]
-        core.router.wait_for_background_tasks(timeout=5)
+        core.wait_for_background_tasks(timeout=5)
         actions = [e["action"] for e in core.memory_manager.sqlite_repo.get_life_log(20)]
         assert any(a.startswith("Finished workflow") for a in actions)
     finally:

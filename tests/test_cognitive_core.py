@@ -137,8 +137,8 @@ def test_prompt_assembly() -> None:
     prompt = builder.build_prompt_sequence(pieces, [], "Hello Vulcan")
     assert "=== IDENTITY ===" in prompt
     assert "=== OPERATING RULES ===" in prompt
-    assert "=== USER INPUT ===" in prompt
-    assert "Hello Vulcan" in prompt
+    # The message itself is the last chat message, so the system prompt stays the same.
+    assert "Hello Vulcan" not in prompt
 
 
 def test_planner_deterministic_decisions() -> None:

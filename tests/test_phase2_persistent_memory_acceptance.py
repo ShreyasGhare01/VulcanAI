@@ -23,6 +23,11 @@ from vulcan.services.inference import (
 )
 
 
+def _said(request: InferenceRequest) -> str:
+    """What the user typed in the request's last message, without the context in front of it."""
+    return str(request.messages[-1]["content"]).split("=== THE USER SAYS ===")[-1]
+
+
 class MockChromaService:
     def __init__(self) -> None:
         self._available = True
@@ -103,7 +108,7 @@ class LifecycleMockInferenceProvider(IInferenceProvider):
             )
 
         # 3. Session 1 Answer Generator
-        if "favorite programming language is Python" in request.messages[-1]["content"]:
+        if "favorite programming language is Python" in _said(request):
             return InferenceResponse(
                 assistant_message="Got it! Python is now stored in my memory.",
                 finish_reason="stop",
@@ -112,10 +117,11 @@ class LifecycleMockInferenceProvider(IInferenceProvider):
         # 4. Session 2 Answer Generator
         if "What programming language do I prefer" in request.messages[-1]["content"]:
             # Ensure retrieved MemoryContextProvider piece reaches the prompt document
-            # Only the system prompt counts: that is where retrieved memories are injected.
-            # Chat history from session 1 must not leak in and fake a pass.
-            if "Python" in self.last_prompt and not any(
-                "Python" in m["content"] for m in request.messages
+            # Only the context in front of this message counts: that is where retrieved
+            # memories are injected. Chat history from session 1 must not leak in and fake a pass.
+            context = request.messages[-1]["content"].split("=== THE USER SAYS ===")[0]
+            if "Python" in context and not any(
+                "Python" in m["content"] for m in request.messages[:-1]
             ):
                 return InferenceResponse(
                     assistant_message="You told me you prefer Python.",

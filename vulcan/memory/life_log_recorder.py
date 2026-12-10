@@ -9,8 +9,8 @@ transcript (that is saved separately). It listens on the event bus for:
 - a workflow that started, paused, stopped on a failed step, finished or was aborted;
 - an agent's output the user approved, passed on to the agents that use it.
 
-Chat replies themselves aren't logged. Writes go through `run` (the router's background
-worker), so logging never delays a reply.
+Chat replies themselves aren't logged. Writes go through `run` (a background worker of their
+own), so logging never delays a reply, and a slow memory extraction never delays the log.
 """
 
 from collections.abc import Callable
@@ -29,7 +29,7 @@ class LifeLogRecorder:
         self,
         event_bus: IEventBus,
         life_log: ILifeLogMemory,
-        run: Callable[[Callable[[], None]], None],
+        run: Callable[[Callable[[], None]], Any],
     ) -> None:
         self.life_log = life_log
         self.run = run

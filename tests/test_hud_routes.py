@@ -57,7 +57,7 @@ def test_hud_endpoints_need_a_local_host_header(bridge: tuple[Core, TestClient])
 def test_life_log_has_subsystem_and_summary(bridge: tuple[Core, TestClient]) -> None:
     core, client = bridge
     core.router.process_input("read file plan.txt")  # refused: the skill is disabled
-    core.router.wait_for_background_tasks(timeout=10)
+    core.wait_for_background_tasks(timeout=10)
     entries = client.get("/hud/life_log").json()["entries"]
     assert len(entries) == 1
     entry = entries[0]
@@ -74,7 +74,7 @@ def test_conversations_list_saved_chats_and_the_current_one(
 ) -> None:
     core, client = bridge
     core.router.process_input("hello there")
-    core.router.wait_for_background_tasks(timeout=10)
+    core.wait_for_background_tasks(timeout=10)
     body = client.get("/hud/conversations").json()
     assert len(body["conversations"]) == 1
     convo = body["conversations"][0]

@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 
 from pydantic import ValidationError
 
@@ -9,11 +10,14 @@ from vulcan.core.models import Capability, SkillManifest
 from vulcan.core.registry import ICapabilityRegistry
 from vulcan.utils.logging import get_logger
 
+# vulcan/skills, wherever Vulcan is started from.
+SKILLS_DIR = str(Path(__file__).resolve().parents[1] / "skills")
+
 
 class SkillLoader:
     """Discovers and registers local skills based on workspace folder scanning."""
 
-    def __init__(self, registry: ICapabilityRegistry, skills_dir: str = "./vulcan/skills"):
+    def __init__(self, registry: ICapabilityRegistry, skills_dir: str = SKILLS_DIR):
         self.registry = registry
         self.skills_dir = skills_dir
         self.logger = get_logger("skill_loader")

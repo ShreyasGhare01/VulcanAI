@@ -74,6 +74,8 @@ const prefDefaults = {
   motion: "auto", // auto follows the OS reduced-motion setting
   sidebar: "open",
   widgets: null, // [{ id, visible }] in order; null = defaults
+  wakeChime: true, // a short chime when the wake word is heard
+  wakeChimeVolume: 0.5, // 0..1
 };
 let prefCache = null;
 

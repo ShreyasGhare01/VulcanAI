@@ -132,10 +132,9 @@ def test_core_logs_capabilities_and_skill_toggles(temp_env: Path) -> None:
         core.router.process_input("read file plan.txt")  # refused: the skill is disabled
         set_skill_enabled(core, "filesystem", True)
         assert core.router.process_input("read file plan.txt") == "forge the HUD"
-        core.router.wait_for_background_tasks(timeout=10)
-        log = core.memory_manager.sqlite_repo.get_life_log()
     finally:
-        core.shutdown()
+        core.shutdown()  # Waits for the Life Log's writer.
+    log = core.memory_manager.sqlite_repo.get_life_log()
 
     actions = [e["action"] for e in reversed(log)]  # oldest first
     assert actions == [

@@ -4,7 +4,10 @@ The real models are never loaded here: fake engines stand in for faster-whisper 
 """
 
 import io
+import json
+import shutil
 import struct
+import subprocess
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -780,3 +783,36 @@ def test_the_verifier_command_checks_before_training(
     _write_wav(tmp_path / "other" / "talk.wav", other_seconds, rate=16000, channels=1)
     assert wake_verifier.main([str(tmp_path)]) == 1
     assert message in capsys.readouterr().out
+
+
+# --- HUD voice commands (voice.js, run with Node when it's installed) ---
+
+VOICE_JS = Path(__file__).resolve().parents[1] / "vulcan" / "bridge" / "static" / "voice.js"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_mute_commands_are_recognised() -> None:
+    script = (
+        "global.window = {}; global.performance = { now: () => 0 };"
+        f"require({json.dumps(str(VOICE_JS))});"
+        "const { isMuteCommand } = window.VulcanVoice._internals;"
+        "process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).map(isMuteCommand)));"
+    )
+    said = {
+        "Mute.": True,
+        "mute": True,
+        "Turn off mic.": True,
+        "turn off the microphone": True,
+        "Turn the mic off!": True,
+        "What is mute?": False,
+        "Turn off the lights": False,
+        "mute the TV": False,
+    }
+    out = subprocess.run(
+        ["node", "-e", script, json.dumps(list(said))],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    ).stdout
+    assert dict(zip(said, json.loads(out), strict=True)) == said

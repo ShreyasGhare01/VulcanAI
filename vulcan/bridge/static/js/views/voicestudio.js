@@ -3,7 +3,7 @@
 // replies aloud with Piper, both on this computer. The controls stay hidden until the server says
 // it has them (pip install -e .[voice]).
 
-import { $, bus, fillKv, fmtMs, noteProblem, store } from "../core.js";
+import { $, bus, fillKv, fmtMs, noteProblem, prefs, store } from "../core.js";
 
 const voice = window.VulcanVoice;
 const v = store.voice;
@@ -178,6 +178,24 @@ voice.hooks.onSpeakingChange = (speaking) => {
   $("vs-playing").textContent = speaking ? "speaking" : "idle";
   changed();
 };
+
+// The AI core pulses with Vulcan's voice: its loudness, frame by frame (views.css, --voice).
+voice.hooks.onVoiceLevel = (level) => {
+  ui.coreLevel.style.setProperty("--voice", level.toFixed(3));
+};
+
+voice.hooks.onMute = () => {
+  $("vs-last").textContent = "(you asked Vulcan to turn the mic off)";
+};
+
+// The wake chime's switch and volume live in Settings > Voice, saved in this browser.
+function applyChime() {
+  voice.setChime(prefs.get("wakeChime"), prefs.get("wakeChimeVolume"));
+}
+applyChime();
+bus.on("prefs", ({ key }) => {
+  if (key === "wakeChime" || key === "wakeChimeVolume") applyChime();
+});
 
 voice.hooks.onSpeechLag = ({ ms, turnEnd }) => {
   const lag = $("t-voice-lag");

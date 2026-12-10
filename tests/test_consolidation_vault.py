@@ -134,7 +134,7 @@ def test_core_summarizes_in_the_background_and_uses_it_after_a_restart(env: Path
     try:
         for i in range(SUMMARY_BATCH_TURNS):
             core.router.process_input(f"message {i}")
-        core.router.wait_for_background_tasks(timeout=10)
+        core.wait_for_background_tasks(timeout=10)
         assert len(fake.summary_requests) == 1
         assert len(fake.chat_requests) == SUMMARY_BATCH_TURNS  # still one call per message
         assert get_status(core)["summary_updated"] is not None

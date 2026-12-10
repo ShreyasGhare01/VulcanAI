@@ -241,6 +241,22 @@ def test_ollama_payload_think_flag() -> None:
     assert "think" not in without_flag
 
 
+def test_ollama_keeps_the_model_loaded() -> None:
+    # Unloaded after Ollama's default 5 idle minutes, the next reply took 70-100 s on a CPU.
+    assert OllamaProvider(ModelConfig())._build_ollama_payload(InferenceRequest(model="m"))[
+        "keep_alive"
+    ] == ("1h")
+    config = ModelConfig()
+    config.keep_alive = "-1"  # always: sent as a number, which is what Ollama takes
+    assert OllamaProvider(config)._build_ollama_payload(InferenceRequest(model="m"))[
+        "keep_alive"
+    ] == (-1)
+    config.keep_alive = ""
+    assert "keep_alive" not in OllamaProvider(config)._build_ollama_payload(
+        InferenceRequest(model="m")
+    )
+
+
 def test_ollama_generation_uses_long_timeout() -> None:
     provider = OllamaProvider(ModelConfig())
     assert isinstance(provider.generation_timeout, httpx.Timeout)

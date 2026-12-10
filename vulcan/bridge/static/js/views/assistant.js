@@ -34,7 +34,9 @@ ui.log.addEventListener("scroll", () => {
 });
 
 bus.on("view", ({ view }) => {
-  if (view === "assistant" && following) requestAnimationFrame(toBottom);
+  if (view !== "assistant") return;
+  if (following) requestAnimationFrame(toBottom);
+  loadArchive(); // Replies (from this page or another) are saved after the page loaded.
 });
 
 function addLine(kind, who, text, { after = null, when = null } = {}) {
@@ -170,7 +172,10 @@ bus.on("msg:reply_end", (m) => {
   bus.emit("reply_end", { r, metrics: chat.lastMetrics });
   changed();
   // Memory extraction for this reply has just been queued.
-  setTimeout(pollStatus, 1500);
+  setTimeout(() => {
+    pollStatus();
+    loadArchive();
+  }, 1500);
 });
 
 bus.on("msg:error", (m) => {

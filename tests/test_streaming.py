@@ -197,3 +197,16 @@ def test_a_failed_save_does_not_cost_the_reply() -> None:
     router = _router(FakeInference(tokens=["Still", " here."]), memory)
 
     assert list(router.process_input_stream("Hello")) == ["Still", " here."]
+
+
+def test_typed_commands_skip_memory_extraction() -> None:
+    # "git status" holds nothing to remember, and its extraction call would delay the next reply.
+    memory = RecordingMemory()
+    fake = FakeInference()
+    router = _router(fake, memory)
+
+    list(router.process_input_stream("git status"))
+    router.wait_for_background_tasks(timeout=5)
+
+    assert memory.council.calls == []
+    assert memory.conversations.saved[0][0] == "git status"  # Still saved to the chat history.

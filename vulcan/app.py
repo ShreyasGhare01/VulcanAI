@@ -1,6 +1,7 @@
 """Core composition shared by every front end (the PySide6 app and the bridge server)."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,6 +70,14 @@ class Core:
     knowledge_vault: KnowledgeVault | None = None
     # Notes changed files in the folders the user chose (Phase 9); None when that's off.
     folder_watch: FolderWatcher | None = None
+    # Writes the Life Log in the background.
+    life_log_worker: ThreadPoolExecutor | None = None
+
+    def wait_for_background_tasks(self, timeout: float | None = None) -> None:
+        """Blocks until queued memory work, and the Life Log entries it made, are written."""
+        self.router.wait_for_background_tasks(timeout)
+        if self.life_log_worker is not None:
+            self.life_log_worker.submit(lambda: None).result(timeout)
 
     def shutdown(self) -> None:
         """Lets in-flight memory extraction finish, then stops the background workers."""
@@ -80,6 +89,8 @@ class Core:
         if self.folder_watch is not None:
             self.folder_watch.stop()
         self.router.shutdown()
+        if self.life_log_worker is not None:
+            self.life_log_worker.shutdown(wait=True)  # Entries from the last memory work.
 
 
 def _open_knowledge_vault(
@@ -243,8 +254,11 @@ def build_core(
     asker.wait_for_chat = lambda: router.idle.wait(timeout=300)
 
     # Milestones (capabilities run or refused, memories saved) go to the Life Log.
+    # Its own worker: on the router's, entries waited behind memory extraction (a model call of
+    # up to a minute on a CPU) and got that much later in the Activity module.
+    life_log_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="life-log")
     life_log = LifeLogRecorder(
-        event_bus, memory_manager.get_life_log_memory(), router.run_in_background
+        event_bus, memory_manager.get_life_log_memory(), life_log_worker.submit
     )
 
     # Folder watching (Phase 9): off unless VULCAN_WATCH_FOLDERS names folders. Vulcan's own
@@ -292,6 +306,7 @@ def build_core(
         router=router,
         permissions=permissions,
         life_log=life_log,
+        life_log_worker=life_log_worker,
         approvals=approvals,
         workflows=workflows,
         reflector=reflector,

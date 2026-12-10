@@ -62,7 +62,11 @@ body[data-op="listening"] .core, body[data-op="hearing"] .core { --spin: 40s; --
 body[data-op="listening"] .core .ring-level, body[data-op="hearing"] .core .ring-level { opacity: 0.85; }
 body[data-op="transcribing"] .core { --spin: 8s; --glow: 0.8; }
 body[data-op="speaking"] .core { --spin: 14s; --glow: 0.9; }
-body[data-op="speaking"] .core .ember { animation: core-pulse 0.7s ease-in-out infinite; }
+/* Speaking: the ember swells and brightens with the loudness of Vulcan's voice (--voice, 0..1). */
+body[data-op="speaking"] .core .ember { transform-origin: 100px 100px; transform: scale(calc(0.92 + var(--voice, 0) * 0.3)); opacity: calc(0.6 + var(--voice, 0) * 0.4); transition: transform 0.06s linear, opacity 0.06s linear; }
+/* Listening for your request (after the wake word, or with the mic on): the centre turns sky blue. */
+body[data-op="listening"] .core .ember, body[data-op="hearing"] .core .ember { fill: url(#listen-heat); }
+body[data-op="listening"] .core .ring-level, body[data-op="hearing"] .core .ring-level { stroke: #7dd3fc; }
 body[data-op="approval"] .core { --spin: 90s; --glow: 0.8; }
 body[data-op="approval"] .core .ring { stroke: var(--warn); }
 body[data-op="approval"] .core .ember { fill: var(--warn); animation: core-pulse 1.4s ease-in-out infinite; }

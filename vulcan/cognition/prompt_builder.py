@@ -100,7 +100,10 @@ class PromptBuilder:
         # 4. Context Providers (Other assembled pieces)
         other_pieces: list[str] = []
         for piece in context_pieces:
-            if piece.type in ("identity", "session_metadata") or piece.type in PER_MESSAGE_TYPES:
+            # Capabilities have their own section below; listing them twice cost prompt time.
+            if piece.type in ("identity", "session_metadata", "capabilities"):
+                continue
+            if piece.type in PER_MESSAGE_TYPES:
                 continue
             other_pieces.append(f"[{piece.source.upper()}] ({piece.type}): {piece.content}")
         if other_pieces:

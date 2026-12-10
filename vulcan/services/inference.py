@@ -135,6 +135,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         )
         self.logger = get_logger("ollama_provider")
         self._http: httpx.Client | None = None
+        self.keep_alive = config.keep_alive
 
     def _client(self) -> httpx.Client:
         """One client for every request: making one costs about 0.4 s on Windows (it loads the
@@ -260,6 +261,11 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
             "stream": request.stream,
             "options": options,
         }
+        if self.keep_alive:
+            # Ollama reads a bare number as seconds ("-1": keep it loaded), anything else as a
+            # duration such as "1h"; a number sent as a string isn't a valid duration.
+            keep = self.keep_alive.strip()
+            payload["keep_alive"] = int(keep) if keep.lstrip("-").isdigit() else keep
         if request.think is not None:
             payload["think"] = request.think
         if request.tools:

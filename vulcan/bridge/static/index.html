@@ -90,6 +90,13 @@
         <div class="core-wrap">
           <svg class="core" id="core" viewBox="0 0 200 200" aria-hidden="true">
             <defs>
+              <radialGradient id="listen-heat" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#f0fbff"/>
+                <stop offset="25%" stop-color="#9fe3ff"/>
+                <stop offset="60%" stop-color="#38bdf8"/>
+                <stop offset="88%" stop-color="#0369a1"/>
+                <stop offset="100%" stop-color="#0369a1" stop-opacity="0"/>
+              </radialGradient>
               <radialGradient id="ember-heat" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stop-color="#fff3d6"/>
                 <stop offset="22%" style="stop-color:var(--hi)"/>
@@ -389,7 +396,7 @@
       <div data-panel="appearance"><div class="panel" id="set-appearance"></div></div>
       <div data-panel="dashboard" hidden><div class="panel"><h2>Dashboard widgets</h2><p class="muted small">Show, hide and reorder the widgets on Overview. Saved in this browser only.</p><ol class="list" id="set-widgets"></ol></div></div>
       <div data-panel="ai" hidden><div class="panel"><h2>Model</h2><dl class="kv" id="set-ai"></dl><p class="note">Read-only here. Change the model with <code>VULCAN_MODEL_DEFAULT_MODEL</code> (see MANUAL.md) and restart Vulcan. Local models must be instruct (non-thinking) builds.</p></div></div>
-      <div data-panel="voice" hidden><div class="panel"><h2>Voice</h2><dl class="kv" id="set-voice"></dl><p class="note">The wake word and read-aloud switches are in Voice Studio. Models and voices are set with <code>VULCAN_VOICE_*</code> settings (MANUAL.md).</p></div></div>
+      <div data-panel="voice" hidden><div class="panel"><h2>Voice</h2><dl class="kv" id="set-voice"></dl><p class="note">The wake word and read-aloud switches are in Voice Studio. Models and voices are set with <code>VULCAN_VOICE_*</code> settings (MANUAL.md).</p></div><div class="panel" id="set-voice-prefs"></div></div>
       <div data-panel="workspace" hidden><div class="panel"><h2>Workspace</h2><dl class="kv" id="set-workspace"></dl></div></div>
       <div data-panel="about" hidden><div class="panel"><h2>About Vulcan</h2><dl class="kv" id="set-about"></dl>
         <p>Vulcan is a local, Jarvis-style assistant: a Python core with long-term memory, a local Qwen model through Ollama, skills that are off until you enable them, and approvals enforced in the backend. This HUD only shows Vulcan's state and sends your choices.</p>

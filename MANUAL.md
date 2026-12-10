@@ -158,6 +158,10 @@ seconds to start and 22 seconds in all. The first reply after starting Vulcan is
 same reason (up to about 50 seconds with several skills on), because Ollama reads Vulcan's whole
 prompt once. Later replies reuse that work and start in about 5 to 10 seconds. A message sent
 right after a reply can also wait a few seconds while Vulcan saves memories from the last one.
+Vulcan asks Ollama to keep the model loaded for an hour after each message (Ollama's own default
+is 5 minutes). Without that, a question after a short break took 70 to 100 seconds, because the
+model had to load and read the whole prompt again. To change it, set
+`VULCAN_MODEL_KEEP_ALIVE` (see [Settings](#16-settings)).
 
 To stop Vulcan, press **Ctrl+C** in its window. It waits for the last reply's memory work to
 finish before it exits. Closing the browser tab doesn't stop the server.
@@ -218,13 +222,13 @@ workflow, the mic), never from an animation for show. In order of priority:
 | `TRANSCRIBING` / `HEARING YOU` | The mic heard you and your speech is being turned into text. |
 | `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core speeds up. |
 | `RESPONDING` | A reply is streaming in. The core flares once per piece. |
-| `SPEAKING` | Vulcan is reading a reply aloud. |
+| `SPEAKING` | Vulcan is reading a reply aloud. The centre of the core swells and brightens with its voice. |
 | `MODEL OFFLINE` | Ollama isn't answering. Replies will fail until it's back. |
 | `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). |
 | `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
 | `WORKFLOW` | A workflow step is running in the background. |
 | `NEEDS YOU` | A workflow is waiting for you: an agent's output to review, or a failed step. |
-| `LISTENING` / `WAKE WORD` | The mic is open, or waiting for "Vulcan". The core's inner ring moves with the mic level. |
+| `LISTENING` / `WAKE WORD` | `LISTENING`: Vulcan is listening for your request (after "Vulcan", or with the mic on); the centre of the core turns sky blue. `WAKE WORD`: the mic is waiting for "Vulcan". The core's inner ring moves with the mic level. |
 | `STANDBY` | Ready. |
 
 ### 01 Overview
@@ -592,6 +596,10 @@ Vulcan answers only when you start with its name:
 - "Vulcan" on its own gives you 8 seconds to say your request.
 - Anything that doesn't start with "Vulcan" is ignored and never sent.
 - Saying "Vulcan" while it speaks interrupts it.
+- When it hears "Vulcan", it plays a short chime: start talking then. Switch the chime off or
+  change its volume in **Settings > Voice** (saved in that browser).
+- "Vulcan, mute" or "Vulcan, turn off mic" switches the mic off instead of being sent. Click
+  **Muted** (or **Start mic**) to turn it back on.
 
 How it listens: a quick loudness check spots when someone starts talking, and only then are the
 first two seconds turned into text by a tiny speech model (`tiny.en`, about 75 MB, downloaded the
@@ -859,6 +867,7 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_MODEL_TEMPERATURE` | `0.7` | How varied replies are. |
 | `VULCAN_MODEL_GENERATION_TIMEOUT_SECONDS` | `300` | How long a reply may take before it's given up. |
 | `VULCAN_MODEL_DISABLE_THINKING` | `true` | Asks Qwen3 to skip its reasoning pass. Leave it on for a CPU. |
+| `VULCAN_MODEL_KEEP_ALIVE` | `1h` | How long Ollama keeps the model in memory after a message: an Ollama duration such as `30m` or `1h`, `-1` for always, or empty for Ollama's default (5 minutes). The model uses about 3 GB of RAM while loaded. |
 | `VULCAN_BRIDGE_PORT` | `8765` | The HUD's port. The server always listens on 127.0.0.1 only. |
 | `VULCAN_APP_WORKSPACE_DIR` | `./vulcan/workspace` | Vulcan's data folder, and the folder the file and terminal skills work in. |
 | `VULCAN_SQLITE_DB_PATH` | `<workspace>/vulcan.db` | The database (memories, chat history, Life Log). |

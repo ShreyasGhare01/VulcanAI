@@ -53,6 +53,11 @@ class ModelConfig:
         self.generation_timeout_seconds: int = 300
         # Ask thinking-capable models (e.g. Qwen3) to answer directly, without a reasoning pass.
         self.disable_thinking: bool = True
+        # How long Ollama keeps the model loaded after a request (VULCAN_MODEL_KEEP_ALIVE): an
+        # Ollama duration such as "1h", "-1" for always, or "" for Ollama's own default (5 min).
+        # Unloaded, the next reply waits for the model to load and the whole prompt to be read
+        # again: 70-100 s on a CPU, against 5-15 s with the model still in memory.
+        self.keep_alive: str = "1h"
 
 
 class UIConfig:

@@ -8,7 +8,7 @@ import json
 import os
 import secrets
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from starlette.responses import Response
 
 from vulcan.app import Core
 from vulcan.bridge.hud_routes import hud_router
+from vulcan.bridge.settings_routes import settings_router
 from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
 from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
@@ -263,12 +264,15 @@ def create_app(
     shut_down_core: bool = False,
     token: str | None = None,
     voice: VoiceService | None = None,
+    restart: Callable[[], None] | None = None,
 ) -> FastAPI:
     """Builds the bridge app around an already-built core.
 
     token: the access token. None loads it from (or creates) the workspace's token file.
     voice: the local speech service behind /voice/*. None builds one from the core's config
     (it loads no model until the HUD asks).
+    restart: stops the server so its launcher starts Vulcan again (the Settings module's
+    Restart button); None when nothing would start it again.
 
     With shut_down_core, the app shuts the core down (letting memory extraction finish) as
     part of its own shutdown. That must happen there: after a signal-triggered shutdown,
@@ -354,6 +358,8 @@ def create_app(
     app.include_router(voice_router(voice, signed_in, is_local_origin))
     # Read-only data for the HUD's modules (Life Log, memories, conversations, agents, system).
     app.include_router(hud_router(core, signed_in, is_local_origin))
+    # The Settings module: checked changes, start with Windows, restart.
+    app.include_router(settings_router(core, signed_in, is_local_origin, restart))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:

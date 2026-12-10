@@ -27,9 +27,9 @@ def _image() -> Any:
     return image
 
 
-def start_tray(url: str, quit_vulcan: Callable[[], None]) -> Any | None:
+def start_tray(url: str | Callable[[], str], quit_vulcan: Callable[[], None]) -> Any | None:
     """Shows the icon on its own thread; returns it (stop() removes it), or None without
-    pystray."""
+    pystray. url: the HUD link, or a function giving it (it changes when the port does)."""
     try:
         import pystray
 
@@ -47,7 +47,9 @@ def start_tray(url: str, quit_vulcan: Callable[[], None]) -> Any | None:
         image,
         "Vulcan",
         menu=pystray.Menu(
-            pystray.MenuItem("Open HUD", lambda: webbrowser.open(url), default=True),
+            pystray.MenuItem(
+                "Open HUD", lambda: webbrowser.open(url() if callable(url) else url), default=True
+            ),
             pystray.MenuItem("Quit Vulcan", quit_clicked),
         ),
     )

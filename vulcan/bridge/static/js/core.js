@@ -76,6 +76,7 @@ const prefDefaults = {
   widgets: null, // [{ id, visible }] in order; null = defaults
   wakeChime: true, // a short chime when the wake word is heard
   wakeChimeVolume: 0.5, // 0..1
+  clock: "12h", // 12h | 24h
 };
 let prefCache = null;
 
@@ -110,14 +111,36 @@ export async function api(path) {
   return res.json();
 }
 
+// Sends a change as JSON (the Settings module). Resolves to { ok, status, data }.
+export async function apiSend(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  return { ok: res.ok, status: res.status, data };
+}
+
 // --- formatting ---
 
 export function pad(n) {
   return String(n).padStart(2, "0");
 }
 
-// 12-hour time with AM/PM, e.g. "9:05:07 PM" (or "9:05 PM" without seconds).
+// 12-hour time with AM/PM, e.g. "9:05:07 PM" (or "9:05 PM" without seconds), or 24-hour time
+// ("21:05") when that's chosen in Settings > Appearance.
 export function clockTime(d, withSeconds = false) {
+  if (prefs.get("clock") === "24h") {
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}${withSeconds ? `:${pad(d.getSeconds())}` : ""}`;
+  }
   const h = d.getHours() % 12 || 12;
   const s = withSeconds ? `:${pad(d.getSeconds())}` : "";
   return `${h}:${pad(d.getMinutes())}${s} ${d.getHours() < 12 ? "AM" : "PM"}`;

@@ -14,6 +14,7 @@ from tests.fakes import TEST_TOKEN, FakeInference, WordChroma, signed_in_client
 from vulcan.app import Core, build_core
 from vulcan.bridge.server import create_app
 from vulcan.cognition.context import VaultKnowledgeProvider
+from vulcan.core.exceptions import ConfigurationError
 from vulcan.memory.knowledge_vault import (
     COLLECTION_NAME,
     MAX_CHUNK_CHARS,
@@ -208,13 +209,25 @@ def test_feature_is_off_when_the_folder_is_missing(
 def test_vault_that_vulcan_writes_into_is_refused(
     temp_memory: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Vulcan's own memory vault and Chroma folder are both inside temp_memory.
-    monkeypatch.setenv("VULCAN_KNOWLEDGE_VAULT_PATH", str(temp_memory))
+    # Vulcan's search index (Chroma) inside the personal vault: the feature stays off.
+    notes = temp_memory / "notes"
+    notes.mkdir()
+    monkeypatch.setenv("VULCAN_CHROMA_PERSIST_DIRECTORY", str(notes / "chroma"))
+    monkeypatch.setenv("VULCAN_KNOWLEDGE_VAULT_PATH", str(notes))
     core = _build()
     try:
         assert core.knowledge_vault is None
     finally:
         core.shutdown()
+
+
+def test_vulcan_wont_start_with_its_own_vault_in_the_personal_vault(
+    temp_memory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Vulcan's own memory vault is inside temp_memory: it would write into the personal vault.
+    monkeypatch.setenv("VULCAN_KNOWLEDGE_VAULT_PATH", str(temp_memory))
+    with pytest.raises(ConfigurationError):
+        _build()
 
 
 @pytest.fixture

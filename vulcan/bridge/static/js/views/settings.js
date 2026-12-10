@@ -1,9 +1,9 @@
-// 10 Settings: presentation preferences (saved in this browser only) and, read-only, how Vulcan
-// is configured. Nothing here changes a permission or a backend setting: the switches that do
-// (skills, "Let Vulcan pick tools", the wake word) stay where they were, with the backend
-// enforcing them.
+// 10 Settings: presentation preferences (saved in this browser only) and Vulcan's own settings
+// (GET/POST /hud/settings, saved in <workspace>/settings.json). The backend checks every value
+// before saving it and again at each start; nothing here changes a permission (skills, "Let
+// Vulcan pick tools" and approvals stay where they were, enforced by the backend).
 
-import { $, bus, button, el, fillKv, prefs, store } from "../core.js";
+import { $, api, apiSend, bus, button, el, fillKv, prefs, store, toast } from "../core.js";
 import { DEFAULT_WIDGETS, WIDGETS, widgetOrder } from "./overview.js";
 
 const ACCENTS = [
@@ -76,6 +76,7 @@ function drawAppearance() {
     setting("Animation", `Auto follows your system's reduced-motion setting (now: ${reduce ? "reduce" : "no preference"}). Reduced keeps state colours but stops rotation.`,
       seg("motion", prefs.get("motion"), [["auto", "Auto"], ["full", "Full"], ["reduced", "Reduced"], ["off", "Off"]], (v) => prefs.set("motion", v))),
     setting("Sidebar", "", seg("sidebar", prefs.get("sidebar"), [["open", "Expanded"], ["collapsed", "Collapsed"]], (v) => prefs.set("sidebar", v))),
+    setting("Clock", "How times are shown across the HUD.", seg("clock", prefs.get("clock"), [["12h", "12-hour (9:05 PM)"], ["24h", "24-hour (21:05)"]], (v) => prefs.set("clock", v))),
   );
 }
 
@@ -140,31 +141,20 @@ function drawConfig() {
   const sys = store.system;
   const s = store.status || {};
   if (!sys) {
-    for (const id of ["set-ai", "set-voice", "set-workspace", "set-about"]) fillKv($(id), [["Status", "loading (needs the link)"]]);
+    for (const id of ["set-ai", "set-workspace", "set-about"]) fillKv($(id), [["Status", "loading (needs the link)"]]);
     return;
   }
   fillKv($("set-ai"), [
-    ["Model", sys.model.name],
+    ["Model in use", sys.model.name],
     ["Ollama", `${sys.model.ollama_url} (${s.ollama_online ? "online" : "offline"})`, s.ollama_online ? "ok" : "bad"],
-    ["Temperature", sys.model.temperature],
     ["Thinking pass", sys.model.thinking_off ? "off (as Vulcan requires on CPU)" : "on"],
     ["Connect timeout", `${sys.model.timeout_seconds} s`],
-    ["Reply timeout", `${sys.model.generation_timeout_seconds} s`],
     ["Calls per message", "one (chat); agents only in background workflows"],
-  ]);
-  fillKv($("set-voice"), [
-    ["Speech to text", sys.voice.stt_model],
-    ["Live text model", sys.voice.stt_partial_model || "off"],
-    ["Language", sys.voice.stt_language],
-    ["Piper voice", sys.voice.tts_voice],
-    ["Wake engine", sys.voice.wake_engine],
-    ["Wake word", sys.voice.wake_word],
-    ["Wake threshold", sys.voice.wake_threshold],
   ]);
   fillKv($("set-workspace"), [
     ["Workspace folder", sys.workspace_dir],
     ["Memory database", s.db_bytes === undefined ? "-" : "SQLite in the workspace"],
-    ["Knowledge vault", sys.knowledge_vault ? "connected (read-only)" : "off"],
+    ["Main vault", sys.knowledge_vault ? "connected (read-only)" : "off"],
     ["Folder watching", sys.folder_watch ? `${sys.folder_watch} folder(s)` : "off"],
     ["Bridge", `127.0.0.1:${sys.bridge_port} (loopback only, signed-in browsers only)`],
   ]);
@@ -176,11 +166,254 @@ function drawConfig() {
   ]);
 }
 
+// --- Vulcan's own settings (backend) ---
+
+const GROUPS = {
+  vaults: ["Obsidian vaults", "Vulcan reads your main vault and never writes to it. It writes only in its own personal vault. The two can never be the same folder, or one inside the other: the backend refuses that, and Vulcan won't start that way however it was set."],
+  model: ["Model", "The local model Vulcan chats with, through Ollama on this computer."],
+  voice: ["Voice", "Speech to text (faster-whisper) and Vulcan's voice (Piper), both on your CPU."],
+  wake: ["Wake word", "How Vulcan hears its name."],
+  safety: ["Safety", "Approvals stay on for every consequential action; only how long a pop-up waits can change."],
+  folders: ["Folders", "Folders Vulcan may look at. It only lists files here; it never opens or changes them."],
+  system: ["System", "Where and how Vulcan runs."],
+};
+
+let settings = null; // GET /hud/settings
+let models = []; // installed Ollama models, for the model field's suggestions
+const drafts = new Map(); // key -> value typed but not saved
+const errors = new Map(); // key -> problem from the last check
+const checkTimers = new Map();
+
+function sourceText(s) {
+  if (s.source === "hud") return s.env_set ? `Saved here (overrides ${s.env})` : "Saved here";
+  if (s.source === "env") return `From ${s.env}`;
+  return "Default";
+}
+
+function shown(value, kind) {
+  if (kind === "paths") return (value || []).join("\n");
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function current(s) {
+  return drafts.has(s.key) ? drafts.get(s.key) : shown(s.value, s.kind);
+}
+
+function control(s, onInput) {
+  let input;
+  if (s.kind === "choice") {
+    input = el("select");
+    for (const c of s.choices) {
+      const o = el("option", "", c.label);
+      o.value = c.value;
+      input.append(o);
+    }
+    input.value = current(s);
+    input.addEventListener("change", () => onInput(input.value));
+  } else if (s.kind === "paths") {
+    input = el("textarea");
+    input.rows = 3;
+    input.placeholder = "One folder per line";
+    input.value = current(s);
+    input.addEventListener("input", () => onInput(input.value));
+  } else {
+    input = el("input");
+    input.type = s.kind === "int" || s.kind === "float" ? "number" : "text";
+    if (s.min !== null) input.min = String(s.min);
+    if (s.max !== null) input.max = String(s.max);
+    if (s.kind === "float") input.step = s.max <= 2 ? "0.05" : "1";
+    if (s.kind === "path") input.placeholder = s.optional ? "Empty = off" : "C:\\Users\\you\\Folder";
+    if (s.kind === "file") input.placeholder = "Empty = none";
+    input.spellcheck = false;
+    input.value = current(s);
+    if (s.key === "model.default_model" && models.length) {
+      input.setAttribute("list", "set-models");
+    }
+    input.addEventListener("input", () => onInput(input.value));
+  }
+  input.setAttribute("aria-label", s.label);
+  input.id = `set-${s.key.replace(".", "-")}`;
+  return input;
+}
+
+function payloadValue(s, text) {
+  if (s.kind === "paths") return text.split("\n").map((x) => x.trim()).filter(Boolean);
+  if (s.kind === "int" || s.kind === "float") return text.trim() === "" ? text : Number(text);
+  return text;
+}
+
+async function check(s, text) {
+  const res = await apiSend("/hud/settings", { changes: { [s.key]: payloadValue(s, text) }, dry_run: true });
+  if (!drafts.has(s.key) || drafts.get(s.key) !== text) return; // typed on since
+  if (res.ok) errors.delete(s.key);
+  else errors.set(s.key, (res.data && res.data.errors && res.data.errors[s.key]) || `Couldn't check (HTTP ${res.status}).`);
+  drawGroup(s.group);
+}
+
+async function save(s, value) {
+  const res = await apiSend("/hud/settings", { changes: { [s.key]: value } });
+  if (!res.ok) {
+    errors.set(s.key, (res.data && res.data.errors && res.data.errors[s.key]) || `Not saved (HTTP ${res.status}).`);
+    drawGroup(s.group);
+    return;
+  }
+  drafts.delete(s.key);
+  errors.delete(s.key);
+  settings = res.data;
+  toast(value === null ? `${s.label}: back to ${s.env_set ? s.env : "the default"}` : `${s.label} saved${s.live ? "" : " (applies after a restart)"}`, "ok");
+  drawSettings();
+}
+
+function settingRow(s) {
+  const row = el("div", "setting setting-edit");
+  const text = el("div");
+  const meta = el("div", "setting-meta");
+  meta.append(el("span", "tag", sourceText(s)), el("span", `tag ${s.live ? "tag-live" : ""}`, s.live ? "Applies now" : "Applies after a restart"));
+  if (s.pending) meta.append(el("span", "tag tag-warn", "Restart to apply"));
+  text.append(el("label", "", s.label), el("div", "muted", s.help), meta);
+  text.firstChild.htmlFor = `set-${s.key.replace(".", "-")}`;
+
+  const side = el("div", "setting-control");
+  const dirty = drafts.has(s.key) && drafts.get(s.key) !== shown(s.value, s.kind);
+  const input = control(s, (v) => {
+    drafts.set(s.key, v);
+    clearTimeout(checkTimers.get(s.key));
+    checkTimers.set(s.key, setTimeout(() => check(s, v), 450));
+    saveBtn.disabled = true; // until the check below passes
+  });
+  const saveBtn = button("Save", { className: "small", disabled: !dirty || errors.has(s.key), onClick: () => save(s, payloadValue(s, current(s))) });
+  const actions = el("div", "setting-actions");
+  actions.append(saveBtn);
+  if (dirty) actions.append(button("Undo", { className: "ghost small", onClick: () => { drafts.delete(s.key); errors.delete(s.key); drawGroup(s.group); } }));
+  if (s.source === "hud") actions.append(button("Reset", { className: "ghost small", title: s.env_set ? `Back to ${s.env}` : "Back to the default", onClick: () => save(s, null) }));
+  side.append(input, actions);
+  const problem = errors.get(s.key) || (!drafts.has(s.key) && s.problem ? `Saved value skipped at start: ${s.problem}` : "");
+  if (problem) side.append(el("div", "field-error", problem));
+  if (s.pending && !drafts.has(s.key)) side.append(el("div", "muted small", `Running now: ${shown(s.running, s.kind).replace(/\n/g, ", ") || "(empty)"}`));
+  row.append(text, side);
+  return row;
+}
+
+function drawGroup(group) {
+  const box = $(`set-g-${group}`);
+  if (!box) return;
+  const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : null;
+  const [title, intro] = GROUPS[group];
+  box.replaceChildren(el("h2", "", title), el("p", "muted small", intro));
+  if (!settings) {
+    box.append(el("p", "muted", "Loading..."));
+    return;
+  }
+  for (const s of settings.settings.filter((x) => x.group === group)) box.append(settingRow(s));
+  if (focused && $(focused)) {
+    const f = $(focused);
+    f.focus();
+    if (typeof f.value === "string" && f.setSelectionRange && f.type !== "number") f.setSelectionRange(f.value.length, f.value.length);
+  }
+}
+
+function drawRestart() {
+  const bar = $("set-restart");
+  if (!settings || !settings.restart_pending) {
+    bar.hidden = true;
+    return;
+  }
+  const n = settings.settings.filter((s) => s.pending).length;
+  bar.hidden = false;
+  const msg = el("span", "", `${n === 1 ? "1 saved change applies" : `${n} saved changes apply`} when Vulcan restarts.`);
+  bar.replaceChildren(msg);
+  if (settings.restart_available) {
+    bar.append(button("Restart Vulcan now", { className: "small", onClick: restartNow }));
+  } else {
+    bar.append(el("span", "muted small", "Restart it the way you started it."));
+  }
+}
+
+async function restartNow() {
+  const res = await apiSend("/hud/restart", {});
+  if (!res.ok) {
+    toast((res.data && res.data.error) || `Couldn't restart (HTTP ${res.status}).`, "bad");
+    return;
+  }
+  toast("Restarting Vulcan with the saved settings...", "ok");
+  const port = res.data.port;
+  if (String(port) !== location.port) {
+    // The HUD moves to the new port once Vulcan answers there (the sign-in cookie still works).
+    const target = `${location.protocol}//${location.hostname}:${port}/`;
+    const started = Date.now();
+    const poll = async () => {
+      try {
+        await fetch(`${target}health`, { mode: "no-cors", cache: "no-store" });
+        location.href = target;
+      } catch {
+        if (Date.now() - started < 120000) setTimeout(poll, 1500);
+      }
+    };
+    setTimeout(poll, 2000);
+  }
+  // Same port: the link reconnects by itself, and loadSettings runs when it's back.
+}
+
+function drawStartup(state) {
+  const box = $("set-startup");
+  box.replaceChildren(el("h2", "", "Start with Windows"));
+  if (!state || !state.supported) {
+    box.append(el("p", "muted", "Only on Windows. Elsewhere, start Vulcan with python -m vulcan.server --background from your own startup scripts."));
+    return;
+  }
+  const onOff = seg("startup", state.installed ? "on" : "off", [["on", "On"], ["off", "Off"]], async (v) => {
+    const res = await apiSend("/hud/startup", { enabled: v === "on" });
+    if (res.ok) {
+      toast(v === "on" ? "Vulcan will start in the background when you sign in." : "Vulcan won't start with Windows.", "ok");
+      drawStartup(res.data);
+    } else {
+      toast((res.data && res.data.error) || `Not changed (HTTP ${res.status}).`, "bad");
+      drawStartup(state);
+    }
+  });
+  box.append(setting("Start in the background at sign-in", "Puts Vulcan.cmd in your Startup folder (the same as python -m vulcan.startup install). Off removes it again. The tray icon opens the HUD.", onOff));
+}
+
+function drawSettings() {
+  for (const g of Object.keys(GROUPS)) drawGroup(g);
+  drawRestart();
+  let list = $("set-models");
+  if (!list) {
+    list = el("datalist");
+    list.id = "set-models";
+    document.body.append(list);
+  }
+  list.replaceChildren(...models.map((m) => { const o = el("option"); o.value = m; return o; }));
+}
+
+async function loadSettings() {
+  try {
+    [settings, { models }] = await Promise.all([api("/hud/settings"), api("/hud/models")]);
+  } catch (e) {
+    for (const g of Object.keys(GROUPS)) {
+      const box = $(`set-g-${g}`);
+      if (box && !settings) box.replaceChildren(el("h2", "", GROUPS[g][0]), el("p", "muted", `Couldn't load the settings: ${e.message}`));
+    }
+    return;
+  }
+  drawSettings();
+  try {
+    drawStartup(await api("/hud/startup"));
+  } catch {
+    drawStartup(null);
+  }
+}
+
+bus.on("link", ({ kind }) => {
+  if (kind === "online") loadSettings();
+});
+
 fillKv($("set-keys"), SHORTCUTS);
 drawVoicePrefs();
 bus.on("prefs", ({ key }) => {
   applyPrefs();
   if (key !== "widgets") drawAppearance();
+  if (key === "clock") drawConfig();
   drawWidgets();
 });
 bus.on("system", drawConfig);
@@ -193,3 +426,5 @@ applyPrefs();
 drawAppearance();
 drawWidgets();
 drawConfig();
+drawSettings();
+loadSettings();

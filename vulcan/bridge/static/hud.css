@@ -234,7 +234,7 @@ button.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad)
 .switch { min-width: 56px; font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.08em; }
 .switch[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.2); border-color: var(--accent); color: var(--hi); box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.25); }
 
-input[type="text"], input[type="search"], textarea, select {
+input[type="text"], input[type="search"], input[type="number"], textarea, select {
   font: inherit;
   color: var(--text);
   background: rgba(8, 9, 13, 0.7);

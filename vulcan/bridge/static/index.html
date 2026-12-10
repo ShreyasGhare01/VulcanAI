@@ -385,19 +385,28 @@
 
     <!-- 10 SETTINGS -->
     <section class="view" data-view="settings" aria-label="Settings" hidden>
+      <div class="restart-bar" id="set-restart" hidden></div>
       <div class="tabs" data-tabs="settings" role="tablist">
         <button type="button" data-tab="appearance" role="tab">Appearance</button>
         <button type="button" data-tab="dashboard" role="tab">Dashboard</button>
-        <button type="button" data-tab="ai" role="tab">AI</button>
+        <button type="button" data-tab="vaults" role="tab">Vaults</button>
+        <button type="button" data-tab="model" role="tab">Model</button>
         <button type="button" data-tab="voice" role="tab">Voice</button>
-        <button type="button" data-tab="workspace" role="tab">Workspace</button>
+        <button type="button" data-tab="wake" role="tab">Wake word</button>
+        <button type="button" data-tab="safety" role="tab">Safety &amp; startup</button>
+        <button type="button" data-tab="folders" role="tab">Folders</button>
+        <button type="button" data-tab="system" role="tab">System</button>
         <button type="button" data-tab="about" role="tab">About</button>
       </div>
       <div data-panel="appearance"><div class="panel" id="set-appearance"></div></div>
       <div data-panel="dashboard" hidden><div class="panel"><h2>Dashboard widgets</h2><p class="muted small">Show, hide and reorder the widgets on Overview. Saved in this browser only.</p><ol class="list" id="set-widgets"></ol></div></div>
-      <div data-panel="ai" hidden><div class="panel"><h2>Model</h2><dl class="kv" id="set-ai"></dl><p class="note">Read-only here. Change the model with <code>VULCAN_MODEL_DEFAULT_MODEL</code> (see MANUAL.md) and restart Vulcan. Local models must be instruct (non-thinking) builds.</p></div></div>
-      <div data-panel="voice" hidden><div class="panel"><h2>Voice</h2><dl class="kv" id="set-voice"></dl><p class="note">The wake word and read-aloud switches are in Voice Studio. Models and voices are set with <code>VULCAN_VOICE_*</code> settings (MANUAL.md).</p></div><div class="panel" id="set-voice-prefs"></div></div>
-      <div data-panel="workspace" hidden><div class="panel"><h2>Workspace</h2><dl class="kv" id="set-workspace"></dl></div></div>
+      <div data-panel="vaults" hidden><div class="panel" id="set-g-vaults"></div></div>
+      <div data-panel="model" hidden><div class="panel" id="set-g-model"></div><div class="panel"><h2>Ollama now</h2><dl class="kv" id="set-ai"></dl></div></div>
+      <div data-panel="voice" hidden><div class="panel" id="set-g-voice"></div><div class="panel" id="set-voice-prefs"></div></div>
+      <div data-panel="wake" hidden><div class="panel" id="set-g-wake"></div><p class="note">Switch the wake word on or off in Voice Studio.</p></div>
+      <div data-panel="safety" hidden><div class="panel" id="set-g-safety"></div><div class="panel" id="set-startup"></div></div>
+      <div data-panel="folders" hidden><div class="panel" id="set-g-folders"></div></div>
+      <div data-panel="system" hidden><div class="panel" id="set-g-system"></div><div class="panel"><h2>Workspace</h2><dl class="kv" id="set-workspace"></dl></div></div>
       <div data-panel="about" hidden><div class="panel"><h2>About Vulcan</h2><dl class="kv" id="set-about"></dl>
         <p>Vulcan is a local, Jarvis-style assistant: a Python core with long-term memory, a local Qwen model through Ollama, skills that are off until you enable them, and approvals enforced in the backend. This HUD only shows Vulcan's state and sends your choices.</p>
         <p class="muted small">Docs in the repository: README.md, MANUAL.md, ROADMAP.md, docs/architecture/ (Constitution, bridge_protocol.md).</p>

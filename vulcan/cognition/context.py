@@ -350,18 +350,27 @@ class MemoryContextProvider(IContextProvider):
 
 class ConversationSummaryProvider(IContextProvider):
     """Contributes the rolling summary of past conversations (see memory/summaries.py), so
-    Vulcan keeps the thread after a restart. Adds nothing until a summary exists."""
+    Vulcan keeps the thread after a restart. Adds nothing until a summary exists.
+
+    The first summary a session sees is kept for that whole session: it goes in the system
+    prompt, and a new summary there would make Ollama read the whole chat again (10-20 s on a
+    CPU). Within a session the model has the chat itself."""
 
     def __init__(self, summarizer: Any):
         self.summarizer = summarizer
+        self._session: str | None = None
+        self._summary: str | None = None
 
     @property
     def name(self) -> str:
         return "conversation_summary"
 
     def provide_context(self, session_id: str, **kwargs: Any) -> list[ContextPiece]:
-        _ = session_id, kwargs
-        summary = self.summarizer.latest_summary()
+        _ = kwargs
+        if session_id != self._session or self._summary is None:
+            self._session = session_id
+            self._summary = self.summarizer.latest_summary()
+        summary = self._summary
         if not summary:
             return []
         return [

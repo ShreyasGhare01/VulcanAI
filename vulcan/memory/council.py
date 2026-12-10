@@ -3,7 +3,7 @@
 from typing import Any
 
 from vulcan.core.event_bus import IEventBus
-from vulcan.core.exceptions import ModelError
+from vulcan.core.exceptions import ModelError, ModelInterrupted
 from vulcan.events import Event
 from vulcan.memory.models import MemoryCandidate
 from vulcan.memory.pipeline import (
@@ -72,6 +72,8 @@ class MemoryCouncil:
 
         try:
             return self._process_turn(session_id, user_input, assistant_response, correlation_id)
+        except ModelInterrupted:
+            raise  # Stopped for a chat reply: the router runs this turn again afterwards.
         except ModelError as e:
             # The model went away mid-extraction: keep the turn so it can be retried later.
             self.logger.warning(f"Memory extraction failed ({e}). Queueing for retry.")
@@ -269,6 +271,8 @@ class MemoryCouncil:
                     user_input=record["user_input"],
                     assistant_response=record["assistant_response"],
                 )
+            except ModelInterrupted:
+                raise  # Not a failure: the router drains the queue again after the reply.
             except Exception as e:
                 attempts = self.sqlite_repo.record_failed_extraction(record["id"])
                 if attempts >= self.MAX_EXTRACTION_ATTEMPTS:

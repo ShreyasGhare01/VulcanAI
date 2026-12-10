@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> None:
         log = open(workspace / LOG_FILE, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stderr = log
 
-    core = build_core()
+    core = build_core(warm_up=True)
     # The app shuts the core down during its own shutdown, so memory extraction finishes even
     # when the server is stopped with Ctrl+Break.
     app = create_app(core, shut_down_core=True)

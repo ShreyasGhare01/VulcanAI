@@ -126,11 +126,13 @@ def _open_knowledge_vault(
 def build_core(
     inference_provider: IInferenceProvider | None = None,
     chroma_service: IChromaService | None = None,
+    warm_up: bool = False,
 ) -> Core:
     """Boots Vulcan's core: config, buses, inference, memory and the cognitive loop.
 
     inference_provider and chroma_service default to the real Ollama and Chroma services;
-    tests pass fakes.
+    tests pass fakes. warm_up has the model read the system prompt in the background now, so
+    the first reply starts sooner (the bridge server does this).
     """
     # 1. Boot core subsystems
     container = Bootstrapper().boot()
@@ -252,6 +254,9 @@ def build_core(
     )
     # A turn that crashed before finishing must not stop agents for good: wait at most 5 min.
     asker.wait_for_chat = lambda: router.idle.wait(timeout=300)
+    if isinstance(inference_provider, OllamaProvider):
+        # Memory work stops for a reply instead of holding it up (Ollama runs one at a time).
+        inference_provider.chat_waiting = lambda: not router.idle.is_set()
 
     # Milestones (capabilities run or refused, memories saved) go to the Life Log.
     # Its own worker: on the router's, entries waited behind memory extraction (a model call of
@@ -287,6 +292,9 @@ def build_core(
         memory_manager, workflow_store.load_recent, persona_notes, life_log.record
     )
 
+    if warm_up:
+        # First, so the first reply is quick: the model reads the system prompt now.
+        router.run_in_background(router.warm_up)
     # Drain the offline memory queue in the background so startup isn't blocked by model calls.
     router.run_in_background(memory_manager.council.process_pending_queue)
 

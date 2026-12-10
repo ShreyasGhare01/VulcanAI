@@ -1,5 +1,6 @@
 """Cognitive Router (traffic controller) managing cognitive loop orchestration and state transitions."""
 
+import re
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -33,11 +34,27 @@ from vulcan.cognition.workflows import (
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
-from vulcan.core.exceptions import ModelError
+from vulcan.core.exceptions import ModelError, ModelInterrupted
 from vulcan.core.models import AskModel
 from vulcan.events import Event
 from vulcan.services.inference import IInferenceProvider, InferenceRequest, ToolCall
 from vulcan.utils.logging import get_logger
+
+# Memory extraction only keeps what users say about themselves, so a message without any of
+# these words ("What's the capital of Australia?") gets no extraction call. On a CPU that call
+# takes about 5 s, and a reply asked for meanwhile has to wait for it.
+SELF_WORDS = re.compile(
+    # Not "me" alone: "tell me a joke" says nothing about the user, but "call me Shrey" does.
+    r"\b(i|i'm|im|i've|i'd|i'll|call me|my|mine|myself|we|we're|our|ours|us|remember)\b",
+    re.IGNORECASE,
+)
+# How many times background model work gives way to a chat reply before it's dropped.
+MAX_INTERRUPTIONS = 20
+
+
+def may_state_facts(user_input: str) -> bool:
+    """True if the message could tell Vulcan something about the user."""
+    return SELF_WORDS.search(user_input.replace("’", "'")) is not None
 
 
 @dataclass
@@ -59,6 +76,7 @@ class _Turn:
     # of the user's message, and the reply goes to memory only if the tool allows it.
     model_prompt: str | None = None
     remember_reply: bool = True
+    max_tokens: int | None = None
 
 
 class CognitiveRouter:
@@ -340,6 +358,7 @@ class CognitiveRouter:
                         # The model answers from the tool's output in this turn's one call.
                         turn.model_prompt = output.prompt
                         turn.remember_reply = output.remember
+                        turn.max_tokens = output.max_tokens
                         return None
                 return self._capability_reply(cmd_payload.get("capability"), result)
             except Exception as e:
@@ -410,8 +429,8 @@ class CognitiveRouter:
             return f"{capability} isn't implemented yet."
         return f"{capability} failed: {result.get('message', result.get('status'))}"
 
-    def _offer_tools(self, turn: "_Turn") -> list[dict[str, Any]]:
-        """The tools the model may call this turn, in Ollama's format, recorded on the turn."""
+    def _offer_tools(self, offered: dict[str, tuple[str, set[str]]]) -> list[dict[str, Any]]:
+        """The tools the model may call this turn, in Ollama's format, recorded in offered."""
         specs: list[dict[str, Any]] = []
         for tool in self.tools() if self.tools is not None else []:
             parameters = tool.parameters
@@ -419,7 +438,7 @@ class CognitiveRouter:
                 continue
             # Function names can't contain dots everywhere: filesystem.read -> filesystem_read.
             function_name = tool.name.replace(".", "_")
-            turn.offered[function_name] = (tool.name, set(parameters.get("properties", {})))
+            offered[function_name] = (tool.name, set(parameters.get("properties", {})))
             specs.append(
                 {
                     "type": "function",
@@ -486,9 +505,12 @@ class CognitiveRouter:
             system_prompt=turn.system_instructions,
             messages=formatted_messages,
             temperature=0.7,
+            max_tokens=turn.max_tokens,
             think=False if self.disable_thinking else None,
             # No tools when answering a tool's output: one tool per message.
-            tools=None if turn.model_prompt is not None else self._offer_tools(turn) or None,
+            tools=(
+                None if turn.model_prompt is not None else self._offer_tools(turn.offered) or None
+            ),
         )
 
     def _finish_turn(
@@ -570,16 +592,17 @@ class CognitiveRouter:
         )
         if self.memory_manager and not command:
             self._memory_tasks = [t for t in self._memory_tasks if not t.done()]
-            self._memory_tasks.append(
-                self._memory_executor.submit(
-                    self._extract_memories,
-                    session_id,
-                    turn.user_input,
-                    # Status and error text isn't something Vulcan said; don't extract from it.
-                    final_assistant_text if reply_generated else "",
-                    correlation_id,
+            if may_state_facts(turn.user_input):
+                self._memory_tasks.append(
+                    self._memory_executor.submit(
+                        self._extract_memories,
+                        session_id,
+                        turn.user_input,
+                        # Status and error text isn't something Vulcan said; don't extract it.
+                        final_assistant_text if reply_generated else "",
+                        correlation_id,
+                    )
                 )
-            )
             # Then, every few turns, fold the latest turns into the conversation summary.
             summarizer = getattr(self.memory_manager, "summarizer", None)
             if summarizer is not None:
@@ -613,25 +636,59 @@ class CognitiveRouter:
     ) -> None:
         try:
             self.logger.info("Invoking Memory Council to evaluate and extract facts...")
-            self.memory_manager.council.evaluate_and_process(
-                session_id=session_id,
-                user_input=user_input,
-                assistant_response=assistant_response,
-                correlation_id=correlation_id,
+            self._when_chat_idle(
+                lambda: self.memory_manager.council.evaluate_and_process(
+                    session_id=session_id,
+                    user_input=user_input,
+                    assistant_response=assistant_response,
+                    correlation_id=correlation_id,
+                )
             )
         except Exception as e:
             self.logger.error(f"Memory Council processing failed: {e}")
+
+    def _when_chat_idle(self, fn: Callable[[], Any]) -> Any:
+        """Runs background model work while no reply is being made. When a message comes in
+        meanwhile, the model call stops (ModelInterrupted) and fn runs again after the reply."""
+        for _ in range(MAX_INTERRUPTIONS):
+            self.idle.wait()
+            try:
+                return fn()
+            except ModelInterrupted:
+                self.logger.info("Background model work gave way to a reply; trying again.")
+        self.logger.warning("Background model work kept giving way to replies; dropped.")
+        return None
 
     def run_in_background(self, fn: Any) -> None:
         """Runs fn on the memory worker, after any memory work already queued."""
 
         def guarded() -> None:
             try:
-                fn()
+                self._when_chat_idle(fn)
             except Exception as e:
                 self.logger.error(f"Background memory task failed: {e}")
 
         self._memory_tasks.append(self._memory_executor.submit(guarded))
+
+    def warm_up(self) -> None:
+        """Has Ollama load the model and read the system prompt (and tool list) now, so the
+        first reply only reads the new message: about 2 s instead of 8 s on a CPU. One
+        background request with a one-token answer, which nobody sees."""
+        session = self.session_manager.get_active_session()
+        if session is None:
+            return
+        pieces = self.context_pipeline.assemble(session.session_id, user_input="")
+        self.inference_provider.generate(
+            InferenceRequest(
+                model=session.active_model,
+                system_prompt=self.prompt_builder.build_prompt_sequence(pieces, [], ""),
+                messages=[{"role": "user", "content": "Hi"}],
+                max_tokens=1,
+                think=False if self.disable_thinking else None,
+                tools=self._offer_tools({}) or None,
+                metadata={"background": True},
+            )
+        )
 
     def wait_for_background_tasks(self, timeout: float | None = None) -> None:
         """Blocks until queued memory extraction has finished (used by tests and shutdown)."""

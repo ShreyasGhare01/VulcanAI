@@ -110,6 +110,8 @@ class MemoryExtractor:
             messages=[{"role": "user", "content": prompt}],
             temperature=0.1,
             think=False if self.disable_thinking else None,
+            # Stops for a chat reply (ModelInterrupted) instead of holding it up.
+            metadata={"background": True},
         )
         # Let ModelError propagate: the turn must stay queued rather than be lost.
         response = self.inference_provider.generate(req)

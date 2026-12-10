@@ -76,6 +76,8 @@ class ConversationSummarizer:
                 temperature=0.2,
                 max_tokens=400,
                 think=False if self.disable_thinking else None,
+                # Stops for a chat reply instead of holding it up; tried after a later turn.
+                metadata={"background": True},
             )
         )
         text = re.sub(r"<think>.*?</think>", "", response.assistant_message, flags=re.DOTALL)

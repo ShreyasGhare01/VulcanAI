@@ -120,12 +120,12 @@ def test_model_failure_mid_stream_raises_and_keeps_error_out_of_memory() -> None
 
     received: list[str] = []
     with pytest.raises(ModelError):
-        for chunk in router.process_input_stream("Tell me something"):
+        for chunk in router.process_input_stream("Tell me something about my day"):
             received.append(chunk)
 
     assert received == ["Par", "tial"]
     router.wait_for_background_tasks(timeout=5)
-    assert memory.council.calls[0]["user_input"] == "Tell me something"
+    assert memory.council.calls[0]["user_input"] == "Tell me something about my day"
     assert memory.council.calls[0]["assistant_response"] == ""
     session = router.session_manager.get_active_session()
     assert session is not None
@@ -137,7 +137,7 @@ def test_offline_model_yields_status_text_without_a_model_call() -> None:
     fake = FakeInference(online=False)
     router = _router(fake, memory)
 
-    chunks = list(router.process_input_stream("Hello?"))
+    chunks = list(router.process_input_stream("Hello, I'm back?"))
 
     assert chunks == ["Local model unavailable. Please verify Ollama is running."]
     assert fake.chat_requests == []

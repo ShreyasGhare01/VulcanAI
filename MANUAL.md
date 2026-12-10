@@ -154,10 +154,13 @@ Type a message and press **Enter**. The core in the middle shows **FORGING** wit
 the model works on its first word, then the reply streams in. The first reply after starting
 Ollama is the slowest, because Ollama has to load the model into memory first: on the
 development PC (an i5-12450H, no GPU) the first one-sentence reply of a fresh setup took 19
-seconds to start and 22 seconds in all. The first reply after starting Vulcan is slow for the
-same reason (up to about 50 seconds with several skills on), because Ollama reads Vulcan's whole
-prompt once. Later replies reuse that work and start in about 5 to 10 seconds. A message sent
-right after a reply can also wait a few seconds while Vulcan saves memories from the last one.
+seconds to start and 22 seconds in all. When Vulcan starts, it has Ollama read its prompt in the
+background (a few seconds), so the first reply starts in under a second. On that PC, short
+chat replies take 2 to 5 seconds in all, a long, detailed answer about 35 seconds, and
+`read my screen` about 45. Everyday answers are kept to a few sentences; ask for detail to get
+more. Saving memories runs after the reply and stops whenever you send a message, so a reply
+waits for it at most a few seconds (about 10 s in all at worst, once every 10 messages, when the
+conversation summary is being made).
 Vulcan asks Ollama to keep the model loaded for an hour after each message (Ollama's own default
 is 5 minutes). Without that, a question after a short break took 70 to 100 seconds, because the
 model had to load and read the whole prompt again. To change it, set
@@ -470,8 +473,9 @@ the pop-up before you click **Approve**.
 4. Vulcan reads that one window (not the whole screen) and explains its text. If the HUD is
    still in front, it says so and stops.
 
-The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect 10
-to 20 extra seconds before the reply starts, because the window's text goes into the prompt.
+The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
+about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
+window's text (at most 3,000 characters), then a short answer of a few sentences.
 
 ### Adding a skill
 
@@ -488,11 +492,15 @@ A new skill starts off like the rest. Look at `vulcan/skills/git/` for a small e
   memories and the summary.
 - **Long-term memories.** After each reply, Vulcan asks the model in the background what's
   worth keeping ("Shreyas prefers VS Code") and saves it. Relevant memories are added to later
-  prompts. This happens after the reply, so it never slows the reply down, but a message sent
-  right after a reply may wait a moment for it. Typed commands (`git status`, `plan: ...`,
-  `read my screen` and the rest) are saved in the chat history but not sent to memory.
+  prompts. Only messages that could say something about you are checked: ones with words like
+  "I", "my", "we" or "remember" ("What's the capital of Japan?" isn't). When you send a message
+  while this runs, it stops and runs again after the reply. Typed commands (`git status`,
+  `plan: ...`, `read my screen` and the rest) are saved in the chat history but not sent to
+  memory.
 - **Conversation summary.** Every 10 saved exchanges, Vulcan folds them into a short running
-  summary that goes into every prompt. The latest few exchanges may not be in it yet.
+  summary that goes into every prompt. The latest few exchanges may not be in it yet. A new
+  summary is used from the next conversation on (or right away if there was none), because
+  changing the prompt mid-conversation makes the model reread the whole chat.
 - **Memory retry.** If extraction fails (Ollama busy or down), the turn is retried later, up to 3
   times. **Waiting for extraction** in Memory > Overview shows how many are waiting.
 

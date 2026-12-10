@@ -39,6 +39,11 @@ class ModelError(VulcanError):
     pass
 
 
+class ModelInterrupted(ModelError):
+    """A background model call (memory work) stopped so a chat reply could go first. The work
+    is tried again once the reply is done."""
+
+
 class AgentError(VulcanError):
     """Raised when agent workflows, planners, or lifecycle transitions fail."""
 

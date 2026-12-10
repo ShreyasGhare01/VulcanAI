@@ -17,17 +17,26 @@ HISTORY_CHAR_BUDGET = 6000
 PER_MESSAGE_TYPES = ("long_term_knowledge", "vault_note", "file_changes")
 
 
-def recent_history(history: list[Message], budget: int = HISTORY_CHAR_BUDGET) -> list[Message]:
-    """The newest messages that fit in budget characters, oldest first. The window never
-    starts with an assistant message, so the model doesn't see a reply without its question."""
-    kept: list[Message] = []
-    used = 0
-    for msg in reversed(history):
-        used += len(msg.content)
-        if used > budget:
-            break
-        kept.append(msg)
-    kept.reverse()
+# Old messages leave the window this many at a time (4 exchanges), not one per message. Ollama
+# reuses its work only on the unchanged start of a prompt, so a window that slid by one message
+# each turn made it read the whole chat again every time (10-15 s on a CPU).
+HISTORY_STEP = 8
+
+
+def recent_history(
+    history: list[Message], budget: int = HISTORY_CHAR_BUDGET, step: int = HISTORY_STEP
+) -> list[Message]:
+    """The newest messages that fit in budget characters, oldest first, dropping the oldest
+    step messages at a time, so the window's start stays put for several turns. The window
+    never starts with an assistant message, so the model doesn't see a reply without its
+    question."""
+    start = 0
+    used = sum(len(msg.content) for msg in history)
+    while used > budget and start < len(history):
+        end = min(start + step, len(history))
+        used -= sum(len(msg.content) for msg in history[start:end])
+        start = end
+    kept = list(history[start:])
     while kept and kept[0].role == MessageRole.ASSISTANT:
         kept.pop(0)
     return kept
@@ -91,11 +100,9 @@ class PromptBuilder:
         session_piece = next((p for p in context_pieces if p.type == "session_metadata"), None)
         if session_piece:
             meta = session_piece.content
-            doc.add_section(
-                "Session Metadata",
-                f"Session ID: {meta.get('session_id')}\n"
-                f"Active Model: {meta.get('active_model')}",
-            )
+            # No session ID: it means nothing to the model, and it would change the system
+            # prompt with each new conversation (Ollama then reads everything again).
+            doc.add_section("Session Metadata", f"Active Model: {meta.get('active_model')}")
 
         # 4. Context Providers (Other assembled pieces)
         other_pieces: list[str] = []

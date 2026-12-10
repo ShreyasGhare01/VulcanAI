@@ -297,7 +297,7 @@ def test_the_writable_vault_is_refused_inside_the_main_vault(
     bridge: tuple[Core, TestClient, Restarts], temp_memory: Path, settings_file: Path
 ) -> None:
     _, client, _ = bridge
-    main = temp_memory / "Vault"
+    main = temp_memory / "MainVault"  # not "Vault": on Windows that's Vulcan's own "vault"
     main.mkdir()
     assert (
         _post(client, "/hud/settings", {"changes": {"knowledge.vault_path": str(main)}}).status_code

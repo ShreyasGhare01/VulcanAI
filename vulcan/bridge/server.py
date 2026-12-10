@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
 
-from vulcan.app import Core
+from vulcan.app import Core, save_chat_settings
 from vulcan.bridge.hud_routes import hud_router
 from vulcan.bridge.settings_routes import settings_router
 from vulcan.bridge.voice_routes import voice_router
@@ -174,12 +174,21 @@ def get_history(core: Core) -> list[dict[str, Any]]:
 
 def get_toolbox(core: Core) -> dict[str, Any]:
     """Every skill, its declared permissions and whether it's enabled, plus whether Vulcan may
-    run the read-only tools it picks without asking (auto_tools)."""
+    run the read-only tools it picks without asking (auto_tools) and whether the conversation
+    summary waits for a pause (summary_when_idle)."""
     return {
         "type": "toolbox",
         "skills": core.permissions.list_skills(),
         "auto_tools": core.permissions.auto_tools,
+        "summary_when_idle": core.router.summary_when_idle,
     }
+
+
+def set_chat_settings(core: Core, summary_when_idle: bool) -> dict[str, Any]:
+    """Changes the chat settings (saved in the workspace); returns the updated toolbox."""
+    core.router.summary_when_idle = summary_when_idle
+    save_chat_settings(core.config.app.workspace_dir, {"summary_when_idle": summary_when_idle})
+    return get_toolbox(core)
 
 
 def set_skill_enabled(core: Core, skill: str, enabled: bool) -> dict[str, Any]:
@@ -415,6 +424,12 @@ def create_app(
                     toolbox = await asyncio.to_thread(set_auto_tools, core, message["enabled"])
                     await client.send(toolbox)
                     continue
+                if message["type"] == "chat_settings":
+                    settings = await asyncio.to_thread(
+                        set_chat_settings, core, message["summary_when_idle"]
+                    )
+                    await client.send(settings)
+                    continue
                 if message["type"] == "approval_response":
                     # Handled right away: the action it answers is holding up a reply.
                     resolved = await asyncio.to_thread(
@@ -522,6 +537,16 @@ def _parse_message(raw: str) -> dict[str, Any]:
         if not isinstance(enabled, bool):
             return {"error": {"id": msg_id, "message": "auto_tools needs a boolean 'enabled'."}}
         return {"type": "auto_tools", "id": msg_id, "enabled": enabled}
+    if data.get("type") == "chat_settings":
+        when_idle = data.get("summary_when_idle")
+        if not isinstance(when_idle, bool):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "chat_settings needs a boolean 'summary_when_idle'.",
+                }
+            }
+        return {"type": "chat_settings", "id": msg_id, "summary_when_idle": when_idle}
     if data.get("type") == "approval_response":
         request_id = data.get("request_id")
         approved = data.get("approved")
@@ -631,6 +656,10 @@ async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
     """Streams one reply. The stream is always read to the end, even if the client is gone,
     so the turn is recorded and memory extraction runs on the complete reply."""
     await client.send({"type": "reply_start", "id": msg_id})
+    # Background work the model is still on: the reply waits a few seconds for it to stop.
+    waiting_on = core.router.waiting_on()
+    if waiting_on:
+        await client.send({"type": "reply_status", "id": msg_id, "text": waiting_on})
     start = time.perf_counter()
     first_token_ms: float | None = None
 

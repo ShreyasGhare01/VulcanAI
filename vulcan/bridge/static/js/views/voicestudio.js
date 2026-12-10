@@ -84,6 +84,8 @@ export function toggleMic() {
 
 // Replies are read aloud as they stream in (when Voice is on).
 bus.on("token", (r) => voice.feed(r, r.text));
+// A reply waiting for background work says so ("Reading chat history.").
+bus.on("msg:reply_status", (m) => voice.announce(`${m.text}.`));
 bus.on("reply_end", ({ r }) => voice.finish(r, r.text));
 bus.on("before-send", () => voice.stopSpeaking());
 bus.on("escape", () => {
@@ -193,8 +195,10 @@ function applyChime() {
   voice.setChime(prefs.get("wakeChime"), prefs.get("wakeChimeVolume"));
 }
 applyChime();
+voice.setSpeakEarly(prefs.get("speakEarly"));
 bus.on("prefs", ({ key }) => {
   if (key === "wakeChime" || key === "wakeChimeVolume") applyChime();
+  if (key === "speakEarly") voice.setSpeakEarly(prefs.get("speakEarly"));
 });
 
 voice.hooks.onSpeechLag = ({ ms, turnEnd }) => {

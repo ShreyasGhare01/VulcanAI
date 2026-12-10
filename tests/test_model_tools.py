@@ -306,7 +306,7 @@ def test_streaming_shows_the_models_words_then_the_tool_result() -> None:
     try:
         core.permissions.set_enabled("filesystem", True)
         core.permissions.set_auto_tools(True)
-        chunks = list(core.router.process_input_stream("plan?"))
+        chunks = list(core.router.process_input_stream("what is my plan?"))
         assert chunks == [
             "Let me look.",
             "\n\nUsed filesystem.read:\nforge the blade"

@@ -86,6 +86,7 @@ window.VulcanVoice = (() => {
 
   const speaker = {
     on: false,
+    early: false, // start a reply's speech after its first few words (setSpeakEarly)
     generation: 0, // bumped by stop(): audio still on its way for an older one is dropped
     queue: [], // promises of AudioBuffers, in reading order
     playing: null, // the AudioBufferSourceNode playing now
@@ -120,11 +121,19 @@ window.VulcanVoice = (() => {
   // comma so speech can start before the model finishes them. A reply's first chunk may also
   // end at its first clause (first = true): the model writes a few words a second on this CPU,
   // so waiting for a whole first sentence would hold the voice back by seconds.
-  function sentenceEnd(text, first = false) {
+  // early (Settings > Voice > "Start speaking sooner", off by default): a reply's first chunk
+  // ends after its first few words, so speech starts while the model is still on its first
+  // sentence. The rest of that sentence is spoken next, as usual.
+  const EARLY_WORDS = 5;
+  function sentenceEnd(text, first = false, early = false) {
     let end = 0;
     const re = /[.!?…]+["')\]]*(?=\s)|\n+/g;
     let m;
     while ((m = re.exec(text)) !== null) end = m.index + m[0].length;
+    if (end === 0 && first && early) {
+      const words = new RegExp(`^\\s*(\\S+\\s+){${EARLY_WORDS}}`).exec(text);
+      if (words) return words[0].length;
+    }
     if (end === 0 && first) {
       const clause = /[,;:](?=\s)/g;
       while ((m = clause.exec(text)) !== null) {
@@ -242,7 +251,7 @@ window.VulcanVoice = (() => {
   function feed(reply, text) {
     if (!speaker.on || !available.tts) return;
     const from = speaker.offsets.get(reply) || 0;
-    const end = sentenceEnd(text.slice(from), !speaker.started.has(reply));
+    const end = sentenceEnd(text.slice(from), !speaker.started.has(reply), speaker.early);
     if (end === 0) return;
     speaker.offsets.set(reply, from + end);
     speaker.started.add(reply);
@@ -771,6 +780,13 @@ window.VulcanVoice = (() => {
     isSpeaking,
     setChime,
     playChime,
+    setSpeakEarly: (on) => {
+      speaker.early = Boolean(on);
+    },
+    // Says a short notice (e.g. "Reading chat history.") when replies are read aloud.
+    announce: (text) => {
+      if (speaker.on && available.tts) say(text);
+    },
     speechLags: () => speaker.lags.slice(),
     // For tests.
     _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, isMuteCommand, VAD, PARTIAL, WAKE },

@@ -25,18 +25,18 @@ def test_short_history_is_kept_whole() -> None:
 
 def test_only_the_newest_messages_that_fit_are_kept() -> None:
     history = _chat("a" * 40, "b" * 40, "c" * 40, "d" * 40)
-    kept = recent_history(history, budget=100)
+    kept = recent_history(history, budget=100, step=1)
     assert [m.content[0] for m in kept] == ["c", "d"]
 
 
 def test_the_window_never_starts_with_a_reply() -> None:
     history = _chat("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40)
     # 100 characters fit "d" (a reply) and "e"; the reply is dropped.
-    assert [m.content[0] for m in recent_history(history, budget=100)] == ["e"]
+    assert [m.content[0] for m in recent_history(history, budget=100, step=1)] == ["e"]
 
 
 def test_one_message_over_budget_leaves_no_history() -> None:
-    assert recent_history(_chat("x" * 50), budget=10) == []
+    assert recent_history(_chat("x" * 50), budget=10, step=1) == []
 
 
 def test_the_current_input_is_always_sent() -> None:
@@ -67,3 +67,18 @@ def test_a_long_chat_keeps_requests_within_the_budget() -> None:
     assert sum(len(m["content"]) for m in history) <= HISTORY_CHAR_BUDGET
     assert last.messages[-1]["content"].startswith("message 39 ")
     assert history and history[0]["role"] == "user"
+
+
+def test_the_window_start_stays_put_for_several_turns() -> None:
+    # Ollama reuses its work on an unchanged prompt start: the oldest kept message should only
+    # change every few exchanges, not every turn.
+    starts = set()
+    history: list[Message] = []
+    for i in range(12):
+        history += _chat(f"q{i} " + "y" * 96, f"a{i} " + "z" * 96)
+        kept = recent_history(history, budget=1000, step=4)
+        assert sum(len(m.content) for m in kept) <= 1000
+        assert kept[0].content.startswith("q")  # a question, not a reply
+        starts.add(kept[0].content.split()[0])
+    # 24 messages, dropped 4 at a time: the start moved only a few times.
+    assert len(starts) <= 5

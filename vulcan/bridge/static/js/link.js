@@ -111,6 +111,7 @@ bus.on("msg:status", (m) => {
 bus.on("msg:toolbox", (m) => {
   store.skills = m.skills || [];
   store.autoTools = m.auto_tools === true;
+  store.summaryWhenIdle = m.summary_when_idle !== false;
   setTimeout(pollStatus, 500); // a switch flipped: show its Life Log entry
 });
 bus.on("msg:workflows", (m) => {

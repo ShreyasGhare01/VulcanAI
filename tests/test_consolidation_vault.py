@@ -2,6 +2,7 @@
 in /status, and the vault writer skill."""
 
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from tests.fakes import (
 )
 from vulcan.app import Core, build_core
 from vulcan.bridge.server import create_app, get_status
+from vulcan.cognition import router as router_module
 from vulcan.cognition.context import ConversationSummaryProvider
 from vulcan.cognition.models import DecisionType
 from vulcan.cognition.planner import Planner
@@ -131,6 +133,7 @@ def test_core_summarizes_in_the_background_and_uses_it_after_a_restart(env: Path
     _ = env
     fake = FakeInference(tokens=["Sure."])
     core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
+    core.router.summary_when_idle = False  # summarize right after the reply, not after a pause
     try:
         for i in range(SUMMARY_BATCH_TURNS):
             core.router.process_input(f"message {i}")
@@ -283,5 +286,26 @@ def test_bridge_status_has_the_new_memory_fields(env: Path) -> None:
         status = signed_in_client(create_app(core, token=TEST_TOKEN)).get("/status").json()
         assert status["memory_vectors"] is None  # Chroma isn't available in this core
         assert status["summary_updated"] is None
+    finally:
+        core.shutdown()
+
+
+def test_core_summarizes_once_chat_has_paused(env: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ = env
+    monkeypatch.setattr(router_module, "SUMMARY_QUIET_SECONDS", 0.3)
+    fake = FakeInference(tokens=["Sure."])
+    core = build_core(inference_provider=fake, chroma_service=EmptyChroma())
+    try:
+        assert core.router.summary_when_idle is True  # the default
+        for i in range(SUMMARY_BATCH_TURNS):
+            core.router.process_input(f"message {i}")
+        core.wait_for_background_tasks(timeout=10)
+        assert fake.summary_requests == []  # not while chatting
+        deadline = time.monotonic() + 5
+        while not fake.summary_requests and time.monotonic() < deadline:
+            time.sleep(0.05)
+        core.wait_for_background_tasks(timeout=10)
+        assert len(fake.summary_requests) == 1
+        assert get_status(core)["summary_updated"] is not None
     finally:
         core.shutdown()

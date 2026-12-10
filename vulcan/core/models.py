@@ -147,3 +147,5 @@ class AskModel(BaseModel):
     prompt: str
     summary: str
     remember: bool = False
+    # Longest answer, in tokens (None: no limit). On a CPU each token takes about 0.1 s.
+    max_tokens: int | None = None

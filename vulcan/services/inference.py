@@ -1,8 +1,9 @@
 """Inference provider abstract interface and concrete OllamaProvider implementation."""
 
 import json
+import threading
 from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from typing import Any
 
@@ -136,6 +137,14 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         self.logger = get_logger("ollama_provider")
         self._http: httpx.Client | None = None
         self.keep_alive = config.keep_alive
+        # True while a chat reply is waiting or being made (build_core sets it). Ollama answers
+        # one request at a time on a CPU, so a background request (metadata["background"],
+        # memory work) stops at its first word when this is True, instead of holding the reply
+        # up for up to a minute; it raises ModelInterrupted and is tried again later.
+        self.chat_waiting: Callable[[], bool] | None = None
+        self._background_response: httpx.Response | None = None
+        # True while a background request is with Ollama (a reply now would wait for it to stop).
+        self.background_running = False
 
     def _client(self) -> httpx.Client:
         """One client for every request: making one costs about 0.4 s on Windows (it loads the
@@ -311,6 +320,9 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         """Executes a non-streaming chat request against Ollama's /api/chat."""
         import time
 
+        if request.metadata.get("background") and self.chat_waiting is not None:
+            return self._generate_yielding(request, self.chat_waiting)
+
         start_time = time.perf_counter()
 
         if not self.is_online():
@@ -366,6 +378,59 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
             self.logger.error(f"Ollama chat generation failed: {e}")
             raise ModelError(f"Ollama inference failure: {e}") from e
 
+    def _generate_yielding(
+        self, request: InferenceRequest, chat_waiting: Callable[[], bool]
+    ) -> InferenceResponse:
+        """generate() for background work, streamed so it can be stopped: a watcher closes the
+        stream as soon as a chat reply is waiting, which makes Ollama stop at once, even while
+        it is still reading the prompt (measured: the next request started 0.6 s later)."""
+        from vulcan.core.exceptions import ModelInterrupted
+
+        if chat_waiting():
+            raise ModelInterrupted("A chat reply is being made.")
+        done = threading.Event()
+        interrupted = threading.Event()
+
+        def watch() -> None:
+            while not done.wait(0.1):
+                if chat_waiting():
+                    interrupted.set()
+                    response = self._background_response
+                    if response is not None:
+                        response.close()
+                    return
+
+        threading.Thread(target=watch, name="yield-to-chat", daemon=True).start()
+        parts: list[str] = []
+        calls: list[ToolCall] = []
+        last: InferenceStreamChunk | None = None
+        chunks = self.stream(request)
+        self.background_running = True
+        try:
+            for chunk in chunks:
+                if interrupted.is_set():
+                    break
+                parts.append(chunk.content)
+                calls += chunk.tool_calls
+                last = chunk
+        except Exception as e:
+            if interrupted.is_set():
+                raise ModelInterrupted("Stopped for a chat reply.") from e
+            raise
+        finally:
+            done.set()
+            chunks.close()  # type: ignore[attr-defined]
+            self.background_running = False
+        # A closed stream just ends, so its text so far would look like a whole answer.
+        if interrupted.is_set():
+            raise ModelInterrupted("Stopped for a chat reply.")
+        return InferenceResponse(
+            assistant_message="".join(parts),
+            tool_calls=calls,
+            metrics=(last.metrics if last and last.metrics else InferenceMetrics()),
+            raw_provider_metadata=last.raw_provider_metadata if last else {},
+        )
+
     def stream(self, request: InferenceRequest) -> Iterator[InferenceStreamChunk]:
         """Executes a streaming chat request against Ollama's /api/chat."""
         import time
@@ -388,7 +453,14 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
                         "POST", url, json=payload, timeout=self.generation_timeout
                     ) as r:
                         if r.status_code == 200:
-                            yield from self._iter_stream_chunks(r, start_time)
+                            background = bool(request.metadata.get("background"))
+                            if background:
+                                self._background_response = r  # closed to stop it
+                            try:
+                                yield from self._iter_stream_chunks(r, start_time)
+                            finally:
+                                if background:
+                                    self._background_response = None
                             return
                         r.read()
                         # Rejected before generating because the model has no thinking mode

@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         while True:
             restart.clear()
-            core = build_core()
+            core = build_core(warm_up=True)
             holder: dict[str, uvicorn.Server] = {}
 
             def ask_restart() -> None:

@@ -44,6 +44,9 @@ class IdentityProvider:
             # conversation. Architecture rules for developers live in docs/ and CLAUDE.md.
             operating_rules=[
                 "You are Vulcan, the user's personal assistant. Be concise and direct.",
+                # On a CPU each word takes about 0.1 s, and replies are often spoken aloud.
+                "Answer everyday questions and chat in one to three sentences. Go longer only "
+                "when the user asks for detail, a plan, a list or a longer piece of writing.",
                 "Facts listed as being about the user describe the user, not you. "
                 "Refer to them as the user's (for example, 'your favorite language is Python').",
                 "You cannot save, store, log, schedule or execute anything yourself. Never claim "

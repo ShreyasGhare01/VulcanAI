@@ -68,7 +68,9 @@ function startThinking(r) {
   stopThinking();
   const tick = () => {
     r.forgingSecs = (performance.now() - r.startedAt) / 1000;
-    r.body.dataset.thinking = `forging a reply... ${r.forgingSecs.toFixed(1)}s`;
+    // A reply waiting for background work to stop says what that is ("Reading chat history").
+    const doing = r.status ? `${r.status}, then forging a reply...` : "forging a reply...";
+    r.body.dataset.thinking = `${doing} ${r.forgingSecs.toFixed(1)}s`;
     bus.emit("forging", r.forgingSecs);
   };
   tick();
@@ -139,6 +141,11 @@ bus.on("msg:reply_start", (m) => {
   r.body = r.line.querySelector(".body");
   startThinking(r);
   changed();
+});
+
+bus.on("msg:reply_status", (m) => {
+  const r = chat.replies.get(m.id);
+  if (r && typeof m.text === "string") r.status = m.text;
 });
 
 bus.on("msg:token", (m) => {

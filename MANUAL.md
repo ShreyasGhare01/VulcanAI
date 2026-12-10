@@ -345,11 +345,25 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
   animation (Auto follows Windows' "Animation effects" setting; Reduced stops the rotation but
   keeps the state colours; Off stops all motion) and the sidebar.
 - **Dashboard**: show, hide and reorder Overview's widgets.
-- **AI**, **Voice**, **Workspace**: how Vulcan is configured, read-only. Change these with the
-  settings in [Settings](#16-settings) and restart.
+- **Vaults**: the paths of both Obsidian vaults, your main vault (read-only) and Vulcan's own.
+  See [Your Obsidian vault](#9-your-obsidian-vault).
+- **Model**: the chat model (suggestions come from what Ollama has installed), Ollama's address
+  (this computer only), creativity (temperature), how long the model stays loaded, and the reply
+  timeout.
+- **Voice**: speech-to-text model, live text, spoken language, spelling hint, Piper voice and CPU
+  threads, plus the wake chime (saved in this browser).
+- **Wake word**: the engine, the word, its Whisper model, and the openWakeWord model, sensitivity
+  and verifier.
+- **Safety & startup**: how long an approval pop-up waits (no answer still means Deny), and
+  **Start with Windows** (the same as `python -m vulcan.startup install` / `remove`).
+- **Folders**: watched folders and the git skill's repositories, one per line.
+- **System**: the HUD's port and the log detail, and where the workspace is.
 - **About**: versions and the keyboard shortcuts.
 
-These choices are saved in this browser only. Nothing here changes a permission.
+Appearance and Dashboard are saved in this browser only. Everything from Vaults to System is
+Vulcan's own configuration, saved in `<workspace>\settings.json`; see
+[Changing settings in the HUD](#changing-settings-in-the-hud). Nothing here changes a
+permission: skills, "Let Vulcan pick tools" and approvals stay in Capabilities.
 
 ### Command palette
 
@@ -508,13 +522,16 @@ latest few on Overview); the whole log is in Vulcan's database and in `LifeLog\L
 
 ## 9. Your Obsidian vault
 
-Vulcan can use your own Obsidian vault in two ways. Both are off until you set
-`VULCAN_KNOWLEDGE_VAULT_PATH`.
+Vulcan can use your own Obsidian vault in two ways. Both are off until you give its path in
+**Settings > Vaults > Main vault (read-only)** (and restart, which the HUD offers), or set
+`VULCAN_KNOWLEDGE_VAULT_PATH`:
 
 ```powershell
 $env:VULCAN_KNOWLEDGE_VAULT_PATH="C:\Users\you\Documents\MyVault"
 python -m vulcan.server
 ```
+
+A path copied with Explorer's "Copy as path" works as it is (the quotes are dropped).
 
 **As knowledge for replies (read-only).** Vulcan indexes the vault's Markdown notes in the
 background when it starts, and checks for added, changed or deleted notes every minute. Each
@@ -534,9 +551,14 @@ Two separate settings are easy to confuse:
 | `VULCAN_KNOWLEDGE_VAULT_PATH` | **Your** vault. Read for knowledge, appended to only by `vaultwriter`. | off |
 | `VULCAN_OBSIDIAN_VAULT_PATH` | **Vulcan's own** memory folder, which it writes freely. | `~\.vulcan\obsidian_vault` |
 
-Never point `VULCAN_OBSIDIAN_VAULT_PATH` at your own vault: Vulcan would write its memory files
-into it. As a safeguard, Vulcan turns the knowledge feature off (and logs an error) if its own
-memory folder or search index sits inside the vault you name.
+Both are also in **Settings > Vaults**. Vulcan's own vault can never be your main vault, a folder
+inside it or a folder around it: Settings refuses that path, and Vulcan **won't start** that way
+however the paths were set (it says why). Settings also refuses, for Vulcan's vault, your home
+folder, a whole drive, and any existing folder that already holds other files, unless it's a copy
+of Vulcan's vault (it has `System` and `LifeLog` folders). Vulcan doesn't move its notes: to keep
+its memories when you change the path, copy the old folder to the new place first, then save the
+new path and restart. Vulcan also turns the knowledge feature off (and logs an error) if its
+workspace or search index sits inside the vault you name.
 
 ## 10. Asking Claude
 
@@ -846,7 +868,30 @@ folders and Vulcan's own files are skipped. It's off until you set the variable.
 
 ## 16. Settings
 
-Vulcan reads its settings from environment variables that start with `VULCAN_`. Set them in the
+### Changing settings in the HUD
+
+Most settings below can be changed in the HUD's **Settings** module (tabs Vaults to System). Each
+value is checked as you type, and **Save** only works for a value that passes: a folder that
+exists, a number in range, Ollama on this computer, and so on. Each setting is labelled:
+
+- **Applies now**: creativity, keep-loaded time, approval wait, spoken language, spelling hint
+  and wake word take effect the moment you save.
+- **Applies after a restart**: everything else. A bar at the top says how many saved changes are
+  waiting, with **Restart Vulcan now**: Vulcan stops and starts again in the same window (or in
+  the background, with the tray icon), and the HUD reconnects by itself, or moves to the new port
+  if you changed it.
+- Where the value comes from: **Default**, **From VULCAN_...** (an environment variable), or
+  **Saved here**. A value saved in the HUD wins over the environment variable; **Reset** removes
+  it again.
+
+They're saved in `<workspace>\settings.json` and checked again at every start: one that no longer
+passes (say, a folder you deleted) is skipped and Settings shows why. To undo every HUD setting,
+delete that file. The workspace folder, the database and the search index can only be moved with
+environment variables (below).
+
+### Environment variables
+
+Vulcan also reads its settings from environment variables that start with `VULCAN_`. Set them in the
 PowerShell window before starting the server (they last until you close it):
 
 ```powershell
@@ -893,6 +938,8 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_VOICE_WAKE_MODEL` | `hey_jarvis_v0.1` | For the `openwakeword` engine: the wake word model, or the path to your own `.onnx` model. |
 | `VULCAN_VOICE_WAKE_THRESHOLD` | `0.5` | For the `openwakeword` engine: how sure (0 to 1) it must be that it heard the wake word. Raise it if it wakes by mistake. |
 | `VULCAN_VOICE_WAKE_VERIFIER` | (empty) | For the `openwakeword` engine: the `.pkl` verifier made by `python -m vulcan.wake_verifier` from recordings of your voice. |
+| `VULCAN_APPROVALS_TIMEOUT_SECONDS` | `60` | How long an approval pop-up waits before the action is denied (15 to 300 in Settings). |
+| `VULCAN_SETTINGS_FILE` | `<workspace>\settings.json` | Where the HUD saves its settings. |
 
 Paths starting with `./` are relative to the repository folder, wherever you start Vulcan from.
 

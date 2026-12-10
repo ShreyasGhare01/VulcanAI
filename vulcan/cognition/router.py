@@ -75,6 +75,7 @@ class CognitiveRouter:
         event_bus: IEventBus,
         memory_manager: Any = None,
         disable_thinking: bool = True,
+        temperature: float = 0.7,
         tools: Callable[[], list[ITool]] | None = None,
         workflows: WorkflowCoordinator | None = None,
         personas: dict[str, AgentPersona] | None = None,
@@ -88,6 +89,8 @@ class CognitiveRouter:
         self.event_bus = event_bus
         self.memory_manager = memory_manager
         self.disable_thinking = disable_thinking
+        # For chat replies; the Settings module can change it while Vulcan runs.
+        self.temperature = temperature
         # The tools the model may pick right now (those of enabled skills). None offers none.
         self.tools = tools
         # Runs the workflows that "plan: <goal>" creates. None: planning isn't available.
@@ -485,7 +488,7 @@ class CognitiveRouter:
             model=turn.session.active_model,
             system_prompt=turn.system_instructions,
             messages=formatted_messages,
-            temperature=0.7,
+            temperature=self.temperature,
             think=False if self.disable_thinking else None,
             # No tools when answering a tool's output: one tool per message.
             tools=None if turn.model_prompt is not None else self._offer_tools(turn) or None,

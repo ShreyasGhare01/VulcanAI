@@ -53,8 +53,16 @@ memory extraction for the last reply finish before exiting.
 | `POST /voice/wake` | Body: `{"enabled": bool}`. Switches the wake word on or off and saves the choice in `<workspace>/voice_settings.json`. Returns `{"wake_enabled": bool}`; 503 if the wake word engine's package (faster-whisper, or openwakeword) isn't installed. |
 | `WS /voice/wake` | While the wake word is on: binary messages of 16 kHz mono 16-bit PCM in (the HUD sends 80 ms at a time); `{"type": "ready"}` once the model is loaded and `{"type": "wake", "score": float}` each time the phrase is heard, out. Closed with 1008 while the wake word is off. |
 
-The `/hud/*` endpoints only read (code: `vulcan/bridge/hud_routes.py`): nothing in them changes
-anything, runs a tool or calls the model. They need the access cookie (401 without it) and refuse
+| `GET /hud/settings` | The Settings module: `{"settings": [{"key", "group", "label", "help", "kind", "live", "choices", "min", "max", "optional", "value", "running", "base", "source": "default" \| "env" \| "hud", "env", "env_set", "pending", "problem"}], "file", "restart_available", "restart_pending", "next_port"}`. `value` is what the next start uses, `running` what's in use now; folder lists are lists. |
+| `POST /hud/settings` | Body (JSON): `{"changes": {key: value or null}, "dry_run": bool}`. `null` removes the saved value (back to the environment variable or default). Checked by `vulcan/config/settings.py`: 422 `{"errors": {key: message}}` and nothing saved if any change fails; 400 for an unknown key or a bad body. Otherwise saved to `<workspace>/settings.json`, live settings applied, a Life Log entry written, and the new `GET /hud/settings` returned (`{"ok": true}` for a dry run, which saves nothing). |
+| `GET /hud/models` | `{"models": [str]}`: the models Ollama has installed (empty when it's offline). |
+| `GET /hud/startup`, `POST /hud/startup` | `{"supported": bool, "installed": bool}`: whether Vulcan starts with Windows. POST `{"enabled": bool}` installs or removes `Vulcan.cmd` in the Startup folder (`vulcan/startup.py`); 409 off Windows. |
+| `POST /hud/restart` | Body `{}`. Stops the server so `python -m vulcan.server` builds Vulcan again in the same process with the saved settings; returns `{"restarting": true, "port": int}` (the port it will listen on). 409 when the bridge wasn't started by `python -m vulcan.server`. |
+
+The `/hud/*` endpoints other than the Settings ones only read (code: `vulcan/bridge/hud_routes.py`):
+nothing in them changes anything, runs a tool or calls the model. The Settings endpoints
+(`vulcan/bridge/settings_routes.py`) change only what's listed above, and a POST must also be sent
+as `application/json` (415 otherwise). They need the access cookie (401 without it) and refuse
 a request whose `Origin` isn't local (403). `cpu_percent` is measured since the previous call (the
 HUD reads `/hud/system` every 5 s only while System Monitor > Resources is open).
 

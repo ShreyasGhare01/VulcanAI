@@ -40,36 +40,64 @@ def main(argv: list[str] | None = None) -> None:
         log = open(workspace / LOG_FILE, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stderr = log
 
-    core = build_core(warm_up=True)
-    # The app shuts the core down during its own shutdown, so memory extraction finishes even
-    # when the server is stopped with Ctrl+Break.
-    app = create_app(core, shut_down_core=True)
-    url = startup_url(core)
-    # Loopback only: the bridge is never reachable from other machines.
-    server = uvicorn.Server(
-        uvicorn.Config(
-            app,
-            host=BIND_HOST,
-            port=core.config.bridge.port,
-            log_level="warning" if background else "info",
-        )
-    )
+    # The Settings module's Restart button stops the server and sets this; the loop then builds
+    # Vulcan again in this same process, with the settings saved since it started.
+    restart = threading.Event()
     tray = None
-    if background:
-        print("Vulcan is running. Open the HUD with: python -m vulcan.startup open", flush=True)
-        # "Quit Vulcan" in the tray stops the server the way Ctrl+C would.
-        tray = start_tray(url, lambda: setattr(server, "should_exit", True))
-    else:
-        print(f"Vulcan HUD: {url}", flush=True)
-        print("(This link signs your browser in. Keep it private.)", flush=True)
-        # Open the HUD once the server has had a moment to start.
-        threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+    current_url = {"url": ""}
+    first = True
     try:
-        server.run()
+        while True:
+            restart.clear()
+            core = build_core(warm_up=True)
+            holder: dict[str, uvicorn.Server] = {}
+
+            def ask_restart() -> None:
+                restart.set()
+                holder["server"].should_exit = True
+
+            # The app shuts the core down during its own shutdown, so memory extraction
+            # finishes even when the server is stopped with Ctrl+Break.
+            app = create_app(core, shut_down_core=True, restart=ask_restart)
+            url = startup_url(core)
+            current_url["url"] = url
+            # Loopback only: the bridge is never reachable from other machines.
+            server = holder["server"] = uvicorn.Server(
+                uvicorn.Config(
+                    app,
+                    host=BIND_HOST,
+                    port=core.config.bridge.port,
+                    log_level="warning" if background else "info",
+                )
+            )
+            if first and background:
+                print(
+                    "Vulcan is running. Open the HUD with: python -m vulcan.startup open",
+                    flush=True,
+                )
+                # "Quit Vulcan" in the tray stops the server the way Ctrl+C would.
+                tray = start_tray(
+                    lambda: current_url["url"],
+                    lambda: setattr(holder["server"], "should_exit", True),
+                )
+            elif first:
+                print(f"Vulcan HUD: {url}", flush=True)
+                print("(This link signs your browser in. Keep it private.)", flush=True)
+                # Open the HUD once the server has had a moment to start.
+                threading.Timer(1.5, webbrowser.open, args=(url,)).start()
+            else:
+                # The open HUD reconnects by itself.
+                print(f"Vulcan restarted with the saved settings. HUD: {url}", flush=True)
+            first = False
+            try:
+                server.run()
+            finally:
+                core.shutdown()  # For when the server never started (e.g. port in use).
+            if not restart.is_set():
+                break
     finally:
         if tray is not None:
             tray.stop()
-        core.shutdown()  # For when the server never started (e.g. port in use). Idempotent.
 
 
 if __name__ == "__main__":

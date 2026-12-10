@@ -18,7 +18,7 @@ const TABS = {
   capabilities: [["approvals", "Approval center"]],
   monitor: [["model", "Model monitor"], ["resources", "Resources"], ["diagnostics", "Diagnostics"]],
   agents: [["delegation", "Delegation"], ["reflection", "Reflection & lessons"]],
-  settings: [["appearance", "Appearance"], ["dashboard", "Dashboard widgets"], ["ai", "AI configuration"], ["about", "About & shortcuts"]],
+  settings: [["appearance", "Appearance"], ["dashboard", "Dashboard widgets"], ["vaults", "Obsidian vaults"], ["model", "Model settings"], ["voice", "Voice settings"], ["wake", "Wake word settings"], ["safety", "Safety and startup"], ["folders", "Watched folders and git repos"], ["system", "System settings"], ["about", "About & shortcuts"]],
 };
 
 bus.on("conversations", (a) => {

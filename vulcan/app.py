@@ -30,12 +30,14 @@ from vulcan.cognition.router import CognitiveRouter
 from vulcan.cognition.session import SessionManager
 from vulcan.cognition.workflows import AgentAsker, WorkflowCoordinator
 from vulcan.config import VulcanConfig
+from vulcan.config.settings import vault_conflict
 from vulcan.core.approvals import ApprovalBroker
 from vulcan.core.bootstrap import Bootstrapper
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.command_handlers import SystemCommandHandler
 from vulcan.core.container import IServiceContainer
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.exceptions import ConfigurationError
 from vulcan.core.permissions import PermissionGate
 from vulcan.core.registry import ICapabilityRegistry
 from vulcan.core.skills_loader import SkillLoader
@@ -162,6 +164,11 @@ def build_core(
 
     # 2. Extract configuration, buses, and registries
     config = container.resolve(VulcanConfig)
+    # Vulcan writes in its own vault: never when that is the user's read-only vault, inside it
+    # or around it, whichever way the paths were set.
+    conflict = vault_conflict(config)
+    if conflict is not None:
+        raise ConfigurationError(conflict)
     event_bus = container.resolve(IEventBus)
     command_bus = container.resolve(ICommandBus)
     registry = container.resolve(ICapabilityRegistry)
@@ -271,6 +278,7 @@ def build_core(
         event_bus=event_bus,
         memory_manager=memory_manager,
         disable_thinking=config.model.disable_thinking,
+        temperature=config.model.temperature,
         # The model may pick tools of enabled skills; running one still goes through the gate.
         tools=lambda: [t for t in tool_list if permissions.check(t.name) is None],
         workflows=workflows,
@@ -324,7 +332,7 @@ def build_core(
     router.run_in_background(memory_manager.council.process_pending_queue)
 
     # Setup core system command handlers
-    approvals = ApprovalBroker()
+    approvals = ApprovalBroker(timeout_seconds=config.approvals.timeout_seconds)
     command_handler = SystemCommandHandler(
         command_bus, event_bus, permissions, tools, approver=approvals.request
     )

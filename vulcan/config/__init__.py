@@ -197,6 +197,17 @@ class VoiceConfig:
         self.wake_verifier: str = ""
 
 
+class ApprovalsConfig:
+    """Approval pop-ups (vulcan/core/approvals.py).
+
+    timeout_seconds: how long an approval request waits for an answer before it is denied
+    (VULCAN_APPROVALS_TIMEOUT_SECONDS). Running out of time always means "deny".
+    """
+
+    def __init__(self) -> None:
+        self.timeout_seconds: float = 60.0
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -214,17 +225,25 @@ class VulcanConfig:
         self.git = GitConfig()
         self.voice = VoiceConfig()
         self.watch = WatchConfig()
+        self.approvals = ApprovalsConfig()
+        # Settings saved from the HUD that were skipped at load, by key, with the reason.
+        self.settings_problems: dict[str, str] = {}
 
 
 def load_config(
-    config_dict: dict[str, Any] | None = None, config_filepath: str | None = None
+    config_dict: dict[str, Any] | None = None,
+    config_filepath: str | None = None,
+    saved_settings: bool = True,
 ) -> VulcanConfig:
     """Loads configuration by resolving priorities:
 
     1. Defaults
     2. Configuration File (JSON/YAML/etc. - loaded here via dict)
-    3. Environment Variables (prefixed with VULCAN_)
-    4. Runtime overrides (via config_dict parameter)
+    3. Runtime overrides (via config_dict parameter)
+    4. Environment Variables (prefixed with VULCAN_)
+    5. Settings saved from the HUD's Settings module (<workspace>/settings.json), unless
+       saved_settings is False. Each is checked again here; one that no longer passes is
+       skipped (see vulcan/config/settings.py).
     """
     config = VulcanConfig()
 
@@ -277,6 +296,10 @@ def load_config(
                             setattr(target, field, env_val)
 
     _place_data(config)
+    if saved_settings:
+        from vulcan.config.settings import apply_saved_settings
+
+        apply_saved_settings(config)
     return config
 
 

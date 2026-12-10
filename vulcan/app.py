@@ -1,9 +1,11 @@
 """Core composition shared by every front end (the PySide6 app and the bridge server)."""
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from vulcan.agents.framework import SkillContext
 from vulcan.agents.personas import load_personas
@@ -93,6 +95,27 @@ class Core:
             self.life_log_worker.shutdown(wait=True)  # Entries from the last memory work.
 
 
+CHAT_SETTINGS_FILE = "chat_settings.json"
+
+
+def load_chat_settings(workspace_dir: str) -> dict[str, Any]:
+    """The HUD's chat settings saved in the workspace. summary_when_idle defaults to on."""
+    settings: dict[str, Any] = {"summary_when_idle": True}
+    try:
+        saved = json.loads((Path(workspace_dir) / CHAT_SETTINGS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return settings
+    if isinstance(saved, dict) and isinstance(saved.get("summary_when_idle"), bool):
+        settings["summary_when_idle"] = saved["summary_when_idle"]
+    return settings
+
+
+def save_chat_settings(workspace_dir: str, settings: dict[str, Any]) -> None:
+    path = Path(workspace_dir) / CHAT_SETTINGS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
 def _open_knowledge_vault(
     config: VulcanConfig, chroma_service: IChromaService
 ) -> KnowledgeVault | None:
@@ -171,6 +194,7 @@ def build_core(
         config.chroma.persist_directory,
         os.path.join(config.app.workspace_dir, "toolbox.json"),
         os.path.join(config.app.workspace_dir, "bridge_token"),
+        os.path.join(config.app.workspace_dir, CHAT_SETTINGS_FILE),
         # Lessons agents are given (Phase 8 reflection), and its temp file while saving.
         os.path.join(config.app.workspace_dir, NOTES_FILE),
         os.path.join(config.app.workspace_dir, Path(NOTES_FILE).with_suffix(".tmp").name),
@@ -254,6 +278,7 @@ def build_core(
     )
     # A turn that crashed before finishing must not stop agents for good: wait at most 5 min.
     asker.wait_for_chat = lambda: router.idle.wait(timeout=300)
+    router.summary_when_idle = load_chat_settings(config.app.workspace_dir)["summary_when_idle"]
     if isinstance(inference_provider, OllamaProvider):
         # Memory work stops for a reply instead of holding it up (Ollama runs one at a time).
         inference_provider.chat_waiting = lambda: not router.idle.is_set()
@@ -294,7 +319,7 @@ def build_core(
 
     if warm_up:
         # First, so the first reply is quick: the model reads the system prompt now.
-        router.run_in_background(router.warm_up)
+        router.run_in_background(router.warm_up, "Getting ready")
     # Drain the offline memory queue in the background so startup isn't blocked by model calls.
     router.run_in_background(memory_manager.council.process_pending_queue)
 

@@ -159,8 +159,10 @@ background (a few seconds), so the first reply starts in under a second. On that
 chat replies take 2 to 5 seconds in all, a long, detailed answer about 35 seconds, and
 `read my screen` about 45. Everyday answers are kept to a few sentences; ask for detail to get
 more. Saving memories runs after the reply and stops whenever you send a message, so a reply
-waits for it at most a few seconds (about 10 s in all at worst, once every 10 messages, when the
-conversation summary is being made).
+waits for it at most a few seconds; the HUD says what it's waiting for ("Saving a memory"). The
+conversation summary (every 10 messages) waits until you've paused for a minute, so it doesn't
+hold up a reply; you can change that in **Settings > Chat summary** (see
+[Conversation summary](#what-vulcan-remembers)).
 Vulcan asks Ollama to keep the model loaded for an hour after each message (Ollama's own default
 is 5 minutes). Without that, a question after a short break took 70 to 100 seconds, because the
 model had to load and read the whole prompt again. To change it, set
@@ -350,9 +352,17 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
 - **Dashboard**: show, hide and reorder Overview's widgets.
 - **AI**, **Voice**, **Workspace**: how Vulcan is configured, read-only. Change these with the
   settings in [Settings](#16-settings) and restart.
+- **Speech**: **Start speaking sooner** reads a reply aloud from its first five words instead of
+  its first full sentence (about 1 to 2 seconds sooner on the development PC). Off by default:
+  the first words are spoken before the model has finished its first sentence.
+- **Chat summary**: when the conversation summary is made. **When I pause** (the default) waits
+  until chat has been quiet for a minute, so a message never waits for it. **Right after a reply**
+  makes it as soon as it's due; a message sent while it's being made waits 3 to 4 seconds, and the
+  HUD shows (and, with Voice on, says) "Reading chat history". Either way every reply sees the
+  latest messages themselves. Saved for the workspace, not just this browser.
 - **About**: versions and the keyboard shortcuts.
 
-These choices are saved in this browser only. Nothing here changes a permission.
+These choices are saved in this browser only, except Chat summary. Nothing here changes a permission.
 
 ### Command palette
 
@@ -498,7 +508,9 @@ A new skill starts off like the rest. Look at `vulcan/skills/git/` for a small e
   `plan: ...`, `read my screen` and the rest) are saved in the chat history but not sent to
   memory.
 - **Conversation summary.** Every 10 saved exchanges, Vulcan folds them into a short running
-  summary that goes into every prompt. The latest few exchanges may not be in it yet. A new
+  summary that goes into every prompt. The latest few exchanges may not be in it yet, but the
+  model sees them anyway, as recent chat. By default the summary is made once you've paused for
+  a minute; **Settings > Chat summary** can make it right after the reply instead. A new
   summary is used from the next conversation on (or right away if there was none), because
   changing the prompt mid-conversation makes the model reread the whole chat.
 - **Memory retry.** If extraction fails (Ollama busy or down), the turn is retried later, up to 3
@@ -590,7 +602,8 @@ The final text usually arrives a little over a second after you stop talking.
 ### Hearing replies (Voice)
 
 Click **Voice** to have replies read aloud. Speech starts after the first sentence is ready, not
-after the whole reply. To stop it, start talking (it stops straight away), or press **Esc**.
+after the whole reply (or after the first five words, with **Settings > Speech > Start speaking
+sooner**). To stop it, start talking (it stops straight away), or press **Esc**.
 
 Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
 can still mishear itself.
@@ -913,6 +926,7 @@ With the default settings:
 | `vulcan\workspace\vulcan.db` | Memories, chat history, conversation summary, Life Log. |
 | `vulcan\workspace\chroma\` | The search index for memories and your vault. |
 | `vulcan\workspace\toolbox.json` | Which skills are on, and "Let Vulcan pick tools". |
+| `vulcan\workspace\chat_settings.json` | When the conversation summary is made (Settings > Chat summary). |
 | `vulcan\workspace\bridge_token` | The HUD sign-in token. Delete it to sign out every browser; a new one is made at the next start. |
 | `vulcan\workspace\voice_settings.json` | Whether the wake word is on. |
 | `vulcan\workspace\voices\` | Piper and wake word models. |
@@ -961,6 +975,12 @@ online once it's back; you don't need to restart Vulcan.
 show `qwen3:4b-instruct-2507-q4_K_M`, and `VULCAN_MODEL_DEFAULT_MODEL` should be unset or name an
 instruct build. The plain `qwen3:4b` is a thinking model and is far too slow on a CPU. Also close
 other heavy programs; the first reply after starting Ollama includes loading the model.
+
+**Can Ollama use my laptop's built-in graphics?** Intel and AMD built-in graphics can run the
+model through Vulkan if you set `OLLAMA_IGPU_ENABLE=1` (for Ollama, not Vulcan) and restart Ollama.
+On the development PC (Intel UHD graphics) that read prompts 2 to 2.5 times faster but wrote
+replies up to 20% slower, and it crashed once on a long prompt, so Vulcan's numbers above are on the
+CPU. Ollama runs the model with a 4,096-token context; Vulcan keeps its prompts well inside that.
 
 **Replies end in "Ollama stream returned status code 404".** Ollama is running but doesn't have
 the model Vulcan asked for. Pull it (`ollama pull qwen3:4b-instruct-2507-q4_K_M`), or fix

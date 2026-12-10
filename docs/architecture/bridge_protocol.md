@@ -107,6 +107,15 @@ All messages are JSON objects with a `type`.
   Handled right away, and only from clients that passed the Origin check.
 
 ```json
+{"type": "chat_settings", "id": "cs-1", "summary_when_idle": true}
+```
+
+- Chooses when the rolling conversation summary is updated: `true` (the default) waits until chat
+  has been quiet for 60 seconds, so a new message doesn't wait behind it; `false` updates it right
+  after the reply that makes it due. Saved in `<workspace>/chat_settings.json`. Answered with a fresh
+  `toolbox` message (its `summary_when_idle` field), or an `error` for a non-boolean `summary_when_idle`. Handled right away.
+
+```json
 {"type": "claude_handoff", "id": "h1", "text": "Help me plan my thesis", "include_chat": true}
 ```
 
@@ -170,7 +179,7 @@ All messages are JSON objects with a `type`.
 |---|---|
 | `{"type": "status", "ollama_online": true, "model": "...", "pending_memory": 0, ...}` | Once, right after the connection is accepted. Same fields as `GET /status`. |
 | `{"type": "history", "turns": [{"user": "...", "assistant": "...", "timestamp": 1765000000.0}]}` | Once, right after `status`. The latest 50 saved exchanges across all sessions, oldest first (`timestamp` is Unix seconds). Empty on a fresh install. |
-| `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}], "auto_tools": false}` | Once, right after `history`, and in answer to each `skill_toggle` and `auto_tools`. Every discovered skill, its declared permissions and whether it's enabled, and whether "Let Vulcan pick tools" is on. |
+| `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}], "auto_tools": false, "summary_when_idle": true}` | Once, right after `history`, and in answer to each `skill_toggle`, `auto_tools` and `chat_settings`. Every discovered skill, its declared permissions and whether it's enabled, whether "Let Vulcan pick tools" is on, and whether the conversation summary waits for a pause. |
 | `{"type": "workflows", "workflows": [{"id": "3f2c9a1b7e4d", "goal": "...", "status": "running", "created_at": 1765000000.0, "updated_at": 1765000005.0, "log": [{"t": 1765000000.0, "message": "Planned 3 steps."}], "steps": [{"step_id": "s1", "title": "Find the Markdown files", "capability": "filesystem.find", "arguments": {"pattern": "*.md"}, "depends_on": [], "status": "done", "output": "a.md", "error": null, "hint": null, "attempts": 1, "started_at": 1765000001.0, "finished_at": 1765000001.2}]}]}` | Once, right after `toolbox`, and to every client after any change to a workflow. The latest 10 workflows, newest first. Workflow `status` is `running`, `paused`, `failed` (waiting on a failed step: retry, skip or abort), `done` or `aborted`; step `status` is `pending`, `running`, `review` (an agent wrote `output`; waiting for approve or reject), `done`, `failed` or `skipped`, and `agent` names the agent of a "delegate:" step (or is null). A `claude.handoff` step's `output` is the prompt for the user to paste into Claude while it's in `review`, and Claude's answer once approved. `repair_to`, `repairs_left` and `feedback` are the self-repair state of a "develop:" step. Workflow `status` is also `review` while a step waits for review. `hint` is a suggested fix for a failed step. Workflows are started with a `user_message` "plan: <goal>". |
 | `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "chosen_by_model": false, "timeout_s": 60, "expires_at": 1765000060.0}` | A capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `chosen_by_model` is true when the model picked the tool rather than the user's own words; `expires_at` is Unix seconds. |
 | `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
@@ -178,6 +187,7 @@ All messages are JSON objects with a `type`.
 | `{"type": "reflection", "id": "refl-1", "generated_at": 1765000000.0, "looked_at": {"life_log": 120, "workflows": 4, "memories": 30}, "findings": [{"kind": "refused", "text": "...", "count": 3}], "proposals": [{"id": "9b1c0e2f4a6d", "kind": "persona_note", "title": "...", "why": "...", "persona": "coder", "note": "...", "keep": null, "archive": []}], "notes": {"coder": ["..."]}}` | In answer to `reflect` and `reflection_action`. Finding `kind` is `refused`, `circular`, `repairs` or `memory`; proposal `kind` is `persona_note` (a lesson for `persona`) or `archive_memories` (keep `keep`, archive the memories in `archive`). `notes` are the lessons agents are given now. |
 | `{"type": "conversation_started", "id": "conv-1", "session_id": "..."}` | In answer to `new_conversation`, once the new session is active. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
+| `{"type": "reply_status", "id": "42", "text": "Reading chat history"}` | Right after `reply_start`, only when the reply first waits for background model work to stop (`Reading chat history` for the summary, `Saving a memory`, `Getting ready` for the start-up warm-up). The HUD shows it and, with voice on, says it. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
 | `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |
 | `{"type": "error", "id": "42", "message": "..."}` | The reply failed (e.g. Ollama went away mid-reply). No `reply_end` follows. Tokens already sent stay valid but the reply is incomplete. |

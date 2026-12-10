@@ -816,3 +816,22 @@ def test_mute_commands_are_recognised() -> None:
         timeout=30,
     ).stdout
     assert dict(zip(said, json.loads(out), strict=True)) == said
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_speaking_sooner_cuts_the_first_chunk_after_a_few_words() -> None:
+    script = (
+        "global.window = {}; global.performance = { now: () => 0 };"
+        f"require({json.dumps(str(VOICE_JS))});"
+        "const { sentenceEnd } = window.VulcanVoice._internals;"
+        "const t = 'Pune is usually pleasant and dry in December';"
+        "process.stdout.write(JSON.stringify(["
+        "sentenceEnd(t, true, false), sentenceEnd(t, true, true), sentenceEnd(t, false, true),"
+        "sentenceEnd('Yes. And then', true, true), sentenceEnd('Only four words here', true, true)]));"
+    )
+    out = subprocess.run(
+        ["node", "-e", script], capture_output=True, text=True, check=True, timeout=30
+    ).stdout
+    # Off: wait for the sentence. On: the first five words, only for a reply's first chunk,
+    # and a finished sentence still wins.
+    assert json.loads(out) == [0, len("Pune is usually pleasant and "), 0, len("Yes."), 0]

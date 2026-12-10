@@ -143,6 +143,8 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         # up for up to a minute; it raises ModelInterrupted and is tried again later.
         self.chat_waiting: Callable[[], bool] | None = None
         self._background_response: httpx.Response | None = None
+        # True while a background request is with Ollama (a reply now would wait for it to stop).
+        self.background_running = False
 
     def _client(self) -> httpx.Client:
         """One client for every request: making one costs about 0.4 s on Windows (it loads the
@@ -403,6 +405,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         calls: list[ToolCall] = []
         last: InferenceStreamChunk | None = None
         chunks = self.stream(request)
+        self.background_running = True
         try:
             for chunk in chunks:
                 if interrupted.is_set():
@@ -417,6 +420,7 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         finally:
             done.set()
             chunks.close()  # type: ignore[attr-defined]
+            self.background_running = False
         # A closed stream just ends, so its text so far would look like a whole answer.
         if interrupted.is_set():
             raise ModelInterrupted("Stopped for a chat reply.")

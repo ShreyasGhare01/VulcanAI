@@ -730,3 +730,41 @@ def test_startup_url_carries_the_workspace_token(bridge: tuple[Core, TestClient]
     assert startup_url(core) == f"http://127.0.0.1:{core.config.bridge.port}/?token={token}"
     client = TestClient(create_app(core), base_url="http://localhost")
     assert client.get("/?" + urlsplit(startup_url(core)).query).status_code == 200
+
+
+def test_chat_settings_switch_the_summary_wait_and_are_saved(
+    bridge: tuple[Core, TestClient],
+) -> None:
+    core, client = bridge
+    with client.websocket_connect(WS_URL) as ws:
+        ws.receive_json()  # status
+        ws.receive_json()  # history
+        assert ws.receive_json()["summary_when_idle"] is True  # toolbox: waits by default
+        ws.receive_json()  # workflows
+        ws.send_json({"type": "chat_settings", "id": "c1", "summary_when_idle": False})
+        toolbox = ws.receive_json()
+        assert toolbox["type"] == "toolbox" and toolbox["summary_when_idle"] is False
+        assert core.router.summary_when_idle is False
+        ws.send_json({"type": "chat_settings", "id": "c2", "summary_when_idle": "no"})
+        error = ws.receive_json()
+        assert error["type"] == "error" and error["id"] == "c2"
+    saved = (Path(core.config.app.workspace_dir) / "chat_settings.json").read_text("utf-8")
+    assert '"summary_when_idle": false' in saved
+
+
+def test_a_reply_waiting_on_background_work_says_so(
+    bridge: tuple[Core, TestClient], fake: FakeInference
+) -> None:
+    core, client = bridge
+    core.wait_for_background_tasks(timeout=10)
+    fake.background_running = True  # type: ignore[attr-defined]
+    core.router.background_label = "Reading chat history"
+    with client.websocket_connect(WS_URL) as ws:
+        for _ in range(4):
+            ws.receive_json()  # status, history, toolbox, workflows
+        _send(ws, "m1", "Hello")
+        received = _read_until(ws, "reply_end", "m1")
+    assert received[:2] == [
+        {"type": "reply_start", "id": "m1"},
+        {"type": "reply_status", "id": "m1", "text": "Reading chat history"},
+    ]

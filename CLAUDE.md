@@ -48,7 +48,7 @@ Run the tests and ruff before saying a change is done.
 - **The hardware is CPU only** (no NVIDIA GPU). Every model call costs seconds.
   - Make one model call per user message.
   - Stream responses.
-  - Run memory extraction in the background after the reply. Background model calls pass `metadata={"background": True}`, so `OllamaProvider` stops them (`ModelInterrupted`) when a reply is waiting; the router runs them again afterwards.
+  - Run memory extraction in the background after the reply. Background model calls pass `metadata={"background": True}`, so `OllamaProvider` stops them (`ModelInterrupted`) when a reply is waiting; the router runs them again afterwards. The conversation summary waits for a 60 s pause in chat by default (`<workspace>/chat_settings.json`, HUD Settings > Chat summary).
   - Keep the system prompt the same from message to message (per-message context goes with the user's message): Ollama only reuses its work on an unchanged prompt start.
   - Turn Qwen3's thinking mode off for chat.
 - **Never hard-code a model name.** Read it from `VulcanConfig`.

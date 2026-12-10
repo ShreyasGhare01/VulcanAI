@@ -50,6 +50,11 @@ SELF_WORDS = re.compile(
 )
 # How many times background model work gives way to a chat reply before it's dropped.
 MAX_INTERRUPTIONS = 20
+# With summary_when_idle, the conversation summary waits for a pause this long after a reply.
+SUMMARY_QUIET_SECONDS = 60.0
+# Shown in the HUD when a reply has to wait for background work to stop.
+SUMMARY_LABEL = "Reading chat history"
+MEMORY_LABEL = "Saving a memory"
 
 
 def may_state_facts(user_input: str) -> bool:
@@ -121,6 +126,13 @@ class CognitiveRouter:
         # One worker keeps memory writes in order.
         self._memory_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="memory")
         self._memory_tasks: list[Future[Any]] = []
+        # What the background work running now is doing, for the HUD ("Reading chat history").
+        self.background_label: str | None = None
+        # True: the conversation summary is made once the user has paused for
+        # SUMMARY_QUIET_SECONDS, so it never makes a reply wait (HUD Settings, saved in
+        # <workspace>/chat_settings.json). False: right after the reply that made it due.
+        self.summary_when_idle = False
+        self._summary_timer: threading.Timer | None = None
 
     def _transition_state(
         self, state: CognitiveState, session_id: str, correlation_id: str
@@ -606,7 +618,7 @@ class CognitiveRouter:
             # Then, every few turns, fold the latest turns into the conversation summary.
             summarizer = getattr(self.memory_manager, "summarizer", None)
             if summarizer is not None:
-                self.run_in_background(summarizer.summarize_if_due)
+                self._queue_summary(summarizer.summarize_if_due)
 
         # Transition: COMPLETED
         self._transition_state(CognitiveState.COMPLETED, session_id, correlation_id)
@@ -647,28 +659,60 @@ class CognitiveRouter:
         except Exception as e:
             self.logger.error(f"Memory Council processing failed: {e}")
 
-    def _when_chat_idle(self, fn: Callable[[], Any]) -> Any:
+    def _when_chat_idle(self, fn: Callable[[], Any], label: str = MEMORY_LABEL) -> Any:
         """Runs background model work while no reply is being made. When a message comes in
-        meanwhile, the model call stops (ModelInterrupted) and fn runs again after the reply."""
+        meanwhile, the model call stops (ModelInterrupted) and fn runs again after the reply.
+        label says what it's doing, for a reply that has to wait for it to stop."""
         for _ in range(MAX_INTERRUPTIONS):
             self.idle.wait()
+            self.background_label = label
             try:
                 return fn()
             except ModelInterrupted:
                 self.logger.info("Background model work gave way to a reply; trying again.")
+            finally:
+                self.background_label = None
         self.logger.warning("Background model work kept giving way to replies; dropped.")
         return None
 
-    def run_in_background(self, fn: Any) -> None:
+    def run_in_background(self, fn: Any, label: str = MEMORY_LABEL) -> None:
         """Runs fn on the memory worker, after any memory work already queued."""
 
         def guarded() -> None:
             try:
-                self._when_chat_idle(fn)
+                self._when_chat_idle(fn, label)
             except Exception as e:
                 self.logger.error(f"Background memory task failed: {e}")
 
         self._memory_tasks.append(self._memory_executor.submit(guarded))
+
+    def _queue_summary(self, summarize: Callable[[], Any]) -> None:
+        """Queues the conversation summary check: now, or with summary_when_idle once the user
+        has paused for SUMMARY_QUIET_SECONDS (each new reply starts the wait again)."""
+        if self._summary_timer is not None:
+            self._summary_timer.cancel()
+            self._summary_timer = None
+        if not self.summary_when_idle:
+            self.run_in_background(summarize, SUMMARY_LABEL)
+            return
+
+        def when_quiet() -> None:
+            try:
+                self.run_in_background(summarize, SUMMARY_LABEL)
+            except RuntimeError:  # shut down meanwhile: it's still due next time
+                pass
+
+        timer = threading.Timer(SUMMARY_QUIET_SECONDS, when_quiet)
+        timer.daemon = True
+        timer.start()
+        self._summary_timer = timer
+
+    def waiting_on(self) -> str | None:
+        """What a reply starting now has to wait for (a background model call that is being
+        stopped), or None when the model is free."""
+        if getattr(self.inference_provider, "background_running", False):
+            return self.background_label
+        return None
 
     def warm_up(self) -> None:
         """Has Ollama load the model and read the system prompt (and tool list) now, so the
@@ -697,5 +741,8 @@ class CognitiveRouter:
         self._memory_tasks = [t for t in self._memory_tasks if not t.done()]
 
     def shutdown(self) -> None:
-        """Finishes pending memory work and stops the background worker."""
+        """Finishes pending memory work and stops the background worker. A summary still
+        waiting for a pause is left for next time (it's still due then)."""
+        if self._summary_timer is not None:
+            self._summary_timer.cancel()
         self._memory_executor.shutdown(wait=True)

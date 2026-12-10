@@ -4,14 +4,17 @@ system prompt at startup, and prompts stay the same where Ollama can reuse its w
 import threading
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.fakes import FakeInference
 from tests.test_streaming import RecordingMemory, _router
+from vulcan.app import load_chat_settings, save_chat_settings
+from vulcan.cognition import router as router_module
 from vulcan.cognition.context import ConversationSummaryProvider
-from vulcan.cognition.router import may_state_facts
+from vulcan.cognition.router import SUMMARY_LABEL, may_state_facts
 from vulcan.config import ModelConfig
 from vulcan.core.exceptions import ModelInterrupted
 from vulcan.core.models import AskModel
@@ -151,3 +154,68 @@ def test_screen_answers_have_a_length_limit() -> None:
     result: Any = tool.execute({})
     assert isinstance(result, AskModel)
     assert result.max_tokens == MAX_ANSWER_TOKENS
+
+
+# --- the conversation summary waits for a pause (HUD Settings > Chat summary) ---
+
+
+def test_the_summary_runs_right_after_the_reply_when_it_does_not_wait() -> None:
+    router = _router(FakeInference())
+    ran: list[str] = []
+    router.summary_when_idle = False
+    router._queue_summary(lambda: ran.append("summary"))
+    router.wait_for_background_tasks(timeout=5)
+    assert ran == ["summary"]
+
+
+def test_the_summary_waits_for_a_pause_and_a_new_reply_restarts_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(router_module, "SUMMARY_QUIET_SECONDS", 0.3)
+    router = _router(FakeInference())
+    router.summary_when_idle = True
+    ran: list[str] = []
+    router._queue_summary(lambda: ran.append("first"))
+    time.sleep(0.1)
+    router._queue_summary(lambda: ran.append("second"))  # another reply: wait again
+    time.sleep(0.15)
+    assert ran == []  # 0.25 s after the first reply, 0.15 s after the second
+    time.sleep(0.4)
+    router.wait_for_background_tasks(timeout=5)
+    assert ran == ["second"]
+    router.shutdown()
+
+
+def test_shutdown_cancels_a_summary_waiting_for_a_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(router_module, "SUMMARY_QUIET_SECONDS", 0.2)
+    router = _router(FakeInference())
+    router.summary_when_idle = True
+    ran: list[str] = []
+    router._queue_summary(lambda: ran.append("summary"))
+    router.shutdown()
+    time.sleep(0.4)
+    assert ran == []
+
+
+def test_a_reply_knows_what_background_work_it_waits_for() -> None:
+    inference = FakeInference()
+    router = _router(inference)
+    assert router.waiting_on() is None
+    seen: list[str | None] = []
+
+    def summary() -> None:
+        inference.background_running = True  # type: ignore[attr-defined]
+        seen.append(router.waiting_on())
+        inference.background_running = False  # type: ignore[attr-defined]
+
+    router._when_chat_idle(summary, SUMMARY_LABEL)
+    assert seen == ["Reading chat history"]
+    assert router.waiting_on() is None
+
+
+def test_chat_settings_default_to_waiting_and_are_saved(tmp_path: Path) -> None:
+    assert load_chat_settings(str(tmp_path)) == {"summary_when_idle": True}
+    save_chat_settings(str(tmp_path), {"summary_when_idle": False})
+    assert load_chat_settings(str(tmp_path)) == {"summary_when_idle": False}
+    (tmp_path / "chat_settings.json").write_text("not json", encoding="utf-8")
+    assert load_chat_settings(str(tmp_path)) == {"summary_when_idle": True}

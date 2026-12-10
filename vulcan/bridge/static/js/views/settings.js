@@ -1,9 +1,10 @@
 // 10 Settings: presentation preferences (saved in this browser only) and, read-only, how Vulcan
-// is configured. Nothing here changes a permission or a backend setting: the switches that do
-// (skills, "Let Vulcan pick tools", the wake word) stay where they were, with the backend
-// enforcing them.
+// is configured. Nothing here changes a permission: the switches that do (skills, "Let Vulcan
+// pick tools", the wake word) stay where they were, with the backend enforcing them. The one
+// backend setting here is when the chat summary is made (chat_settings, saved with Vulcan).
 
 import { $, bus, button, el, fillKv, prefs, store } from "../core.js";
+import { newId, send } from "../link.js";
 import { DEFAULT_WIDGETS, WIDGETS, widgetOrder } from "./overview.js";
 
 const ACCENTS = [
@@ -98,10 +99,30 @@ function drawVoicePrefs() {
     prefs.set("wakeChime", v === "on");
     volume.disabled = v !== "on";
   });
+  const summary = seg(
+    "summary-when-idle",
+    store.summaryWhenIdle === false ? "now" : "pause",
+    [["pause", "When I pause"], ["now", "Right after a reply"]],
+    (v) => send({ type: "chat_settings", id: newId("chat-settings-"), summary_when_idle: v === "pause" }),
+  );
+  const early = seg("speak-early", prefs.get("speakEarly") ? "on" : "off", [["on", "On"], ["off", "Off"]], (v) =>
+    prefs.set("speakEarly", v === "on"));
   $("set-voice-prefs").replaceChildren(
     el("h2", "", "Wake chime"),
     setting("Chime", "A short sound when Vulcan hears the wake word, so you know to start talking.", onOff),
     setting("Volume", "Saved in this browser. Let go of the slider to hear it.", volume),
+    el("h2", "", "Speech"),
+    setting(
+      "Start speaking sooner",
+      "Speak the first few words of a reply as soon as they arrive, instead of waiting for the first sentence. Quicker, but the first words can sound cut off.",
+      early,
+    ),
+    el("h2", "", "Chat summary"),
+    setting(
+      "Make it",
+      "Every 10 messages Vulcan writes a short summary of the chat, for after a restart (replies always see the chat itself). When I pause: it waits for a minute without messages, so it never holds a reply up. Right after a reply: it starts at once and stops when you send a message; that reply waits a few seconds and says \"Reading chat history\". Saved with Vulcan.",
+      summary,
+    ),
   );
 }
 
@@ -178,6 +199,7 @@ function drawConfig() {
 
 fillKv($("set-keys"), SHORTCUTS);
 drawVoicePrefs();
+bus.on("msg:toolbox", drawVoicePrefs);
 bus.on("prefs", ({ key }) => {
   applyPrefs();
   if (key !== "widgets") drawAppearance();

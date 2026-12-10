@@ -76,6 +76,7 @@ const prefDefaults = {
   widgets: null, // [{ id, visible }] in order; null = defaults
   wakeChime: true, // a short chime when the wake word is heard
   wakeChimeVolume: 0.5, // 0..1
+  speakEarly: false, // start speaking a reply after its first few words, not its first sentence
 };
 let prefCache = null;
 

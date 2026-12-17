@@ -294,21 +294,31 @@ class CognitiveRouter:
 
         start_time = time.perf_counter()
 
-        # 2. Transition: BUILDING_CONTEXT
-        self._transition_state(CognitiveState.BUILDING_CONTEXT, session_id, correlation_id)
-        context_pieces = self.context_pipeline.assemble(session_id, user_input=user_input)
+        # An instant command ("volume up") never reaches the model, so it skips the context
+        # (memory search, vault notes, prompt): that would be most of its time.
+        instant = self.planner.instant_decision(user_input)
+        context_pieces: list[ContextPiece] = []
+        system_instructions = ""
+        if instant is None:
+            # 2. Transition: BUILDING_CONTEXT
+            self._transition_state(CognitiveState.BUILDING_CONTEXT, session_id, correlation_id)
+            context_pieces = self.context_pipeline.assemble(session_id, user_input=user_input)
 
-        # 3. Transition: CONSTRUCTING_PROMPT
-        self._transition_state(CognitiveState.CONSTRUCTING_PROMPT, session_id, correlation_id)
-        system_instructions = self.prompt_builder.build_prompt_sequence(
-            context_pieces, session.history[:-1], user_input
-        )
+            # 3. Transition: CONSTRUCTING_PROMPT
+            self._transition_state(CognitiveState.CONSTRUCTING_PROMPT, session_id, correlation_id)
+            system_instructions = self.prompt_builder.build_prompt_sequence(
+                context_pieces, session.history[:-1], user_input
+            )
 
         # 4. Transition: PLANNING
         self._transition_state(CognitiveState.PLANNING, session_id, correlation_id)
-        capabilities_piece = next((p for p in context_pieces if p.type == "capabilities"), None)
-        caps = capabilities_piece.content if capabilities_piece else {}
-        decision: PlannerDecision = self.planner.make_decision(user_input, caps)
+        decision: PlannerDecision
+        if instant is not None:
+            decision = instant
+        else:
+            capabilities_piece = next((p for p in context_pieces if p.type == "capabilities"), None)
+            caps = capabilities_piece.content if capabilities_piece else {}
+            decision = self.planner.make_decision(user_input, caps)
 
         # 5. Publish planning completion
         self.event_bus.publish(

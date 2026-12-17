@@ -1,0 +1,19 @@
+{
+  "manifest_version": 1,
+  "name": "controls",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Instant computer controls with no model call: \"volume up\", \"set volume to 40\", \"mute the sound\", \"pause\", \"play\", \"next song\", \"brightness down\", \"lock the screen\". Harmless and undone in a second, so once enabled they run without asking. Ubuntu and Windows.",
+  "required_permissions": [
+    "device.control"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "controls.volume",
+    "controls.media",
+    "controls.brightness",
+    "controls.lock"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

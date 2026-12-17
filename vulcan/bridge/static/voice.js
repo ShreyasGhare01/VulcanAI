@@ -5,6 +5,11 @@
 //
 // With the wake word on, the mic stays open and its audio streams to the bridge (/voice/wake, on
 // this computer) to listen for the phrase. Nothing said before the phrase is turned into text.
+//
+// Voice ID (when the bridge has it): the bridge checks whose voice each utterance is before
+// turning it into text, and drops Vulcan's own voice heard back through the speakers and, with
+// "Only answer my voice" on, anyone but the enrolled user. Speech over Vulcan's voice only
+// interrupts it once the bridge says it isn't Vulcan's own voice (or someone else's).
 "use strict";
 
 window.VulcanVoice = (() => {
@@ -48,8 +53,12 @@ window.VulcanVoice = (() => {
     retryMs: 3000,
   };
 
+  // Barge-in with voice ID: speech over Vulcan is checked after this much of it.
+  const BARGE = { checkMs: 900 };
+
   const hooks = {
     onTranscript: (_text) => {},
+    onIgnored: (_reason) => {}, // "vulcan" (its own voice) or "not_you" (voice ID)
     // off | blocked (needs a click before audio can start) | waiting (for the wake word) |
     // listening | hearing | transcribing | error
     onListenState: (_state) => {},
@@ -65,7 +74,7 @@ window.VulcanVoice = (() => {
   };
 
   let ctx = null;
-  let available = { stt: false, tts: false, partials: false, wake: false, wake_phrase: "" };
+  let available = { stt: false, tts: false, partials: false, wake: false, wake_phrase: "", speaker: false };
 
   function audioContext() {
     if (!ctx) ctx = new AudioContext();
@@ -357,6 +366,8 @@ window.VulcanVoice = (() => {
     partialBusy: false,
     partialAt: 0, // when the last live-text request returned
     tapLoaded: false,
+    bargePending: false, // speech over Vulcan waiting for the voice ID check
+    recording: null, // { frames, need, done }: a voice ID sample being recorded
   };
 
   // The wake word: mic audio streams to the bridge, which answers when it hears the phrase.
@@ -416,6 +427,10 @@ window.VulcanVoice = (() => {
       ? Math.max(VAD.speakingMinRms, mic.floor * VAD.speakingRatio)
       : Math.max(VAD.minRms, mic.floor * VAD.ratio);
     hooks.onLevel(rms, threshold);
+    if (mic.recording) {
+      recordFrame(frame);
+      return;
+    }
     if (wake.on) wakeFrame(frame);
 
     if (!mic.inUtterance) {
@@ -436,8 +451,13 @@ window.VulcanVoice = (() => {
         wake.utteranceAwake = awake();
         wake.utteranceWoke = performance.now() - wake.heardAt < WAKE.earlyMs;
         // Barge-in: the user is talking over Vulcan. With the wake word on, only the phrase
-        // (or talking inside the window after it) interrupts.
-        if (talking && (wake.utteranceAwake || wake.utteranceWoke)) stopSpeaking();
+        // (or talking inside the window after it) interrupts. With voice ID, only once the
+        // bridge says it isn't Vulcan's own voice coming back (see checkBargeIn).
+        mic.bargePending = false;
+        if (talking && (wake.utteranceAwake || wake.utteranceWoke)) {
+          if (available.speaker) mic.bargePending = true;
+          else stopSpeaking();
+        }
         setListenState(idleState());
       }
       return;
@@ -452,6 +472,7 @@ window.VulcanVoice = (() => {
       mic.quiet += 1;
     }
     maybePartial();
+    if (mic.bargePending && mic.frames.length >= ms(BARGE.checkMs)) checkBargeIn();
     const tooLong = mic.frames.length >= ms(VAD.maxUtteranceMs);
     if (mic.quiet >= ms(VAD.hangoverMs) || tooLong) endUtterance();
   }
@@ -467,6 +488,7 @@ window.VulcanVoice = (() => {
     mic.frames = [];
     mic.loud = 0;
     mic.quiet = 0;
+    mic.bargePending = false;
     wake.utteranceAwake = false;
     wake.utteranceWoke = false;
     hooks.onPartial("");
@@ -482,6 +504,56 @@ window.VulcanVoice = (() => {
     }
     wake.held = null;
     transcribe(toPcm16(frames), whileSpeaking, woke, addressed);
+  }
+
+  // Speech started while Vulcan was talking: interrupt it only if the bridge says this is not
+  // Vulcan's own voice heard back (nor, with "Only answer my voice", someone else).
+  function checkBargeIn() {
+    mic.bargePending = false;
+    const gen = speaker.generation;
+    fetch("/voice/verify", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: toPcm16(mic.frames),
+    })
+      .then((res) => (res.ok ? res.json() : { accepted: true }))
+      .catch(() => ({ accepted: true }))
+      .then((body) => {
+        if (body.accepted !== false && gen === speaker.generation) stopSpeaking();
+      });
+  }
+
+  // ---------- voice ID samples ----------
+
+  function recordFrame(frame) {
+    const r = mic.recording;
+    r.frames.push(frame);
+    if (r.frames.length >= r.need) {
+      mic.recording = null;
+      r.done(toPcm16(r.frames));
+    }
+  }
+
+  // Records seconds of mic audio for voice ID enrollment and returns it as 16 kHz PCM. The mic
+  // is opened for it if it was off (and closed again after); nothing heard meanwhile is sent
+  // anywhere else.
+  async function recordSample(seconds) {
+    const opened = !mic.stream;
+    if (opened) await startListening();
+    if (!mic.stream) throw new Error("The mic couldn't be opened.");
+    if (ctx && ctx.state !== "running") await ctx.resume();
+    mic.inUtterance = false;
+    mic.frames = [];
+    hooks.onPartial("");
+    try {
+      return await new Promise((resolve) => {
+        mic.recording = { frames: [], need: ms(seconds * 1000), done: resolve };
+      });
+    } finally {
+      mic.recording = null;
+      if (opened) stopListening();
+    }
   }
 
   // Live text: the utterance so far, while it's still going.
@@ -600,6 +672,11 @@ window.VulcanVoice = (() => {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `transcription failed (HTTP ${res.status})`);
+      if (body.ignored) {
+        // Voice ID: Vulcan's own voice, or (with "Only answer my voice") not the user's.
+        hooks.onIgnored(body.ignored);
+        return;
+      }
       let text = (body.text || "").trim();
       if (woke) text = afterWakePhrase(text);
       if (!/[\p{L}\p{N}]/u.test(text)) {
@@ -608,6 +685,8 @@ window.VulcanVoice = (() => {
         return;
       }
       if (whileSpeaking && isEcho(text)) return;
+      // Voice ID let it through: it was the user talking over Vulcan after all.
+      if (whileSpeaking && available.speaker) stopSpeaking();
       // A mute command must be said to Vulcan: after the wake word, or starting with its name.
       const named = afterWakePhrase(text);
       if ((addressed || named !== text.trim()) && isMuteCommand(named)) {
@@ -771,6 +850,9 @@ window.VulcanVoice = (() => {
     mic.sink = null;
     mic.inUtterance = false;
     mic.frames = [];
+    mic.bargePending = false;
+    if (mic.recording) mic.recording.done(new ArrayBuffer(0));
+    mic.recording = null;
     wake.windowUntil = 0;
     hooks.onPartial("");
     hooks.onLevel(0, 0);
@@ -793,6 +875,7 @@ window.VulcanVoice = (() => {
     setWakeMode,
     isListening,
     isSpeaking,
+    recordSample,
     setChime,
     playChime,
     setSpeakEarly: (on) => {

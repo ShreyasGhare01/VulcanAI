@@ -709,6 +709,10 @@ which Colab lends for free, and takes about an hour. No recording of you is need
 notebook makes thousands of synthetic "Vulcan" clips with Piper voices and learns from them
 against public speech and noise.
 
+On Linux, openWakeWord only installs on Python 3.11 or older (it needs `tflite-runtime`, which
+has nothing newer), so `pip install -e .[voice]` leaves it out on Python 3.12 and later. The
+default "Vulcan" wake word doesn't use it; this trained model does.
+
 1. Open openWakeWord's training notebook:
    <https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb> (linked from
    the "Training Custom Models" part of <https://github.com/dscripka/openWakeWord>). Sign in

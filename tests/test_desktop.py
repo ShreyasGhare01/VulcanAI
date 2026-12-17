@@ -2,16 +2,18 @@
 display and is tried by hand)."""
 
 import io
+import json
 import subprocess
 import sys
 import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from vulcan.desktop import launchers
-from vulcan.desktop.backend import is_local_url
+from vulcan.desktop.backend import Backend, is_local_url
 from vulcan.desktop.updater import update
 from vulcan.server import _stop_on_eof
 
@@ -114,8 +116,21 @@ def test_diverged_branch_is_left_alone(repos: tuple[Path, Path]) -> None:
 def test_branch_without_upstream(repos: tuple[Path, Path]) -> None:
     _, local = repos
     git(local, "checkout", "-q", "-b", "experiment")
+    commit(local, "mine.txt", "work in progress\n")
     result = update(local, install=never_install)
     assert not result.updated and "doesn't track" in result.message
+    assert git(local, "rev-parse", "--abbrev-ref", "HEAD") == "experiment"
+
+
+def test_merged_branch_moves_to_main(repos: tuple[Path, Path]) -> None:
+    """A pull request branch that's been merged: the app carries on on main, up to date."""
+    upstream, local = repos
+    git(local, "checkout", "-q", "-b", "feat/tried-out")
+    push(upstream, "later.py", "merged since\n")
+    result = update(local, install=never_install)
+    assert result.updated
+    assert git(local, "rev-parse", "--abbrev-ref", "HEAD") == "main"
+    assert (local / "later.py").exists()
 
 
 def test_not_a_checkout(tmp_path: Path) -> None:
@@ -161,3 +176,57 @@ def test_desktop_server_stops_when_the_app_closes_its_input(
     server = SimpleNamespace(should_exit=False)
     _stop_on_eof(stop, {"server": server})  # type: ignore[dict-item]
     assert stop.is_set() and server.should_exit
+
+
+class FakeOllama(BaseHTTPRequestHandler):
+    unloaded: list[dict[str, object]] = []
+
+    def _json(self, data: object) -> None:
+        body = json.dumps(data).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/api/ps":
+            self._json({"models": [{"name": "qwen3:4b-instruct"}, {"name": "other:1b"}]})
+        else:
+            self._json({"version": "0.13.0"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers["Content-Length"])
+        FakeOllama.unloaded.append(json.loads(self.rfile.read(length)))
+        self._json({"done": True})
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+def test_closing_unloads_ollamas_models() -> None:
+    server = HTTPServer(("127.0.0.1", 0), FakeOllama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        backend = Backend()
+        backend.ollama_url = f"http://127.0.0.1:{server.server_port}"
+        assert backend.ollama_running()
+        FakeOllama.unloaded.clear()
+        assert backend.unload_models() == ["qwen3:4b-instruct", "other:1b"]
+        assert FakeOllama.unloaded == [
+            {"model": "qwen3:4b-instruct", "keep_alive": 0},
+            {"model": "other:1b", "keep_alive": 0},
+        ]
+    finally:
+        server.shutdown()
+
+
+def test_ollama_left_alone_when_not_installed_or_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = Backend()
+    backend.ollama_url = "http://127.0.0.1:9"  # nothing listens there
+    assert not backend.ollama_running()
+    assert backend.unload_models() == []
+    monkeypatch.setattr("vulcan.desktop.backend.shutil.which", lambda _name: None)
+    backend.start_ollama()
+    assert backend.ollama is None
+    backend.stop_ollama()  # nothing to stop

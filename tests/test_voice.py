@@ -8,6 +8,7 @@ import json
 import shutil
 import struct
 import subprocess
+import threading
 import wave
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,6 +23,7 @@ from tests.fakes import TEST_TOKEN, EmptyChroma, FakeInference, signed_in_client
 from vulcan.app import Core, build_core
 from vulcan.bridge import create_app
 from vulcan.config import VoiceConfig, load_config
+from vulcan.services import speaker_id
 from vulcan.services import voice as voice_mod
 from vulcan.services.voice import (
     MAX_AUDIO_BYTES,
@@ -233,7 +235,13 @@ def test_status_reports_what_is_installed(
         "wake",
         "wake_enabled",
         "wake_phrase",
+        "speaker",
+        "speaker_lock",
+        "enrolled",
+        "enroll_ready",
     }
+    assert body["speaker_lock"] is False  # off until switched on
+    assert body["enrolled"] == 0
     assert body["stt_model"] == "base.en"
     assert body["wake_enabled"] is False  # off until switched on
     assert body["wake_phrase"] == "vulcan"
@@ -835,3 +843,267 @@ def test_speaking_sooner_cuts_the_first_chunk_after_a_few_words() -> None:
     # Off: wait for the sentence. On: the first five words, only for a reply's first chunk,
     # and a finished sentence still wins.
     assert json.loads(out) == [0, len("Pune is usually pleasant and "), 0, len("Yes."), 0]
+
+
+# ---------- voice ID ----------
+
+# The fake voiceprint model tells voices apart by the clip's sample value: each value is a voice.
+USER, VULCAN, STRANGER, LIKE_USER = 1000, 2000, 3000, 4000
+VOICEPRINTS = {
+    USER: [1.0, 0.0, 0.0],
+    VULCAN: [0.0, 1.0, 0.0],
+    STRANGER: [0.0, 0.0, 1.0],
+    LIKE_USER: [0.4, 0.0, 0.9165],  # scores 0.4 against the user
+}
+
+
+class FakeExtractor:
+    """Stands in for sherpa-onnx's SpeakerEmbeddingExtractor."""
+
+    def __init__(self) -> None:
+        self.clips: list[float] = []
+
+    class _Stream:
+        def __init__(self) -> None:
+            self.audio: Any = None
+
+        def accept_waveform(self, _rate: int, audio: Any) -> None:
+            self.audio = audio
+
+        def input_finished(self) -> None:
+            pass
+
+    def create_stream(self) -> "FakeExtractor._Stream":
+        return self._Stream()
+
+    def compute(self, stream: "FakeExtractor._Stream") -> list[float]:
+        self.clips.append(len(stream.audio) / 16000)
+        return VOICEPRINTS[round(float(stream.audio[0]) * 32768)]
+
+
+def _voice(who: int, seconds: float) -> bytes:
+    return struct.pack("<h", who) * int(16000 * seconds)
+
+
+@pytest.fixture
+def id_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> VoiceService:
+    monkeypatch.setattr(speaker_id, "installed", lambda: True)
+    service = _service(tmp_path)
+    service.speaker._extractor = FakeExtractor()
+    return service
+
+
+def _enroll(service: VoiceService, clips: int = 3) -> None:
+    for _ in range(clips):
+        service.enroll(_voice(USER, 3))
+
+
+def test_enrolling_keeps_a_voiceprint_not_audio(id_service: VoiceService) -> None:
+    with pytest.raises(ValueError, match="at least 2 seconds"):
+        id_service.enroll(_voice(USER, 1))
+    _enroll(id_service, 2)
+    saved = json.loads(id_service.speaker.voiceprint_path.read_text(encoding="utf-8"))
+    assert saved == {"model": id_service.config.speaker_model, "embeddings": [[1, 0, 0]] * 2}
+    assert id_service.available()["enrolled"] == 2
+
+
+def test_enrolling_keeps_only_the_latest_clips(id_service: VoiceService) -> None:
+    _enroll(id_service, speaker_id.ENROLL_MAX_CLIPS + 3)
+    assert id_service.speaker.enrolled() == speaker_id.ENROLL_MAX_CLIPS
+
+
+def test_a_voiceprint_from_another_model_is_not_used(id_service: VoiceService) -> None:
+    _enroll(id_service)
+    path = id_service.speaker.voiceprint_path
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**data, "model": "other.onnx"}), encoding="utf-8")
+    assert id_service.speaker.enrolled() == 0
+
+
+def test_only_my_voice_needs_enough_samples(id_service: VoiceService) -> None:
+    _enroll(id_service, speaker_id.ENROLL_READY_CLIPS - 1)
+    with pytest.raises(ValueError, match="Record at least"):
+        id_service.set_speaker_lock(True)
+    _enroll(id_service, 1)
+    id_service.set_speaker_lock(True)
+    assert id_service.speaker_lock() is True
+    id_service.forget_voice()
+    assert id_service.speaker_lock() is False
+    assert id_service.speaker.enrolled() == 0
+
+
+def test_only_my_voice_needs_voice_id_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(speaker_id, "installed", lambda: False)
+    with pytest.raises(VoiceUnavailable, match="sherpa-onnx"):
+        _service(tmp_path).set_speaker_lock(True)
+
+
+def test_with_nothing_to_compare_no_voiceprint_is_made(id_service: VoiceService) -> None:
+    assert id_service.transcribe_checked(_voice(STRANGER, 3)) == {"text": "Hello Vulcan."}
+    assert id_service.speaker._extractor.clips == []
+
+
+def test_only_my_voice_drops_other_people_before_transcribing(id_service: VoiceService) -> None:
+    _enroll(id_service)
+    id_service.set_speaker_lock(True)
+    whisper = id_service._stt
+    assert id_service.transcribe_checked(_voice(USER, 3)) == {"text": "Hello Vulcan."}
+    result = id_service.transcribe_checked(_voice(STRANGER, 3))
+    assert result["text"] == "" and result["ignored"] == "not_you"
+    assert result["speaker"]["user"] == 0.0
+    assert len(whisper.calls) == 1  # the stranger was never turned into text
+
+
+def test_short_clips_get_a_lower_bar(id_service: VoiceService) -> None:
+    _enroll(id_service)
+    id_service.set_speaker_lock(True)
+    # 0.4 against the user: under the 0.45 bar for 3 s, over the 0.35 one for 1.5 s.
+    assert id_service.transcribe_checked(_voice(LIKE_USER, 3))["ignored"] == "not_you"
+    assert "ignored" not in id_service.transcribe_checked(_voice(LIKE_USER, 1.5))
+    # Under half a second nothing is refused on voice.
+    assert "ignored" not in id_service.transcribe_checked(_voice(STRANGER, 0.3))
+
+
+def test_the_threshold_setting_applies_at_once(id_service: VoiceService) -> None:
+    _enroll(id_service)
+    id_service.set_speaker_lock(True)
+    id_service.config.speaker_threshold = 0.3
+    assert "ignored" not in id_service.transcribe_checked(_voice(LIKE_USER, 3))
+
+
+def _learn_vulcan(service: VoiceService) -> None:
+    for _ in range(speaker_id.OWN_VOICE_CLIPS + 2):
+        service.speaker.learn_own_voice(pcm16_to_float(_voice(VULCAN, 2)))
+
+
+def test_vulcans_own_voice_is_dropped_while_it_speaks(id_service: VoiceService) -> None:
+    _learn_vulcan(id_service)
+    assert len(id_service.speaker._own) == speaker_id.OWN_VOICE_CLIPS
+    # Not speaking: nothing is compared with Vulcan's voice.
+    assert "ignored" not in id_service.transcribe_checked(_voice(VULCAN, 3))
+    id_service.speak("I have saved that note.")
+    assert id_service.just_spoke()
+    assert id_service.transcribe_checked(_voice(VULCAN, 3))["ignored"] == "vulcan"
+    assert id_service.verify(_voice(VULCAN, 1))["accepted"] is False
+    assert id_service.verify(_voice(STRANGER, 1))["accepted"] is True  # lock off: anyone else
+
+
+def test_vulcans_voice_is_learnt_from_what_it_says_once_the_model_is_loaded(
+    id_service: VoiceService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    learnt: list[bytes] = []
+    monkeypatch.setattr(id_service, "_learn_own_voice", learnt.append)
+    monkeypatch.setattr(threading, "Thread", _InlineThread)
+    id_service.speak("One.")
+    assert len(learnt) == 1
+    id_service.speaker._extractor = None  # not loaded: no download in the middle of speech
+    id_service.speak("Two.")
+    assert len(learnt) == 1
+
+
+class _InlineThread:
+    def __init__(self, target: Any, args: tuple[Any, ...] = (), **_: Any) -> None:
+        self.target, self.args = target, args
+
+    def start(self) -> None:
+        self.target(*self.args)
+
+
+def test_own_voice_learning_resamples_pipers_audio(id_service: VoiceService) -> None:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(22050)
+        wav.writeframes(struct.pack("<h", VULCAN) * 22050 * 2)
+    id_service._learn_own_voice(buffer.getvalue())
+    assert id_service.speaker._extractor.clips == [2.0]
+
+
+def test_echo_of_vulcans_words_is_spotted_only_while_it_speaks(id_service: VoiceService) -> None:
+    assert not id_service.heard_own_words("Vulcan here")
+    id_service.speak("Vulcan here, how can I help?")
+    assert id_service.heard_own_words("Vulcan here.")
+    assert not id_service.heard_own_words("Vulcan, what time is it?")
+    id_service._speaking_until -= 60
+    assert not id_service.heard_own_words("Vulcan here.")
+
+
+def test_a_failing_voice_id_lets_speech_through_unless_only_my_voice_is_on(
+    id_service: VoiceService,
+) -> None:
+    _enroll(id_service)
+
+    class Broken:
+        def create_stream(self) -> Any:
+            raise RuntimeError("model broke")
+
+    id_service.speaker._extractor = Broken()
+    id_service.speaker._own = [speaker_id._unit(VOICEPRINTS[VULCAN])]
+    id_service.speak("Hello.")
+    assert "ignored" not in id_service.transcribe_checked(_voice(VULCAN, 3))
+    id_service._save_setting("speaker_lock", True)
+    with pytest.raises(VoiceUnavailable, match="model broke"):
+        id_service.transcribe_checked(_voice(USER, 3))
+
+
+def test_keyword_detector_skips_voices_voice_id_refuses() -> None:
+    ear = FakeEar("Vulcan.")
+    detector = KeywordWakeDetector(ear, "vulcan", accept=lambda _audio: False)
+    assert not any(detector.feed(c) for c in _tone(1, 0) + _tone(0.6, 8000) + _tone(1, 0))
+    assert ear.heard == []  # refused before it was turned into text
+
+
+def test_keyword_detector_ignores_vulcan_saying_its_own_name() -> None:
+    ear = FakeEar("Vulcan here.")
+    detector = KeywordWakeDetector(ear, "vulcan", echo=lambda text: text == "Vulcan here.")
+    assert not any(detector.feed(c) for c in _tone(1, 0) + _tone(0.6, 8000) + _tone(1, 0))
+
+
+def test_openwakeword_detector_checks_the_voice_that_said_it() -> None:
+    heard: list[float] = []
+
+    def refuse(audio: Any) -> bool:
+        heard.append(len(audio) / 16000)
+        return False
+
+    detector = WakeWordDetector(FakeWakeModel([0.0] * 30 + [0.9]), 0.5, accept=refuse)
+    assert not any(detector.feed(CHUNK) for _ in range(31))
+    assert heard and 1.9 <= heard[0] <= 2.1  # the last two seconds
+
+
+def test_voice_id_routes(
+    voice_bridge: tuple[Core, VoiceService, TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, service, client = voice_bridge
+    monkeypatch.setattr(speaker_id, "installed", lambda: True)
+    service.speaker._extractor = FakeExtractor()
+    assert client.post("/voice/speaker", json={"enabled": True}).status_code == 400
+    for count in (1, 2, 3):
+        assert client.post("/voice/enroll", content=_voice(USER, 3)).json() == {"enrolled": count}
+    assert client.post("/voice/enroll", content=_voice(USER, 1)).status_code == 400
+    assert client.post("/voice/speaker", json={"enabled": "yes"}).status_code == 400
+    assert client.post("/voice/speaker", json={"enabled": True}).json() == {"speaker_lock": True}
+    assert client.get("/voice/status").json()["speaker_lock"] is True
+    refused = client.post("/voice/transcribe", content=_voice(STRANGER, 3)).json()
+    assert refused["text"] == "" and refused["ignored"] == "not_you"
+    assert client.post("/voice/transcribe", content=_voice(USER, 3)).json() == {
+        "text": "Hello Vulcan."
+    }
+    assert client.post("/voice/verify", content=_voice(USER, 3)).json()["accepted"] is True
+    assert client.post("/voice/enroll", content=b"\x00" * (MAX_AUDIO_BYTES + 2)).status_code == 413
+    assert client.delete("/voice/enroll").json() == {"enrolled": 0, "speaker_lock": False}
+    assert service.speaker_lock() is False
+
+
+def test_voice_id_routes_need_the_access_cookie(
+    voice_bridge: tuple[Core, VoiceService, TestClient],
+) -> None:
+    _, _, client = voice_bridge
+    client.cookies.clear()
+    assert client.post("/voice/enroll", content=_voice(USER, 3)).status_code == 401
+    assert client.delete("/voice/enroll").status_code == 401
+    assert client.post("/voice/verify", content=_voice(USER, 3)).status_code == 401
+    assert client.post("/voice/speaker", json={"enabled": False}).status_code == 401

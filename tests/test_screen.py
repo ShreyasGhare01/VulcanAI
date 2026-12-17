@@ -80,7 +80,7 @@ def test_failures_and_empty_windows_are_reported_not_explained() -> None:
     )
     assert "OSError: access denied" in ReadScreenTool(crashing, **no_wait).execute({})
     empty = ReadScreenTool(_reader(title="Photos", text="  \n"), **no_wait).execute({})
-    assert empty == 'I captured "Photos" but found no text in it to read.'
+    assert empty == 'I captured the "Photos" window but found no text in it to read.'
     assert "longer than" in ReadScreenTool(_reader(), **no_wait).execute({"question": "q" * 600})
 
 

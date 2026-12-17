@@ -1,6 +1,6 @@
-"""Windows screen capture and text recognition, all on this PC.
+"""Screen capture and text recognition, all on this PC (Linux: see linux.py).
 
-The window in front is captured into memory (never written to disk) and its text is read with
+On Windows, the window in front is captured into memory (never written to disk) and its text is read with
 the OCR engine built into Windows (Windows.Media.Ocr), so nothing is installed or sent anywhere.
 Imports of the Windows-only packages happen inside the functions, so this module loads on any
 platform; the tests replace these functions with fakes.
@@ -20,8 +20,8 @@ class ScreenError(Exception):
 @dataclass
 class Window:
     title: str
-    # Left, top, right, bottom in physical screen pixels.
-    rect: tuple[int, int, int, int]
+    # Left, top, right, bottom in physical screen pixels; None for the whole screen.
+    rect: tuple[int, int, int, int] | None
 
 
 # DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2: window sizes in real pixels on scaled displays.
@@ -32,8 +32,12 @@ _DWMWA_EXTENDED_FRAME_BOUNDS = 9
 
 def foreground_window() -> Window:
     """The window in front of the user right now."""
+    if sys.platform.startswith("linux"):
+        from vulcan.skills.screen import linux
+
+        return linux.foreground_window()
     if sys.platform != "win32":
-        raise ScreenError("Reading the screen only works on Windows.")
+        raise ScreenError("Reading the screen only works on Windows and Linux.")
     from ctypes import wintypes
 
     user32 = ctypes.windll.user32
@@ -63,8 +67,14 @@ def foreground_window() -> Window:
     return Window(buffer.value, (rect.left, rect.top, rect.right, rect.bottom))
 
 
-def grab(rect: tuple[int, int, int, int]) -> Any:
+def grab(rect: tuple[int, int, int, int] | None) -> Any:
     """A screenshot of that part of the screen, as a Pillow image (kept in memory only)."""
+    if sys.platform.startswith("linux"):
+        from vulcan.skills.screen import linux
+
+        return linux.grab(rect)
+    if rect is None:
+        raise ScreenError("Couldn't find where the window in front is.")
     try:
         from PIL import ImageGrab
     except ImportError as e:
@@ -76,7 +86,11 @@ def grab(rect: tuple[int, int, int, int]) -> Any:
 
 
 def read_text(image: Any) -> str:
-    """The text in the image, line by line, from the Windows OCR engine."""
+    """The text in the image, line by line, from the Windows OCR engine (Tesseract on Linux)."""
+    if sys.platform.startswith("linux"):
+        from vulcan.skills.screen import linux
+
+        return linux.read_text(image)
     try:
         from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
         from winrt.windows.media.ocr import OcrEngine

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "apps",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Opens and closes apps by name with no model call: \"open firefox\", \"close spotify\". Asks you to approve each one. Closing asks the app to quit, so it can save. Ubuntu and Windows.",
+  "required_permissions": [
+    "apps.manage"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "apps.open",
+    "apps.close"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

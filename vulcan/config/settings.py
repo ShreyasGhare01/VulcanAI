@@ -233,6 +233,17 @@ SETTINGS: tuple[Setting, ...] = (
         minimum=0,
         maximum=32,
     ),
+    Setting(
+        "voice.speaker_threshold",
+        "voice",
+        "Voice ID strictness",
+        'How closely speech must match your enrolled voice (0.2-0.8) when "Only answer my '
+        'voice" is on. Higher turns away more strangers, and more often you on a bad mic.',
+        "float",
+        live=True,
+        minimum=0.2,
+        maximum=0.8,
+    ),
     # --- Wake word ---
     Setting(
         "voice.wake_engine",

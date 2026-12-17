@@ -13,6 +13,10 @@ this server over the loopback, where it is checked 80 ms at a time and thrown aw
 - "openwakeword": an openWakeWord model scores the audio itself, with a pretrained model fetched
   from the openWakeWord releases on GitHub on first use (or your own .onnx file).
 
+Voice ID (services/speaker_id.py, sherpa-onnx) keeps Vulcan from answering its own voice
+coming back through the speakers, and, with "Only answer my voice" on, from anyone but the
+enrolled user. Speech is checked before it is turned into text.
+
 All of these packages are optional (`pip install -e .[voice]`). Without them, `available()` says
 so and the HUD hides its voice controls; nothing else changes.
 """
@@ -23,6 +27,7 @@ import io
 import json
 import re
 import threading
+import time
 import wave
 from collections.abc import Callable
 from pathlib import Path
@@ -31,6 +36,8 @@ from typing import Any, Protocol
 import httpx
 
 from vulcan.config import VoiceConfig
+from vulcan.services import speaker_id
+from vulcan.services.speaker_id import SpeakerId, SpeakerVerdict
 from vulcan.utils.logging import get_logger
 
 logger = get_logger("voice")
@@ -65,6 +72,15 @@ KEYWORD_SEARCH_WORDS = 4  # the wake word must be among the first few words hear
 # How close a heard word must be to the wake word (difflib ratio): "Vulkan", "Volcan" and
 # "volcano" pass for "vulcan"; "falcon" and "Balkan" don't.
 KEYWORD_SIMILARITY = 0.75
+
+# Vulcan hearing itself. Each sentence it speaks is expected to finish playing this long after
+# the one before it (its own length); until ECHO_TAIL_SECONDS after the last one, speech that
+# sounds like Vulcan's voice, or a wake word transcript made mostly of words it just said, is
+# taken for its own voice coming back through the speakers.
+ECHO_TAIL_SECONDS = 3.0
+ECHO_WORD_SHARE = 0.7
+# The openWakeWord engine keeps this much audio, to check whose voice said the phrase.
+WAKE_CHECK_SECONDS = 2.0
 
 PIPER_VOICE_URL = (
     "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
@@ -187,6 +203,19 @@ def wake_phrase(model: str) -> str:
     return re.sub(r"_v\d+(\.\d+)*$", "", stem).replace("_", " ").strip()
 
 
+def _words(text: str) -> list[str]:
+    return [w.replace("'", "") for w in re.findall(r"[a-z0-9']+", text.lower())]
+
+
+def is_echo(heard: str, said: list[str]) -> bool:
+    """True when heard is mostly words from said: Vulcan's own speech, heard back."""
+    words = _words(heard)
+    spoken = {w for text in said for w in _words(text)}
+    if not words or not spoken:
+        return False
+    return sum(w in spoken for w in words) / len(words) >= ECHO_WORD_SHARE
+
+
 class WakeDetector(Protocol):
     def feed(self, pcm16: bytes) -> float: ...
 
@@ -212,9 +241,19 @@ class KeywordWakeDetector:
     transcribe takes float32 audio in [-1, 1] and returns its text. Feed 16 kHz mono 16-bit PCM
     as it arrives; feed returns the match (0-1) when the word is heard, else 0.0."""
 
-    def __init__(self, transcribe: Callable[[Any], str], word: str) -> None:
+    def __init__(
+        self,
+        transcribe: Callable[[Any], str],
+        word: str,
+        accept: Callable[[Any], bool] | None = None,
+        echo: Callable[[str], bool] | None = None,
+    ) -> None:
         self.transcribe = transcribe
         self.word = word
+        # accept(audio): whose voice it is (voice ID), checked before the clip is transcribed.
+        # echo(text): whether the text is Vulcan's own speech heard back.
+        self.accept = accept
+        self.echo = echo
         self.floor = KEYWORD_MIN_RMS / KEYWORD_RATIO
         self.loud = 0
         self.preroll: list[Any] = []
@@ -258,8 +297,11 @@ class KeywordWakeDetector:
             self.checked = True
             if self.voiced >= KEYWORD_MIN_VOICED_CHUNKS:
                 clip = np.concatenate(self.burst)[: int(SAMPLE_RATE * KEYWORD_CHECK_SECONDS)]
-                match = wake_word_score(self.transcribe(clip), self.word)
-                score = match if match >= KEYWORD_SIMILARITY else 0.0
+                if self.accept is None or self.accept(clip):
+                    text = self.transcribe(clip)
+                    match = wake_word_score(text, self.word)
+                    if match >= KEYWORD_SIMILARITY and not (self.echo and self.echo(text)):
+                        score = match
         if ended:
             self.burst = None
             self.loud = 0
@@ -271,9 +313,13 @@ class KeywordWakeDetector:
 class WakeWordDetector:
     """One mic stream's openWakeWord state. Feed it 16 kHz mono 16-bit PCM as it arrives."""
 
-    def __init__(self, model: Any, threshold: float) -> None:
+    def __init__(
+        self, model: Any, threshold: float, accept: Callable[[Any], bool] | None = None
+    ) -> None:
         self.model = model
         self.threshold = threshold
+        self.accept = accept  # accept(audio): voice ID on the last WAKE_CHECK_SECONDS
+        self._recent: list[Any] = []
         self._quiet_samples = 0  # samples left in the refractory period after a detection
 
     def feed(self, pcm16: bytes) -> float:
@@ -285,6 +331,10 @@ class WakeWordDetector:
         audio = np.frombuffer(pcm16, dtype="<i2")
         if not len(audio):
             return 0.0
+        if self.accept is not None:
+            self._recent.append(audio)
+            while sum(len(c) for c in self._recent[1:]) >= SAMPLE_RATE * WAKE_CHECK_SECONDS:
+                self._recent.pop(0)
         scores = self.model.predict(audio)
         score = float(max(scores.values(), default=0.0))
         if self._quiet_samples > 0:
@@ -294,6 +344,11 @@ class WakeWordDetector:
             return 0.0
         self.model.reset()
         self._quiet_samples = int(SAMPLE_RATE * WAKE_REFRACTORY_SECONDS)
+        if self.accept is not None:
+            clip = np.concatenate(self._recent).astype(np.float32) / 32768.0
+            self._recent = []
+            if not self.accept(clip):
+                return 0.0
         return score
 
 
@@ -321,6 +376,10 @@ class VoiceService:
         self._tts_lock = threading.Lock()
         self._wake_lock = threading.Lock()
         self._warming = False
+        self.speaker = SpeakerId(config.speaker_model, self.voices_dir, Path(workspace_dir))
+        self._spoken: list[str] = []  # what Vulcan said lately, for spotting its echo
+        self._speaking_until = 0.0  # time.monotonic() when that is expected to end playing
+        self._spoken_lock = threading.Lock()
 
     # ---------- status ----------
 
@@ -335,6 +394,10 @@ class VoiceService:
             "wake": self._wake_installed(),
             "wake_enabled": self.wake_enabled(),
             "wake_phrase": self.current_wake_phrase(),
+            "speaker": speaker_id.installed(),
+            "speaker_lock": self.speaker_lock(),
+            "enrolled": self.speaker.enrolled(),
+            "enroll_ready": speaker_id.ENROLL_READY_CLIPS,
         }
 
     def _keyword_engine(self) -> bool:
@@ -367,10 +430,27 @@ class VoiceService:
         return self._settings().get("wake_enabled") is True
 
     def set_wake_enabled(self, enabled: bool) -> None:
+        self._save_setting("wake_enabled", enabled)
+
+    def _save_setting(self, key: str, value: Any) -> None:
         settings = self._settings()
-        settings["wake_enabled"] = enabled
+        settings[key] = value
         self.settings_path.parent.mkdir(parents=True, exist_ok=True)
         self.settings_path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+    def speaker_lock(self) -> bool:
+        """Whether "Only answer my voice" is on (off unless the user turned it on)."""
+        return self._settings().get("speaker_lock") is True
+
+    def set_speaker_lock(self, enabled: bool) -> None:
+        if enabled:
+            if not speaker_id.installed():
+                raise VoiceUnavailable("Voice ID needs sherpa-onnx: pip install -e .[voice]")
+            if self.speaker.enrolled() < speaker_id.ENROLL_READY_CLIPS:
+                raise ValueError(
+                    f"Record at least {speaker_id.ENROLL_READY_CLIPS} clips of your voice first."
+                )
+        self._save_setting("speaker_lock", enabled)
 
     def warm_up(self) -> None:
         """Loads both models on a background thread, so the first sentence isn't slow."""
@@ -386,6 +466,7 @@ class VoiceService:
                 (status["tts"], self._prime_tts),
                 (status["stt"], self._prime_stt),
                 (status["partials"], self._prime_partial_stt),
+                (status["speaker"] and status["stt"], self.speaker.warm_up),
             ):
                 if not wanted:
                     continue
@@ -483,6 +564,99 @@ class VoiceService:
             # VAD drops leading/trailing silence and pure-noise clips.
             return _run_whisper(model, audio, language, vad=True, hint=self.config.stt_hint)
 
+    def transcribe_checked(self, pcm16: bytes) -> dict[str, Any]:
+        """transcribe(), after voice ID: {"text": str}, or {"text": "", "ignored": reason,
+        "speaker": scores} when the clip is Vulcan's own voice or (with "Only answer my voice"
+        on) not the user's. A refused clip is never turned into text."""
+        if len(pcm16) > MAX_AUDIO_BYTES:
+            raise ValueError(f"Audio is longer than {MAX_SECONDS} seconds.")
+        if len(pcm16) >= SAMPLE_RATE // 10 * 2:
+            verdict = self.check_speaker(pcm16_to_float(pcm16))
+            if not verdict.accepted:
+                return {"text": "", "ignored": verdict.reason, "speaker": verdict.as_dict()}
+        return {"text": self.transcribe(pcm16)}
+
+    # ---------- voice ID ----------
+
+    def just_spoke(self) -> bool:
+        """Whether Vulcan's voice may still be playing (or echoing) right now."""
+        return time.monotonic() < self._speaking_until + ECHO_TAIL_SECONDS
+
+    def heard_own_words(self, text: str) -> bool:
+        """Whether text is mostly what Vulcan said while it may still have been playing."""
+        if not self.just_spoke():
+            return False
+        with self._spoken_lock:
+            said = list(self._spoken)
+        return is_echo(text, said)
+
+    def check_speaker(self, audio: Any) -> SpeakerVerdict:
+        """Voice ID on float32 16 kHz audio (see SpeakerId.check). Skipped when sherpa-onnx
+        isn't installed. If the model fails, the clip is let through, unless "Only answer my
+        voice" is on: then the failure is raised rather than answering anyone."""
+        if not speaker_id.installed():
+            return SpeakerVerdict(True)
+        only_user = self.speaker_lock()
+        try:
+            return self.speaker.check(
+                audio, only_user, self.config.speaker_threshold, own_voice=self.just_spoke()
+            )
+        except Exception as e:
+            if only_user:
+                raise VoiceUnavailable(f"Voice ID failed: {e}") from e
+            logger.warning(f"Voice ID failed, letting the clip through: {e}")
+            return SpeakerVerdict(True)
+
+    def verify(self, pcm16: bytes) -> dict[str, Any]:
+        """Voice ID alone, for the HUD to decide whether speech over Vulcan is a barge-in."""
+        if len(pcm16) > MAX_AUDIO_BYTES:
+            raise ValueError(f"Audio is longer than {MAX_SECONDS} seconds.")
+        return self.check_speaker(pcm16_to_float(pcm16)).as_dict()
+
+    def enroll(self, pcm16: bytes) -> int:
+        """Adds a clip of the user's voice to their voiceprint; returns how many are saved."""
+        if not speaker_id.installed():
+            raise VoiceUnavailable("Voice ID needs sherpa-onnx: pip install -e .[voice]")
+        if len(pcm16) > MAX_AUDIO_BYTES:
+            raise ValueError(f"Audio is longer than {MAX_SECONDS} seconds.")
+        return self.speaker.enroll(pcm16_to_float(pcm16))
+
+    def forget_voice(self) -> None:
+        """Deletes the user's voiceprint and switches "Only answer my voice" off."""
+        self.speaker.forget()
+        self._save_setting("speaker_lock", False)
+
+    def _learn_own_voice(self, wav_bytes: bytes) -> None:
+        """Adds a sentence Vulcan just spoke to its own voiceprint (on a background thread)."""
+        import numpy as np
+
+        try:
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+                rate = wav.getframerate()
+                pcm = wav.readframes(wav.getnframes())
+            audio = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+            self.speaker.learn_own_voice(speaker_id.resample(audio, rate))
+        except Exception as e:
+            logger.warning(f"Couldn't learn Vulcan's own voice: {e}")
+
+    def _note_spoken(self, text: str, wav_bytes: bytes) -> None:
+        try:
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+                seconds = wav.getnframes() / max(1, wav.getframerate())
+        except (wave.Error, EOFError):
+            seconds = 0.0
+        now = time.monotonic()
+        with self._spoken_lock:
+            if now > self._speaking_until + ECHO_TAIL_SECONDS:
+                self._spoken = []  # a new stretch of speech
+            self._spoken = [*self._spoken, text][-20:]
+            self._speaking_until = max(now, self._speaking_until) + seconds
+        # Only once the model is loaded (warm_up does that): never a download mid-sentence.
+        if self.speaker.loaded() and self.speaker.wants_own_voice():
+            threading.Thread(
+                target=self._learn_own_voice, args=(wav_bytes,), name="own-voice", daemon=True
+            ).start()
+
     # ---------- wake word ----------
 
     def _wake_files(self) -> tuple[Path, Path, Path]:
@@ -535,7 +709,12 @@ class VoiceService:
                 raise VoiceUnavailable("The wake word is empty (VULCAN_VOICE_WAKE_WORD).")
             with self._wake_lock:  # loaded (downloaded on first use) before "ready" is sent
                 self._load_wake_stt()
-            return KeywordWakeDetector(self._listen_for_wake_word, word)
+            return KeywordWakeDetector(
+                self._listen_for_wake_word,
+                word,
+                accept=self._wake_accept,
+                echo=self.heard_own_words,
+            )
         with self._wake_lock:  # one download at a time
             model, melspec, embedding = self._wake_files()
         from openwakeword.model import Model
@@ -557,7 +736,15 @@ class VoiceService:
             embedding_model_path=str(embedding),
             **verifier,
         )
-        return WakeWordDetector(oww, self.config.wake_threshold)
+        return WakeWordDetector(oww, self.config.wake_threshold, accept=self._wake_accept)
+
+    def _wake_accept(self, audio: Any) -> bool:
+        """Voice ID on the audio a wake word was heard in."""
+        try:
+            return self.check_speaker(audio).accepted
+        except VoiceUnavailable as e:
+            logger.warning(str(e))
+            return False
 
     # ---------- text-to-speech ----------
 
@@ -622,4 +809,7 @@ class VoiceService:
         buffer = io.BytesIO()
         with self._tts_lock, wave.open(buffer, "wb") as wav:
             voice.synthesize_wav(text, wav)
-        return metallic_wav(buffer.getvalue(), self.config.tts_metallic)
+        # The filtered audio is what plays, so it's also what the own-voice check learns.
+        audio = metallic_wav(buffer.getvalue(), self.config.tts_metallic)
+        self._note_spoken(text, audio)
+        return audio

@@ -218,16 +218,20 @@ class ApprovalsConfig:
 
 
 class WebConfig:
-    """Which browser the websearch skill opens (HUD Settings > System > Web browser).
+    """The websearch skill (HUD Settings > System).
 
     browser: "auto" for the computer's default browser, a name from
     vulcan/skills/websearch/skill.py BROWSERS (chrome, firefox, edge, opera_gx, ...), or "custom"
     for the program in browser_path (VULCAN_WEB_BROWSER, VULCAN_WEB_BROWSER_PATH).
+    searxng_url: the SearXNG search engine on this computer that Vulcan reads results from
+    (VULCAN_WEB_SEARXNG_URL). "" turns it off; when it isn't running, searches open in the
+    browser.
     """
 
     def __init__(self) -> None:
         self.browser: str = "auto"
         self.browser_path: str = ""
+        self.searxng_url: str = "http://127.0.0.1:8888"
 
 
 class BriefConfig:

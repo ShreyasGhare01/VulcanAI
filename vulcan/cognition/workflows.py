@@ -41,6 +41,7 @@ from vulcan.agents.personas import AgentPersona
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
+from vulcan.core.models import AskModel
 from vulcan.events import Event
 from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
@@ -1028,6 +1029,10 @@ class WorkflowCoordinator:
         if status != "ok":
             return False, str(result.get("message") or status), status
         output = result.get("output")
+        if isinstance(output, AskModel) and output.shown:
+            # The tool's plain-text form (such as web search results), as for a tool the model
+            # picks: workflows make no extra model call to answer its prompt.
+            output = output.shown
         if not isinstance(output, str | int | float):
             return False, "This tool's output needs the model, which workflows don't call.", "x"
         text = str(output)

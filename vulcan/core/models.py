@@ -149,3 +149,8 @@ class AskModel(BaseModel):
     remember: bool = False
     # Longest answer, in tokens (None: no limit). On a CPU each token takes about 0.1 s.
     max_tokens: int | None = None
+    # Shown after the model's answer, as-is (such as the links a web search answer came from).
+    footer: str = ""
+    # Shown as-is in place of an answer when no model call is left for the prompt: a tool the
+    # model picked itself runs after the turn's one call. Empty: the summary is shown.
+    shown: str = ""

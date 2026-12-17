@@ -362,6 +362,18 @@ SETTINGS: tuple[Setting, ...] = (
         optional=True,
     ),
     Setting(
+        "web.searxng_url",
+        "system",
+        "SearXNG address",
+        "The SearXNG search engine on this computer that Vulcan reads web results from "
+        "(scripts/searxng_setup.sh sets one up at http://127.0.0.1:8888). Empty, or not "
+        "running: web searches open in the browser instead.",
+        "text",
+        live=True,
+        optional=True,
+        max_length=100,
+    ),
+    Setting(
         "brief.time",
         "system",
         "Morning brief time",
@@ -470,11 +482,12 @@ def coerce(setting: Setting, raw: Any) -> Any:
             raise ValueError("Can't be empty.")
         if setting.pattern and not re.fullmatch(setting.pattern, text):
             raise ValueError(f"Must be {setting.pattern_help}.")
-        if setting.key == "model.ollama_url":
+        if setting.key in ("model.ollama_url", "web.searxng_url"):
             parts = urlsplit(text)
             if parts.scheme not in ("http", "https") or (parts.hostname or "") not in LOCAL_HOSTS:
+                what = "Ollama" if setting.key == "model.ollama_url" else "SearXNG"
                 raise ValueError(
-                    "Must be http://127.0.0.1:<port> or localhost: Ollama on this computer."
+                    f"Must be http://127.0.0.1:<port> or localhost: {what} on this computer."
                 )
         return text
     if kind == "file":

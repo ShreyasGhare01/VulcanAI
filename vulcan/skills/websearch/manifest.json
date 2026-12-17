@@ -1,9 +1,9 @@
 {
   "manifest_version": 1,
   "name": "websearch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "Vulcan Core",
-  "description": "Opens a Google search in your web browser after you approve it. Say \"search the web for <words>\". Vulcan doesn't read the results; they open in your browser.",
+  "description": "Searches the web after you approve it. Say \"search the web for <words>\". With SearXNG running on this computer, Vulcan reads the top results and answers with the links; otherwise the search opens in your web browser.",
   "required_permissions": [
     "web.open"
   ],

@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from vulcan.utils.privacy import UNTRUSTED_RULE
+
 
 class SystemIdentity(BaseModel):
     """The structured data container representing Vulcan's identity."""
@@ -52,6 +54,7 @@ class IdentityProvider:
                 "You cannot save, store, log, schedule or execute anything yourself. Never claim "
                 "you did. Long-term memory is handled automatically after you reply.",
                 "If you don't know something about the user, say so instead of guessing.",
+                UNTRUSTED_RULE,
             ],
             preferences={
                 "environment": self.config.app.environment,

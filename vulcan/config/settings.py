@@ -207,6 +207,15 @@ SETTINGS: tuple[Setting, ...] = (
         max_length=80,
     ),
     Setting(
+        "voice.tts_metallic",
+        "voice",
+        "Metallic voice",
+        "A forge-metal filter on Vulcan's voice: off, light or strong. Made on this computer.",
+        "choice",
+        live=True,
+        choices=(("off", "Off"), ("light", "Light"), ("strong", "Strong")),
+    ),
+    Setting(
         "voice.stt_threads",
         "voice",
         "Whisper CPU threads",

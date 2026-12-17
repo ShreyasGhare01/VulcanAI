@@ -183,18 +183,27 @@ Each time it opens, it:
 
 1. shows a red splash screen and checks GitHub for new code. It only takes an update that can't
    lose anything: it pulls the branch you're on from the branch it tracks when you have no
-   uncommitted changes to tracked files and no commits GitHub doesn't have. Otherwise, or when
-   GitHub can't be reached, it says why and starts the version you have. When `pyproject.toml`
+   uncommitted changes to tracked files and no commits GitHub doesn't have. If you're on a pull
+   request branch that's been merged, it switches to `main`, which has everything that branch had.
+   Otherwise, or when GitHub can't be reached, it says why and starts the version you have. When `pyproject.toml`
    changed it runs `pip install -e .` (with the extras you already have, like `voice`), which
    can take a few minutes. After an update the app starts itself again on the new code;
-2. starts Vulcan (or connects to the one already running, for example one started with Windows),
+2. starts Ollama if it isn't running (`ollama serve`, output in `vulcan/workspace/ollama.log`),
+   then Vulcan (or connects to the one already running, for example one started with Windows),
    with its output in `vulcan/workspace/server.log`;
 3. opens the HUD in its window, signed in. The microphone works without a browser prompt, for
    Vulcan's own pages only. Links to other sites (like the Claude button) open in your normal
    browser.
 
-Closing the window stops the Vulcan it started, after the memory work is saved. **F11** toggles
-full screen and **Ctrl+R** reloads the HUD. `python -m vulcan.desktop --no-update` skips the
+Closing the window stops the Vulcan it started, after the memory work is saved. Then it asks
+Ollama to unload every model it holds, so no RAM stays taken, and stops Ollama if the app started
+it. An Ollama that was already running stays on, idle (a few dozen MB, no CPU): on Ubuntu the
+official installer runs it as a system service, which only `sudo systemctl stop ollama` can stop.
+A Vulcan the app found already running (started in the background) is left running, model and all.
+
+Only one copy of the app runs: opening it again brings its window to the front. It reopens at
+the size and place you left it. Ctrl+C in the terminal it was started from, or logging out, closes
+it the same careful way. **F11** toggles full screen and **Ctrl+R** reloads the HUD. `python -m vulcan.desktop --no-update` skips the
 update check.
 
 To put Vulcan in your app menu, run this once from the repository folder with `.venv` active:
@@ -383,6 +392,10 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
 
 ### 10 Settings
 
+The search box at the top (**Ctrl+F**) finds a setting in any tab: type a word or two, such as
+"browser" or "vault path", and every matching setting shows at once under its tab's name, ready
+to change there. **Esc** or clearing the box goes back to the tab you were on.
+
 - **Appearance**: accent colour (forge red, ember, molten gold, crimson), density, text size,
   animation (Auto follows Windows' "Animation effects" setting; Reduced stops the rotation but
   keeps the state colours; Off stops all motion) and the sidebar.
@@ -437,6 +450,7 @@ They last while the page is open.
 | **Ctrl+K** | Command palette. |
 | **Alt+N** | New conversation (Ctrl+N is kept by the browser for a new window). |
 | **Ctrl+/** | Go to Assistant and type. |
+| **Ctrl+F** | In Settings: search the settings. |
 | **Alt+1** ... **Alt+0** | Go to module 1 to 10. |
 | **Esc** | Closes the palette or a dialog, stops Vulcan speaking and the mic, and denies an open approval pop-up. |
 

@@ -6,6 +6,7 @@
 
 import { $, api, apiSend, bus, button, el, fillKv, prefs, store, toast } from "../core.js";
 import { newId, send } from "../link.js";
+import { currentView, show } from "../nav.js";
 import { DEFAULT_WIDGETS, WIDGETS, widgetOrder } from "./overview.js";
 
 const ACCENTS = [
@@ -19,6 +20,7 @@ export const SHORTCUTS = [
   ["Ctrl+K", "Command palette: go anywhere, run a command"],
   ["Alt+N", "New conversation (Ctrl+N is kept by the browser)"],
   ["Ctrl+/", "Focus the message box"],
+  ["Ctrl+F", "Search settings (in Settings)"],
   ["Alt+1 ... Alt+0", "Go to module 1 to 10"],
   ["Esc", "Close a dialog, stop the voice, or deny the approval on screen"],
   ["Enter / Shift+Enter", "Send / new line in the message box"],
@@ -288,6 +290,7 @@ async function save(s, value) {
 
 function settingRow(s) {
   const row = el("div", "setting setting-edit");
+  row.dataset.key = s.key; // so a search for "web.browser" finds it too
   const text = el("div");
   const meta = el("div", "setting-meta");
   meta.append(el("span", "tag", sourceText(s)), el("span", `tag ${s.live ? "tag-live" : ""}`, s.live ? "Applies now" : "Applies after a restart"));
@@ -425,6 +428,104 @@ async function loadSettings() {
     drawStartup(null);
   }
 }
+
+// --- search ---
+// Typing in the search box shows the matching settings of every tab at once, each under its
+// tab's name, and edits work right there. Every word typed must appear in the setting's name,
+// help, current choices, its tab or its key. Clearing the search goes back to the tab you were on.
+
+const view = document.querySelector('[data-view="settings"]');
+const searchBox = $("set-search");
+const tabLabels = new Map([...view.querySelectorAll(".tabs [data-tab]")].map((b) => [b.dataset.tab, b.textContent]));
+for (const p of view.querySelectorAll(":scope > [data-panel]")) p.dataset.label = tabLabels.get(p.dataset.panel) || "";
+
+function matches(words, text) {
+  const t = text.toLowerCase();
+  return words.every((w) => t.includes(w));
+}
+
+// Within a panel, a heading (and its intro) is hidden while none of the settings under it match.
+function hideEmptyHeadings(box, searching) {
+  let section = [];
+  const close = () => {
+    const visible = section.some((n) => (n.matches(".setting, .widget-row") || n.querySelector(".setting, .widget-row")) && !n.hidden);
+    for (const n of section) if (!n.matches(".setting, .widget-row")) n.hidden = searching && !visible;
+    section = [];
+  };
+  for (const node of box.children) {
+    if (node.tagName === "H2" || node.tagName === "H3") close();
+    section.push(node);
+  }
+  close();
+}
+
+function applySearch() {
+  const words = searchBox.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = words.length > 0;
+  const panels = [...view.querySelectorAll(":scope > [data-panel]")];
+  let found = 0;
+  for (const panel of panels) {
+    const tab = `${panel.dataset.label} ${panel.dataset.panel}`;
+    let panelHits = 0;
+    for (const box of panel.children) {
+      const rows = [...box.querySelectorAll(".setting, .widget-row")];
+      let hits = 0;
+      if (rows.length) {
+        for (const row of rows) {
+          const hit = !searching || matches(words, `${row.textContent} ${row.dataset.key || ""} ${tab}`);
+          row.hidden = !hit;
+          if (hit) hits += 1;
+        }
+      } else {
+        hits = !searching || matches(words, `${box.textContent} ${tab}`) ? 1 : 0;
+      }
+      box.hidden = searching && hits === 0;
+      if (rows.length) hideEmptyHeadings(box, searching);
+      panelHits += hits;
+    }
+    if (searching) panel.hidden = panelHits === 0;
+    found += searching ? panelHits : 0;
+  }
+  view.classList.toggle("searching", searching);
+  $("set-search-none").hidden = !searching || found > 0;
+  const count = searching ? (found === 1 ? "1 match" : `${found} matches`) : "";
+  const counter = $("set-search-count");
+  if (counter.textContent !== count) counter.textContent = count;
+}
+
+function endSearch() {
+  searchBox.value = "";
+  applySearch();
+  show("settings"); // back to the tab you were on
+}
+
+searchBox.addEventListener("input", () => {
+  if (searchBox.value.trim()) applySearch();
+  else endSearch();
+});
+searchBox.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && searchBox.value) {
+    e.stopPropagation(); // Esc here only clears the search
+    endSearch();
+  }
+});
+// Picking a tab ends the search.
+view.querySelector(".tabs").addEventListener("click", () => {
+  if (view.classList.contains("searching")) endSearch();
+});
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && currentView() === "settings") {
+    e.preventDefault();
+    searchBox.focus();
+    searchBox.select();
+  }
+});
+// Settings are drawn again when they load or are saved: keep the search applied to them.
+// (Changes to the match count itself are left out, or this would run forever.)
+const searchBar = searchBox.parentElement;
+new MutationObserver((changes) => {
+  if (searchBox.value.trim() && changes.some((c) => !searchBar.contains(c.target))) applySearch();
+}).observe(view, { childList: true, subtree: true });
 
 bus.on("link", ({ kind }) => {
   if (kind === "online") loadSettings();

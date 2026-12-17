@@ -7,7 +7,9 @@ Opening it:
 3. shows the HUD in its own window, with the red V icon. The microphone is allowed for Vulcan's
    own pages only; any other link opens in your normal browser.
 
-Closing the window stops the server it started, after memories are saved. `install` adds Vulcan
+Closing the window stops the server it started, after memories are saved, then unloads the
+model from Ollama and stops Ollama if the app started it. Only one copy runs: opening it again
+brings the window to the front. It reopens at the size and place it had. `install` adds Vulcan
 to the app menu (Linux) or the Start menu (Windows); `remove` takes it out again.
 
 Only the standard library, PySide6 and the updater are imported before the update check, so the
@@ -15,14 +17,27 @@ check never runs half old and half new code.
 """
 
 import argparse
+import getpass
+import signal
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QObject,
+    QSettings,
+    QStandardPaths,
+    Qt,
+    QThread,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QShortcut
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -102,6 +117,8 @@ class Starter(QThread):
     def __init__(self, check_updates: bool) -> None:
         super().__init__()
         self.check_updates = check_updates
+        self.backend: Any = None  # set as soon as it exists, so closing early still stops it
+        self.cancelled = False  # the app is closing: stop waiting
 
     def run(self) -> None:
         if self.check_updates:
@@ -116,16 +133,16 @@ class Starter(QThread):
             # Imported only now: after an update this process has been replaced by a new one.
             from vulcan.desktop.backend import Backend
 
-            backend = Backend()
+            backend = self.backend = Backend()
             backend.start()
         except Exception as exc:  # Bad settings, missing package: show it, don't crash.
             self.failed.emit(f"Vulcan couldn't start: {exc}")
             return
         if backend.process is None:
             self.status.emit("Vulcan is already running. Connecting…")
-        if backend.wait_ready():
+        if backend.wait_ready(cancelled=lambda: self.cancelled):
             self.ready.emit(backend)
-        else:
+        elif not self.cancelled:
             backend.stop()
             self.failed.emit(
                 "Vulcan's server didn't start. The end of its log "
@@ -201,8 +218,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Vulcan")
         self.setMinimumSize(960, 600)
-        screen = QApplication.primaryScreen().availableGeometry()
-        self.resize(int(screen.width() * 0.85), int(screen.height() * 0.85))
+        # Opens where and how big it was last time.
+        self.prefs = QSettings("Vulcan", "Desktop")
+        if not self.restoreGeometry(self.prefs.value("geometry", b"")):  # type: ignore[arg-type]
+            screen = QApplication.primaryScreen().availableGeometry()
+            self.resize(int(screen.width() * 0.85), int(screen.height() * 0.85))
         # A profile of its own, kept on disk: the sign-in cookie and the HUD's layout
         # preferences survive a restart (Qt's default profile forgets them).
         # Owned by the app, not the window, so it outlives the page that uses it.
@@ -219,6 +239,17 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("F11"), self, self._toggle_full_screen)
         QShortcut(QKeySequence("Ctrl+R"), self, self.view.reload)
         self.view.load(QUrl(url))
+
+    def closeEvent(self, event: Any) -> None:
+        self.prefs.setValue("geometry", self.saveGeometry())
+        super().closeEvent(event)
+
+    def bring_to_front(self) -> None:
+        if self.isMinimized():
+            self.showNormal()
+        self.show()
+        self.raise_()
+        self.activateWindow()
 
     def _toggle_full_screen(self) -> None:
         self.showNormal() if self.isFullScreen() else self.showFullScreen()
@@ -244,6 +275,40 @@ def _dark_title_bar(window: QWidget) -> None:
         pass  # Older Windows: the normal title bar.
 
 
+INSTANCE_NAME = f"vulcan-desktop-{getpass.getuser()}"
+
+
+def _already_open() -> bool:
+    """True (after asking it to come to the front) when this app is already open."""
+    socket = QLocalSocket()
+    socket.connectToServer(INSTANCE_NAME)
+    if not socket.waitForConnected(500):
+        return False
+    socket.write(b"show")
+    socket.waitForBytesWritten(500)
+    socket.disconnectFromServer()
+    return True
+
+
+def _log_crashes() -> None:
+    """Unexpected errors in the app go to a log file and a message, not a silent exit."""
+    folder = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+    log = folder / "desktop.log"
+
+    def hook(kind: Any, value: Any, tb: Any) -> None:
+        text = "".join(traceback.format_exception(kind, value, tb))
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(text + "\n")
+        except OSError:
+            pass
+        sys.__excepthook__(kind, value, tb)
+        QMessageBox.critical(None, "Vulcan", f"Something went wrong (logged in {log}):\n\n{value}")
+
+    sys.excepthook = hook
+
+
 def _relaunch() -> None:
     """Starts this app again (the new code) without checking for updates a second time."""
     subprocess.Popen(
@@ -265,6 +330,19 @@ def run_app(check_updates: bool) -> int:
     app.setApplicationName("Vulcan")
     app.setDesktopFileName(launchers.APP_ID)  # Linux: the dock matches vulcan.desktop.
     app.setWindowIcon(QIcon(str(ICON)))
+    if _already_open():
+        return 0
+    _log_crashes()
+    # One window at a time: opening Vulcan again brings this one to the front.
+    instance = QLocalServer()
+    QLocalServer.removeServer(INSTANCE_NAME)  # left over if the app crashed
+    instance.listen(INSTANCE_NAME)
+    # Ctrl+C in a terminal, or the session ending (SIGTERM): close properly, memories saved.
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: app.quit())
+    wake = QTimer(interval=300)  # lets Python run those signal handlers while Qt waits
+    wake.timeout.connect(lambda: None)
+    wake.start()
 
     splash = Splash()
     splash.show()
@@ -272,7 +350,20 @@ def run_app(check_updates: bool) -> int:
     starter = Starter(check_updates)
     starter.status.connect(splash.say)
 
+    def bring_to_front() -> None:
+        connection = instance.nextPendingConnection()
+        if connection is not None:
+            connection.deleteLater()
+        target = state.get("window") or splash
+        if isinstance(target, MainWindow):
+            target.bring_to_front()
+        else:
+            target.raise_()
+
+    instance.newConnection.connect(bring_to_front)
+
     def relaunch() -> None:
+        instance.close()  # so the new copy doesn't think this one is still open
         _relaunch()
         app.quit()
 
@@ -309,11 +400,13 @@ def run_app(check_updates: bool) -> int:
     starter.failed.connect(failed)
     starter.start()
     code = app.exec()
+    starter.cancelled = True
     starter.wait()
+    instance.close()
     if "window" in state:
         # The page before its profile, as Qt WebEngine requires.
         shiboken6.delete(state.pop("window"))
-    backend = state.get("backend")
+    backend = state.get("backend") or starter.backend
     if backend is not None and backend.process is not None:
         splash.say("Saving memories and closing…")
         splash.show()

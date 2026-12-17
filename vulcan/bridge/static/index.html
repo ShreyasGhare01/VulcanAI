@@ -386,6 +386,10 @@
     <!-- 10 SETTINGS -->
     <section class="view" data-view="settings" aria-label="Settings" hidden>
       <div class="restart-bar" id="set-restart" hidden></div>
+      <div class="set-search">
+        <input type="search" id="set-search" placeholder="Search settings (Ctrl+F)" aria-label="Search settings" autocomplete="off" spellcheck="false">
+        <span class="muted small" id="set-search-count" aria-live="polite"></span>
+      </div>
       <div class="tabs" data-tabs="settings" role="tablist">
         <button type="button" data-tab="appearance" role="tab">Appearance</button>
         <button type="button" data-tab="dashboard" role="tab">Dashboard</button>
@@ -413,6 +417,7 @@
         <h3>Keyboard shortcuts</h3>
         <dl class="kv" id="set-keys"></dl>
       </div></div>
+      <p class="muted" id="set-search-none" hidden>No setting matches. Try another word, like "browser", "voice" or "vault".</p>
     </section>
   </main>
 </div>

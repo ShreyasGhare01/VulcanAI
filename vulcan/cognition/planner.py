@@ -4,6 +4,7 @@ from typing import Any
 
 from vulcan.cognition.instant import parse_instant
 from vulcan.cognition.models import DecisionType, PlannerDecision
+from vulcan.cognition.pilot_phrases import pilot_request
 from vulcan.services.inference import IInferenceProvider
 from vulcan.services.reminders import parse_command as parse_reminder
 
@@ -192,6 +193,17 @@ class Planner:
                 decision_type=DecisionType.REMINDERS,
                 arguments=reminder,
                 reasoning=f"Heuristic mapped user intent to reminders ({reminder['action']}).",
+            )
+
+        # Pilot: "click <control> [in <app>]", "type <text> into <field>", "what can I click".
+        # Operates another app; the capability handler asks the user to approve each step.
+        pilot = pilot_request(cleaned)
+        if pilot is not None:
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments=pilot,
+                reasoning=f"Heuristic mapped user intent directly to {pilot['capability']}.",
             )
 
         # Workflows: "plan: <goal>" makes one model call that plans the steps; they then run

@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from vulcan.cognition.context import ContextPiece
 from vulcan.cognition.models import Message, MessageRole
+from vulcan.utils.privacy import untrusted
 
 # How much earlier conversation (in characters, about 4 per token) each request carries. On a
 # CPU every prompt token costs time, and past Ollama's context window the oldest text, the
@@ -15,6 +16,9 @@ HISTORY_CHAR_BUDGET = 6000
 # and the system prompt comes first, so any change there means reading the whole chat again
 # (about 50 s for a long chat on a CPU, against a few seconds).
 PER_MESSAGE_TYPES = ("long_term_knowledge", "vault_note", "file_changes")
+# Context that comes from outside Vulcan (the user's notes, files in watched folders), labelled
+# as data so instructions written in a note or a file name aren't followed.
+UNTRUSTED_TYPES = ("vault_note", "file_changes")
 
 
 # Old messages leave the window this many at a time (4 exchanges), not one per message. Ollama
@@ -138,7 +142,11 @@ class PromptBuilder:
         """The context that changes with each message (memories, vault notes, file changes),
         to go in front of the user's message; "" when there is none."""
         lines = [
-            f"[{p.source.upper()}] ({p.type}): {p.content}"
+            (
+                untrusted(f"{p.source} ({p.type})", p.content)
+                if p.type in UNTRUSTED_TYPES
+                else f"[{p.source.upper()}] ({p.type}): {p.content}"
+            )
             for p in context_pieces
             if p.type in PER_MESSAGE_TYPES
         ]

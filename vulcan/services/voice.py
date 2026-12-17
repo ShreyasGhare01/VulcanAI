@@ -113,6 +113,49 @@ def _run_whisper(model: Any, audio: Any, language: str | None, vad: bool, hint: 
     return " ".join(s.text.strip() for s in segments).strip()
 
 
+# The metallic voice filter: (comb delay s, comb gain, doubling delay s, doubling gain,
+# ring modulation Hz, ring mix). A short comb gives the hollow "inside a helmet" ring, the
+# doubling thickens it, and a little ring modulation adds the robotic edge.
+METALLIC = {
+    "light": (0.0035, 0.45, 0.011, 0.25, 55.0, 0.18),
+    "strong": (0.0045, 0.65, 0.013, 0.4, 70.0, 0.38),
+}
+
+
+def metallic_wav(wav_bytes: bytes, strength: str) -> bytes:
+    """wav_bytes (16-bit mono, as Piper writes it) through the metallic filter; unchanged for
+    "off" or an unknown strength. Keeps the loudest peak where it was, so it never clips."""
+    params = METALLIC.get(strength)
+    if params is None:
+        return wav_bytes
+    import numpy as np
+
+    with wave.open(io.BytesIO(wav_bytes), "rb") as src:
+        wav_params = src.getparams()
+        frames = src.readframes(src.getnframes())
+    if wav_params.sampwidth != 2 or wav_params.nchannels != 1 or not frames:
+        return wav_bytes
+    rate = wav_params.framerate
+    x = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+    comb_s, comb_gain, double_s, double_gain, ring_hz, ring_mix = params
+    y = x.copy()
+    for taps, delay_s, gain in ((2, comb_s, comb_gain), (1, double_s, double_gain)):
+        for k in range(1, taps + 1):
+            d = int(rate * delay_s * k)
+            if 0 < d < len(x):
+                y[d:] += (gain**k) * x[:-d]
+    t = np.arange(len(y), dtype=np.float32) / rate
+    y = (1.0 - ring_mix) * y + ring_mix * y * np.sin(2.0 * np.pi * ring_hz * t)
+    peak_in, peak_out = float(np.max(np.abs(x))), float(np.max(np.abs(y)))
+    if peak_out > 0:
+        y *= min(peak_in, 0.98) / peak_out
+    out = io.BytesIO()
+    with wave.open(out, "wb") as dst:
+        dst.setparams(wav_params)
+        dst.writeframes((np.clip(y, -1.0, 1.0) * 32767.0).astype("<i2").tobytes())
+    return out.getvalue()
+
+
 def pcm16_to_float(audio: bytes) -> Any:
     """16-bit little-endian PCM to the float32 array in [-1, 1] faster-whisper takes."""
     import numpy as np
@@ -579,4 +622,4 @@ class VoiceService:
         buffer = io.BytesIO()
         with self._tts_lock, wave.open(buffer, "wb") as wav:
             voice.synthesize_wav(text, wav)
-        return buffer.getvalue()
+        return metallic_wav(buffer.getvalue(), self.config.tts_metallic)

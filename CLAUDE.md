@@ -59,6 +59,7 @@ Run the tests and ruff before saying a change is done.
   - Only `<area>.read` permissions run on an enabled skill alone. Anything else is consequential and needs the user's approval each time it runs (`vulcan/core/approvals.py`; the HUD shows Approve/Deny). It's denied on Deny, after 60 s without an answer, when no HUD is connected, and at shutdown. Never add an auto-approve path.
   - Skills are switched on in the HUD toolbox (WebSocket `skill_toggle`), saved to `<workspace>/toolbox.json`.
   - A gate check is per skill: every capability of a skill needs all of the skill's permissions.
+- **Leak guard and labels** (`vulcan/utils/privacy.py`): text that leaves the PC (Claude hand-off, web search) or is written down (logs, Life Log, memories) goes through `mask_secrets`/`mask`; outside text given to the model (vault notes, file changes, tool output for agents) goes through `untrusted()`, explained by `UNTRUSTED_RULE` in the system prompt. Use them for any new path.
 - **Obsidian vault:** read freely, ask before editing, never delete.
 - **Code borrowed from adewaskar/jarvis:** keep its MIT notice and record the source file and commit in `THIRD_PARTY_NOTICES.md`. Don't copy Jarvis's audio files.
 - Keep docs honest: README and ROADMAP must describe what actually works.

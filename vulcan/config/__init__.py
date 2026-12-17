@@ -159,6 +159,8 @@ class VoiceConfig:
     tts_voice: a Piper voice name (VULCAN_VOICE_TTS_VOICE), downloaded on first use.
     tts_threads: CPU threads for Piper, 0 for onnxruntime's default (VULCAN_VOICE_TTS_THREADS).
     The default, all cores, measured 2-3x slower per sentence on a 12-thread laptop CPU than 4.
+    tts_metallic: a metallic filter on Piper's voice: "off", "light" or "strong"
+    (VULCAN_VOICE_TTS_METALLIC). Done in numpy on this computer, after Piper.
     voices_dir: where Piper voices are kept; "" means <workspace>/voices (VULCAN_VOICE_VOICES_DIR).
     stt_partial_model: a smaller faster-whisper model for the live text shown while you speak,
     or "" for no live text (VULCAN_VOICE_STT_PARTIAL_MODEL).
@@ -186,6 +188,7 @@ class VoiceConfig:
         self.stt_threads: int = 0
         self.tts_voice: str = "en_GB-alan-medium"
         self.tts_threads: int = 4
+        self.tts_metallic: str = "off"
         self.voices_dir: str = ""
         self.stt_partial_model: str = "tiny.en"
         self.stt_hint: str = "Vulcan."

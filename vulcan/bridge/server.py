@@ -25,10 +25,13 @@ from vulcan.bridge.hud_routes import hud_router
 from vulcan.bridge.settings_routes import settings_router
 from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
+from vulcan.core.event_bus import IEventBus
+from vulcan.events import Event
 from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
 from vulcan.memory.store import MEMORY_COLLECTION
 from vulcan.services.voice import VoiceService
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import describe_masked, mask_secrets
 
 # The HUD's files are small and local: make the browser check for a newer copy on each load
 # (a cheap 304 when unchanged) so an updated HUD is never served stale from cache.
@@ -260,8 +263,12 @@ def build_claude_handoff(core: Core, text: str, include_chat: bool = False) -> d
         prompt += "\n\n---\nContext about me from my personal assistant:\n" + "\n".join(
             f"- {line}" for line in lines
         )
+    # The leak guard: keys, codes, card numbers and passwords are hidden before the user can
+    # copy or open the prompt, since it leaves the computer for claude.ai.
+    masked = mask_secrets(prompt)
     return {
-        "prompt": prompt,
+        "prompt": masked.text,
+        "hidden": describe_masked(masked),
         "memories": len(memories),
         "vault_notes": len(notes),
         "chat_turns": len(turns),
@@ -292,6 +299,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        for name, handler in tool_handlers.items():
+            events.unsubscribe(name, handler)
         if shut_down_core:
             logger.info("Waiting for background memory work to finish...")
             await asyncio.to_thread(core.shutdown)
@@ -328,6 +337,24 @@ def create_app(
         return True
 
     core.approvals.set_listener(deliver)
+    # A tool starting and finishing (in chat or a workflow) drives the HUD core's tool state.
+    events = core.container.resolve(IEventBus)
+
+    def tool_activity(state: str) -> Callable[[Event], None]:
+        def send(event: Event) -> None:
+            capability = event.data.get("capability")
+            if capability and event.data.get("command", "ExecuteCapability") == "ExecuteCapability":
+                deliver({"type": "tool_activity", "capability": capability, "state": state})
+
+        return send
+
+    tool_handlers = {
+        "Command.Started": tool_activity("running"),
+        "Command.Executed": tool_activity("done"),
+        "Capability.ExecutionFailed": tool_activity("failed"),
+    }
+    for name, handler in tool_handlers.items():
+        events.subscribe(name, handler)
     # Every change to a workflow (a step started or finished, a control used) updates the HUD.
     core.workflows.set_listener(
         lambda workflows: deliver({"type": "workflows", "workflows": workflows})

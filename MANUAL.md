@@ -262,11 +262,12 @@ workflow, the mic), never from an animation for show. In order of priority:
 | `OFFLINE` / `CONNECTING` / `LOCKED` | No link to the server (it retries on its own), or the browser isn't signed in. The core is grey and still. |
 | `AWAITING APPROVAL` | An action is waiting for your yes or no. The core turns amber. |
 | `TRANSCRIBING` / `HEARING YOU` | The mic heard you and your speech is being turned into text. |
-| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core speeds up. |
+| `RUNNING TOOL` | A tool is running (a file read, a git command, a workflow step). Its name and seconds are under the state; the core's rings ripple outward and the arcs turn in steps. |
+| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core's rings pull in tight and swirl fast. |
 | `RESPONDING` | A reply is streaming in. The core flares once per piece. |
 | `SPEAKING` | Vulcan is reading a reply aloud. The centre of the core swells and brightens with its voice. |
 | `MODEL OFFLINE` | Ollama isn't answering. Replies will fail until it's back. |
-| `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). |
+| `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). The core glitches in short bursts. |
 | `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
 | `WORKFLOW` | A workflow step is running in the background. |
 | `NEEDS YOU` | A workflow is waiting for you: an agent's output to review, or a failed step. |
@@ -668,6 +669,10 @@ sooner**). To stop it, start talking (it stops straight away), or press **Esc**.
 Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
 can still mishear itself.
 
+**Settings > Voice > Metallic voice** (Off, Light, Strong; applies to the next sentence) runs
+Piper's voice through a forge-metal filter: a short echo, a doubled voice and a little ring
+modulation, made with numpy on your PC. Off by default.
+
 ### The wake word ("Vulcan")
 
 In **Voice Studio**, switch **Wake word** on. It's off until you do. The mic then stays open and
@@ -1039,6 +1044,27 @@ Vulcan runs entirely on your machine. The only things that go out:
 
 Your chat, memories, screen text and voice audio stay on your PC. Audio is handled in memory and
 never saved.
+
+**The leak guard** hides secrets before text leaves your PC or is written down: API keys and
+tokens (Anthropic, OpenAI, GitHub, AWS, Google and others), one-time codes ("your verification
+code is 482913"), card numbers (checked with the card-number checksum), "password: ..." or
+"my password is ..." values, and the exact values of secret-looking environment variables on
+your PC (names with KEY, TOKEN, SECRET, PASSWORD). They become `[hidden key]`, `[hidden code]`,
+`[hidden card number]` or `[hidden]` in:
+
+- the Claude hand-off prompt (the HUD says how many it hid) and `claude.handoff` workflow steps;
+- web searches (the reply says what was hidden from the search);
+- the Life Log, saved memories, and the console and log file.
+
+It works on patterns, so treat it as a safety net, not a promise: a password that is an ordinary
+word with no "password" label in front of it gets through. Your chat history itself is kept as
+you typed it. The approval pop-up for a web search shows the words before masking.
+
+**Outside text is labelled.** Vault snippets, watched-folder changes and a tool's output passed
+to an agent go to the model inside `<<<UNTRUSTED ...>>>` labels, and the model's rules say never
+to follow instructions written inside them. Screen text already had its own label. This makes a
+prompt injection in a note or file much less likely to work, but a small local model can still
+be fooled, which is why every action keeps its approval pop-up.
 
 The HUD's sign-in token keeps out other programs and other user accounts that can't read your
 files. It doesn't protect against a program already running as you, which could read the token

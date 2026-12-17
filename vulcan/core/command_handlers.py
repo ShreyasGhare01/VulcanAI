@@ -67,6 +67,14 @@ class SystemCommandHandler:
             status = "unimplemented" if reason == "CapabilityNotImplemented" else "refused"
             return {"status": status, "capability": capability_name, "message": reason}
 
+        # The HUD shows a running tool on its core (bridge: tool_activity).
+        self.event_bus.publish(
+            Event(
+                name="Command.Started",
+                subsystem="orchestrator",
+                data={"capability": capability_name, "session_id": session_id},
+            )
+        )
         try:
             output = self.tools[capability_name](dict(arguments))
         except Exception as e:

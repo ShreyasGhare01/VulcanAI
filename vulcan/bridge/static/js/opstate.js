@@ -15,6 +15,7 @@ const STATES = {
   approval: ["AWAITING APPROVAL", "Waiting for your approval", "", "warn"],
   transcribing: ["TRANSCRIBING", "Transcribing", "Turning your speech into text on this computer.", "hot"],
   hearing: ["HEARING YOU", "Hearing you", "Speech detected on the mic.", "hot"],
+  tool: ["RUNNING TOOL", "Running a tool", "", "hot"],
   processing: ["FORGING", "Processing", "The model is working on its first words.", "hot"],
   responding: ["RESPONDING", "Responding", "The reply is streaming in.", "hot"],
   speaking: ["SPEAKING", "Speaking", "Reading the reply aloud with the local voice.", "hot"],
@@ -28,6 +29,10 @@ const STATES = {
 
 // A failed reply shows as an error for this long, unless something newer happens.
 const ERROR_SHOW_MS = 20000;
+// A tool whose "done" never arrived (a dropped link) stops counting as running after this.
+const TOOL_STALE_MS = 10 * 60 * 1000;
+// capability -> when it started, from the bridge's tool_activity messages.
+const runningTools = new Map();
 let forgingSecs = 0;
 let current = null;
 
@@ -40,6 +45,8 @@ function compute() {
   const v = store.voice;
   if (v.listen === "transcribing") return "transcribing";
   if (v.listen === "hearing") return "hearing";
+  for (const [name, at] of runningTools) if (Date.now() - at > TOOL_STALE_MS) runningTools.delete(name);
+  if (runningTools.size) return "tool";
   if (chat.current !== null) {
     const r = chat.replies.get(chat.current);
     return r && r.firstTokenAt === undefined ? "processing" : "responding";
@@ -71,6 +78,11 @@ function detailFor(state) {
     case "review": {
       const wf = store.workflows.find((w) => w.status === "review" || w.status === "failed");
       return `${wf.status === "review" ? "Review what an agent wrote" : "A step failed (retry, skip or abort)"}: ${wf.goal}`;
+    }
+    case "tool": {
+      const names = [...runningTools.keys()];
+      const secs = (Date.now() - Math.min(...runningTools.values())) / 1000;
+      return `${names.join(", ")} (${secs.toFixed(0)}s)`;
     }
     case "processing":
       return `The model is working on its first words (${forgingSecs.toFixed(1)}s).`;
@@ -109,6 +121,18 @@ export function currentState() {
 for (const event of ["link", "approvals", "chat", "workflows-changed", "voice", "msg:status", "msg:workflows"]) {
   bus.on(event, refresh);
 }
+bus.on("msg:tool_activity", (m) => {
+  if (m.state === "running") runningTools.set(m.capability, Date.now());
+  else runningTools.delete(m.capability);
+  refresh();
+});
+bus.on("link", () => {
+  if (store.link !== "online") runningTools.clear();
+});
+// Keep the running tool's seconds counting.
+setInterval(() => {
+  if (current === "tool") refresh();
+}, 1000);
 bus.on("forging", (secs) => {
   forgingSecs = secs;
   refresh();

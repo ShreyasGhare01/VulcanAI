@@ -579,6 +579,7 @@ def test_claude_handoff_without_context_is_just_the_question(
         "type": "claude_handoff",
         "id": "h1",
         "prompt": "Explain Fourier transforms",
+        "hidden": "",
         "memories": 0,
         "vault_notes": 0,
         "chat_turns": 0,

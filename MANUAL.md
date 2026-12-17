@@ -59,7 +59,7 @@ A few things to expect:
 | [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
 | [Ollama](https://ollama.com/download) | Runs the language model. |
 | [Git](https://git-scm.com/download/win) | To clone the repository. The `git` skill also uses it. |
-| A Chromium-based browser (Chrome or Edge) | For the HUD. Chrome is also what the `websearch` skill opens. |
+| A Chromium-based browser (Chrome or Edge) | For the HUD. The `websearch` skill opens your default browser, or the one picked in Settings > System > Web browser. |
 | Optional: a microphone and headphones | For voice. Headphones stop Vulcan from hearing itself. |
 
 ## 3. Install from a fresh clone
@@ -440,7 +440,7 @@ skill has to be switched on in Capabilities first.
 | `append to file notes/todo.md: call the bank` | filewriter | Adds a line at the end, after you approve. |
 | `git status`, `git log`, `git branches` (plus a repo's folder name if you listed several) | git | Shows the repository's state. |
 | `run command: dir` | terminal | Runs the command in the workspace folder, after you approve. |
-| `search the web for cast iron kilns` | websearch | Opens a Google search in Chrome, after you approve. |
+| `search the web for cast iron kilns` | websearch | Opens a Google search in your web browser, after you approve. |
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
 
@@ -471,7 +471,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eig
 | `git` | `git.read` | No | `status`, `log` (last 15 commits) and `branches` of repositories you list in `VULCAN_GIT_REPOS`. |
 | `filewriter` | `filesystem.write` | Yes | Creates or appends to text files in the workspace folder. Never overwrites or deletes. Up to 20,000 characters. |
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
-| `websearch` | `web.open` | Yes | Opens a Google search in Chrome (or your default browser). Vulcan doesn't read the results. |
+| `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |

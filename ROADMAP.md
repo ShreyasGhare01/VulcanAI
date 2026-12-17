@@ -179,7 +179,7 @@ and at shutdown); four first-party skills, triggered by fixed phrases: `filesyst
 …"), `filewriter` ("write file …: …", "append to file …: …", workspace only, asks each time),
 `git` (read-only "git status/log/branches" for repositories listed in `VULCAN_GIT_REPOS`) and
 `terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit) and `websearch`
-("search the web for …" opens a Google search in Chrome, asks each time; no search API, so
+("search the web for …" opens a Google search in the chosen web browser, asks each time; no search API, so
 Vulcan doesn't read the results), and `screen` ("read my screen[: question]" or the HUD's
 Screen button: after you approve, captures the window in front a few seconds later, reads its
 text with Windows' built-in OCR, and the model explains it in that message's single call; never

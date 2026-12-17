@@ -11,16 +11,19 @@ import httpx
 import pytest
 
 from tests.fakes import TEST_TOKEN, EmptyChroma, FakeInference, signed_in_client
+from vulcan.agents.framework import SkillContext
 from vulcan.app import Core, build_core
 from vulcan.bridge.server import create_app
 from vulcan.cognition.models import DecisionType
 from vulcan.cognition.planner import Planner
-from vulcan.config import ModelConfig
+from vulcan.config import ModelConfig, VulcanConfig
+from vulcan.config.settings import BY_KEY
 from vulcan.core.models import Capability, SkillManifest
 from vulcan.core.permissions import PermissionGate
 from vulcan.core.registry import CapabilityRegistry
 from vulcan.services.inference import InferenceRequest, OllamaProvider, ToolCall
-from vulcan.skills.websearch.skill import SEARCH_URL, WebSearchTool
+from vulcan.skills.websearch import skill as websearch
+from vulcan.skills.websearch.skill import BROWSERS, SEARCH_URL, WebSearchTool
 
 # --- the permission gate ---
 
@@ -346,6 +349,49 @@ def test_web_search_reports_a_browser_that_will_not_open() -> None:
     assert "Couldn't open the browser: no display" in WebSearchTool(broken).execute({"query": "a"})
 
 
+def test_browser_setting_choices_match_the_skill() -> None:
+    names = [v for v, _label in BY_KEY["web.browser"].choices]
+    assert names == ["auto", *BROWSERS, "custom"]
+
+
+def test_open_url_uses_the_chosen_browser(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    launched: list[list[str]] = []
+    defaults: list[str] = []
+    monkeypatch.setattr(websearch, "_launch", lambda program, url: launched.append([program, url]))
+    monkeypatch.setattr(websearch, "open_default", defaults.append)
+    monkeypatch.setattr(websearch.sys, "platform", "linux")
+    monkeypatch.setattr(websearch.shutil, "which", lambda _name: None)
+
+    assert websearch.open_url("u") == "your default browser"
+    assert defaults == ["u"] and launched == []
+
+    # Snap browsers (Opera GX on Ubuntu) are found in /snap/bin even when it isn't on PATH.
+    snap = tmp_path / "opera-gx"
+    snap.write_text("")
+    snap.chmod(0o755)
+    monkeypatch.setattr(websearch, "LINUX_EXTRA_DIRS", (str(tmp_path),))
+    assert websearch.open_url("u", "opera_gx") == "Opera GX"
+    assert launched == [[str(snap), "u"]]
+
+    assert websearch.open_url("u", "firefox") == "your default browser (Firefox wasn't found)"
+    assert websearch.open_url("u", "custom", str(snap)) == "opera-gx"
+    assert "no custom browser program is set" in websearch.open_url("u", "custom", "")
+    assert len(defaults) == 3
+
+
+def test_web_search_reads_the_browser_setting_each_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        websearch, "open_url", lambda url, browser, path: calls.append((url, browser, path)) or "B"
+    )
+    config = VulcanConfig()
+    tool = websearch.create_skill(SkillContext(config)).tools[0]
+    tool.execute({"query": "a"})
+    config.web.browser = "opera_gx"  # what a live change from the HUD does
+    tool.execute({"query": "a"})
+    assert [c[1] for c in calls] == ["auto", "opera_gx"]
+
+
 def test_planner_maps_web_search_phrases() -> None:
     planner = Planner(FakeInference())
     decision = planner.make_decision("Search the web for kiln temperatures")
@@ -358,11 +404,11 @@ def test_planner_maps_web_search_phrases() -> None:
 def test_web_search_always_asks(monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
 
-    def opener(url: str) -> str:
+    def opener(url: str, *_setting: str) -> str:
         opened.append(url)
         return "Chrome"
 
-    monkeypatch.setattr("vulcan.skills.websearch.skill.open_in_chrome", opener)
+    monkeypatch.setattr("vulcan.skills.websearch.skill.open_url", opener)
     core, _ = _core()
     hud = Hud(core)
     try:

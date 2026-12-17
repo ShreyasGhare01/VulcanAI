@@ -366,7 +366,7 @@ tools (`ExecuteCapability` on the command bus), so they hold whatever sends the 
 
 Fixed phrases run a skill without a model call: "read file plan.txt", "write file a.md: text",
 "append to file a.md: text", "git status|log|branches [repo]", "run command: dir",
-"search the web for kilns" (`websearch` opens a Google search in Chrome; Vulcan doesn't read the
+"search the web for kilns" (`websearch` opens a Google search in the chosen web browser; Vulcan doesn't read the
 results) and "add to note Inbox.md: text" (`vaultwriter` appends to a note in the personal vault,
 or creates it; it never changes or deletes existing text, and reads each write back to check
 it). The reply is the tool's output, except for "read my screen" (optionally ": question"):

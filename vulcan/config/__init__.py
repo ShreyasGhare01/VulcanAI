@@ -208,6 +208,19 @@ class ApprovalsConfig:
         self.timeout_seconds: float = 60.0
 
 
+class WebConfig:
+    """Which browser the websearch skill opens (HUD Settings > System > Web browser).
+
+    browser: "auto" for the computer's default browser, a name from
+    vulcan/skills/websearch/skill.py BROWSERS (chrome, firefox, edge, opera_gx, ...), or "custom"
+    for the program in browser_path (VULCAN_WEB_BROWSER, VULCAN_WEB_BROWSER_PATH).
+    """
+
+    def __init__(self) -> None:
+        self.browser: str = "auto"
+        self.browser_path: str = ""
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -226,6 +239,7 @@ class VulcanConfig:
         self.voice = VoiceConfig()
         self.watch = WatchConfig()
         self.approvals = ApprovalsConfig()
+        self.web = WebConfig()
         # Settings saved from the HUD that were skipped at load, by key, with the reason.
         self.settings_problems: dict[str, str] = {}
 

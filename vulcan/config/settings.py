@@ -67,6 +67,21 @@ WHISPER_MODELS = (
     ("small", "small (any language)"),
 )
 
+# The names the websearch skill knows (vulcan/skills/websearch/skill.py BROWSERS, which says
+# where each is installed), plus "auto" and "custom". A test keeps the two lists in step.
+BROWSER_CHOICES = (
+    ("auto", "Automatic (this computer's default browser)"),
+    ("chrome", "Google Chrome"),
+    ("chromium", "Chromium"),
+    ("firefox", "Firefox"),
+    ("edge", "Microsoft Edge"),
+    ("brave", "Brave"),
+    ("opera", "Opera"),
+    ("opera_gx", "Opera GX"),
+    ("vivaldi", "Vivaldi"),
+    ("custom", "Custom program (set below)"),
+)
+
 SETTINGS: tuple[Setting, ...] = (
     # --- Vaults ---
     Setting(
@@ -306,6 +321,26 @@ SETTINGS: tuple[Setting, ...] = (
         optional=True,
     ),
     # --- System ---
+    Setting(
+        "web.browser",
+        "system",
+        "Web browser",
+        "The browser web searches open in. Automatic uses this computer's default browser. A "
+        "browser that isn't installed falls back to the default one, and the reply says so.",
+        "choice",
+        live=True,
+        choices=BROWSER_CHOICES,
+    ),
+    Setting(
+        "web.browser_path",
+        "system",
+        "Custom browser program",
+        "The full path of the browser's program, used when Web browser is Custom, such as "
+        "/snap/bin/opera-gx or C:\\Users\\you\\AppData\\Local\\Programs\\Opera GX\\opera.exe.",
+        "file",
+        live=True,
+        optional=True,
+    ),
     Setting(
         "bridge.port",
         "system",

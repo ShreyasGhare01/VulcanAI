@@ -141,7 +141,7 @@ class Planner:
                 reasoning="Heuristic mapped user intent directly to vault.append.",
             )
 
-        # Web search: "search the web for <words>" opens a Google search in Chrome. The
+        # Web search: "search the web for <words>" opens a Google search in the user's browser. The
         # capability handler asks the user to approve it.
         for prefix in ("search the web for ", "search google for "):
             if cleaned.lower().startswith(prefix):

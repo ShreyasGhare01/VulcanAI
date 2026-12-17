@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import quote_plus
 
 from vulcan.agents.framework import ISkill, ITool, SkillContext
+from vulcan.utils.privacy import describe_masked, mask_secrets
 
 MAX_QUERY_CHARS = 500
 SEARCH_URL = "https://www.google.com/search?q="
@@ -196,6 +197,10 @@ class WebSearchTool(ITool):
             return "Error: nothing to search for."
         if len(query) > MAX_QUERY_CHARS:
             return f"Refused: the search is longer than {MAX_QUERY_CHARS} characters."
+        # The leak guard: a key, code or card number never goes to Google.
+        masked = mask_secrets(query)
+        query = masked.text
+        hidden = describe_masked(masked)
         try:
             browser = self.opener(SEARCH_URL + quote_plus(query))
         except Exception as e:
@@ -203,6 +208,7 @@ class WebSearchTool(ITool):
         return (
             f'Opened a Google search for "{query}" in {browser}. '
             "I can't read the results; they're in your browser."
+            + (f" ({hidden} from the search.)" if hidden else "")
         )
 
 

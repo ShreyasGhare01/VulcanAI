@@ -77,7 +77,32 @@ body[data-op="approval"] .core-label, body[data-op="review"] .core-label { color
 body[data-op="review"] .core .ring-ticks { stroke: var(--warn); opacity: 0.8; }
 body[data-op="review"] .hero-state { color: var(--warn); }
 body[data-op="error"] .core-label, body[data-op="model-offline"] .core-label { color: var(--bad); }
+/* Thinking: the rings pull in tight and swirl fast. */
+.core .spin > circle { transform-origin: 100px 100px; transition: transform 0.6s ease; }
+body[data-op="processing"] .core .spin > circle { transform: scale(0.84); }
+body[data-op="processing"] .core .ring-arcs { stroke-dasharray: 30 12 8 12; opacity: 0.95; }
+/* A tool running: rings ripple outward and the arcs turn in steps, like a gear. */
+body[data-op="tool"] .core { --spin: 12s; --glow: 0.8; }
+body[data-op="tool"] .core .spin-rev { animation-timing-function: steps(12); }
+body[data-op="tool"] .core .ring-ticks { stroke: var(--hi); opacity: 0.9; }
+body[data-op="tool"] .core .ring-level { opacity: 0.9; stroke: var(--hi); animation: core-ripple 1.4s ease-out infinite; }
+body[data-op="tool"] .core .ring-inner { animation: core-ripple 1.4s ease-out 0.7s infinite; }
+body[data-op="tool"] .mini-core { animation: core-pulse 0.5s steps(2) infinite; opacity: 1; --glow: 1; }
+@keyframes core-ripple { 0% { transform: scale(0.9); opacity: 0.95; } 100% { transform: scale(1.55); opacity: 0; } }
+/* An error: the core glitches in short bursts. */
+body[data-op="error"] .core { animation: core-glitch 3s steps(1) infinite; }
+@keyframes core-glitch {
+  0%, 12%, 100% { transform: none; filter: none; }
+  2% { transform: translate(3px, -1px) skewX(6deg); filter: hue-rotate(-25deg) saturate(1.6); }
+  4% { transform: translate(-4px, 1px); filter: none; }
+  6% { transform: translate(2px, 2px) skewX(-8deg); filter: brightness(1.6); }
+  8% { transform: translate(-1px, 0) scaleY(0.96); }
+  10% { transform: translate(1px, -2px); filter: hue-rotate(20deg); }
+}
+.core .ring-inner { transform-origin: 100px 100px; }
 html[data-motion="reduced"] .core .spin, html[data-motion="off"] .core .spin { animation: none; }
+html[data-motion="reduced"] .core, html[data-motion="off"] .core,
+html[data-motion="off"] .core .ring-level, html[data-motion="off"] .core .ring-inner { animation: none !important; }
 html[data-motion="off"] .core .ember { animation: none !important; }
 
 /* ---------- Overview: widgets ---------- */
@@ -271,3 +296,13 @@ html[data-motion="reduced"] .transcript, html[data-motion="off"] .transcript { s
   content: attr(data-label); display: block; margin: 14px 0 6px; color: var(--accent);
   font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase;
 }
+
+/* ---------- reminders (js/reminders.js) ---------- */
+
+.msg.notice .body { border-left: 2px solid var(--warn); padding-left: 10px; }
+.reminder-alerts { position: fixed; top: 72px; right: 20px; z-index: 60; display: flex; flex-direction: column; gap: 10px; max-width: 360px; }
+.reminder-card { background: var(--panel-solid); border: 1px solid var(--line-strong); border-left: 3px solid var(--warn); border-radius: 8px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); animation: view-in 0.2s var(--ease); }
+.reminder-head { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.12em; color: var(--warn); margin-bottom: 4px; }
+.reminder-text { font-size: 1rem; margin-bottom: 10px; overflow-wrap: anywhere; }
+.reminder-card .row { justify-content: flex-end; }
+.mini-list .reminder-x { flex: none; padding: 0 6px; }

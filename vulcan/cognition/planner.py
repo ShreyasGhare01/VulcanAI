@@ -6,6 +6,7 @@ from vulcan.cognition.instant import parse_instant
 from vulcan.cognition.models import DecisionType, PlannerDecision
 from vulcan.cognition.pilot_phrases import pilot_request
 from vulcan.services.inference import IInferenceProvider
+from vulcan.services.reminders import parse_command as parse_reminder
 
 # Phrases that ask Vulcan to read the screen. A question can follow after ":" (or ",").
 SCREEN_PHRASES = (
@@ -182,6 +183,16 @@ class Planner:
                 capability_name="ExecuteCapability",
                 arguments={"capability": "screen.read", "question": screen_question},
                 reasoning="Heuristic mapped user intent directly to screen.read.",
+            )
+
+        # Reminders, timers and the morning brief: "remind me in 10 minutes to ...", "set a timer
+        # for 5 minutes", "list reminders", "morning brief". No model call, so they work offline.
+        reminder = parse_reminder(cleaned)
+        if reminder is not None:
+            return PlannerDecision(
+                decision_type=DecisionType.REMINDERS,
+                arguments=reminder,
+                reasoning=f"Heuristic mapped user intent to reminders ({reminder['action']}).",
             )
 
         # Pilot: "click <control> [in <app>]", "type <text> into <field>", "what can I click".

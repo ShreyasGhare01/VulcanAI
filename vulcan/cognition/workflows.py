@@ -45,6 +45,7 @@ from vulcan.events import Event
 from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import UNTRUSTED_RULE, mask, untrusted
 
 MAX_STEPS = 8
 # Automatic retries of a step whose failure may be temporary, before asking the user.
@@ -547,7 +548,8 @@ class AgentAsker:
         system_prompt = (
             persona.prompt
             + "\n\nYou are one of several agents working on a goal for the user. The user "
-            "reviews what you write before anyone uses it. Reply with your work only."
+            "reviews what you write before anyone uses it. Reply with your work only.\n"
+            + UNTRUSTED_RULE
         )
         lessons = self.lessons(agent) if self.lessons is not None else []
         if lessons:
@@ -861,12 +863,24 @@ class WorkflowCoordinator:
                     return
                 outputs = {s.step_id: s.output or "" for s in wf.steps}
                 outputs["sandbox"] = wf.sandbox
+                # An agent (or Claude) gets a tool's output labelled as outside text, so
+                # instructions hidden in a file or a command's output aren't followed.
+                # Agents' own outputs were reviewed by the user, so they go in as they are.
+                tool_steps = (
+                    {s.step_id for s in wf.steps if s.capability not in (ASK, HANDOFF)}
+                    if step.capability in (ASK, HANDOFF)
+                    else set()
+                )
+
+                def fill(m: re.Match[str]) -> str:
+                    name = m.group(1)
+                    text = outputs.get(name, "")
+                    if name in tool_steps and text:
+                        return untrusted(f"output of step {name}", text)
+                    return text
+
                 arguments = {
-                    k: (
-                        VARIABLE.sub(lambda m: outputs.get(m.group(1), ""), v)
-                        if isinstance(v, str)
-                        else v
-                    )
+                    k: VARIABLE.sub(fill, v) if isinstance(v, str) else v
                     for k, v in step.arguments.items()
                 }
                 step.status, step.started_at = RUNNING, time.time()
@@ -971,7 +985,8 @@ class WorkflowCoordinator:
                     "\n\nVulcan's own agents couldn't get it to pass. The last failure:\n"
                     + step.feedback
                 )
-            return True, prompt, "ok"
+            # The leak guard: the prompt is for claude.ai, so secrets are hidden first.
+            return True, mask(prompt), "ok"
         if step.capability == ASK:
             if self.ask is None or step.agent is None:
                 return False, "Agents can't run here.", "unimplemented"

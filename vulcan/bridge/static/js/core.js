@@ -49,6 +49,7 @@ export const store = {
   skills: [],
   autoTools: false,
   workflows: [],
+  reminders: [], // reminders and timers that haven't gone off, soonest first
   approvals: [], // waiting requests, oldest first
   chat: { waiting: [], current: null, replies: new Map(), lastMetrics: null, sent: 0, history: [] },
   voice: { available: null, listen: "off", speaking: false, wakeOn: false, wakePhrase: "", speakOn: false },

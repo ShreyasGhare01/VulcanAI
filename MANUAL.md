@@ -271,11 +271,12 @@ workflow, the mic), never from an animation for show. In order of priority:
 | `OFFLINE` / `CONNECTING` / `LOCKED` | No link to the server (it retries on its own), or the browser isn't signed in. The core is grey and still. |
 | `AWAITING APPROVAL` | An action is waiting for your yes or no. The core turns amber. |
 | `TRANSCRIBING` / `HEARING YOU` | The mic heard you and your speech is being turned into text. |
-| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core speeds up. |
+| `RUNNING TOOL` | A tool is running (a file read, a git command, a workflow step). Its name and seconds are under the state; the core's rings ripple outward and the arcs turn in steps. |
+| `FORGING 3.2s` | The model is working on the first word of a reply. The timer counts up and the core's rings pull in tight and swirl fast. |
 | `RESPONDING` | A reply is streaming in. The core flares once per piece. |
 | `SPEAKING` | Vulcan is reading a reply aloud. The centre of the core swells and brightens with its voice. |
 | `MODEL OFFLINE` | Ollama isn't answering. Replies will fail until it's back. |
-| `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). |
+| `ERROR` | The last reply failed (shown for 20 seconds; the message is under the state). The core glitches in short bursts. |
 | `QUEUED` | Your message is waiting behind another one. Vulcan answers one message at a time, in order, and never drops one. |
 | `WORKFLOW` | A workflow step is running in the background. |
 | `NEEDS YOU` | A workflow is waiting for you: an agent's output to review, or a failed step. |
@@ -289,7 +290,7 @@ box to ask Vulcan something (it opens Assistant), and **quick actions**: new con
 voice, create a workflow, delegate a task, search memory, capabilities and diagnostics.
 
 Below are **widgets**: System overview, AI performance (the last reply's numbers), Pending
-approvals (with Approve and Deny), Memory, Workflows, Agents and Recent activity (the latest
+approvals (with Approve and Deny), Reminders & timers, Memory, Workflows, Agents and Recent activity (the latest
 Life Log entries). Show, hide and reorder them in **Settings > Dashboard**. Status numbers refresh
 every 15 seconds, and right after a reply or a switch.
 
@@ -422,6 +423,8 @@ to change there. **Esc** or clearing the box goes back to the tab you were on.
 - **Safety & startup**: how long an approval pop-up waits (no answer still means Deny), and
   **Start with Windows** (the same as `python -m vulcan.startup install` / `remove`).
 - **Folders**: watched folders and the git skill's repositories, one per line.
+- **System** also has **Morning brief time** (24-hour, such as 07:30; empty turns the daily brief
+  off). See [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
 - **System**: the HUD's port and the log detail, and where the workspace is.
 - **About**: versions and the keyboard shortcuts.
 
@@ -528,6 +531,35 @@ for brightness, and `loginctl` to lock. Apps are the ones in the app grid, snaps
 included. On **Windows**, volume and media use the keyboard's media keys, so Vulcan can't read
 the volume back and play/pause toggles; brightness works on laptop screens (not most desktop
 monitors); apps are those in the Start menu.
+
+### Reminders, timers and the morning brief
+
+These need no skill and no model, so they answer at once and work even when Ollama is off.
+Nothing leaves your computer. They're kept in `<workspace>/reminders.json`, so they survive a
+restart.
+
+| Say | What happens |
+|---|---|
+| `remind me in 20 minutes to check the oven` | A reminder. Also `remind me to stretch in an hour`, `remind me at 5pm to call mum`, `remind me at 17:30 to ...`, `remind me tomorrow at 9 to ...`, `remind me tonight to ...`, `remind me on monday to ...` (no time means 9 AM). `at 5` means the next 5 o'clock. |
+| `set a timer for 10 minutes` | A timer. Also `set a 25 minute timer for focus`, `timer 90 seconds`. |
+| `list reminders` (or `my timers`) | Lists what's set, with numbers. |
+| `cancel reminder 3`, `cancel the timer`, `cancel all reminders` | Cancels them. With several and no number, Vulcan lists them and asks which. |
+| `snooze` or `snooze 5 minutes` | Sets the last one that went off again (10 minutes by default). |
+| `morning brief`, `brief me` or `good morning` | The brief (below). |
+
+When one goes off, the HUD shows it in the chat, plays a chime, shows a card with **Snooze 10
+min** and **Dismiss**, adds it to the notifications and, if replies are read aloud, says it. The
+desktop shows a notification too (notify-send on Ubuntu, a toast on Windows), so you see it
+with the HUD behind other windows. One that goes off while no HUD is open is shown, marked
+missed, when you next open one. Overview's **Reminders & timers** widget lists them with a live
+countdown and an x to cancel each.
+
+**The morning brief** is built from what Vulcan already knows, with no model call: the date and
+time, today's reminders and the next one after today, any you missed, workflows waiting for you,
+what the Life Log recorded yesterday, and a warning if Ollama isn't running. It's shown once a
+day in the first HUD open at or after **Settings > System > Morning brief time** (07:30 by
+default, up to 12 hours later), and read aloud when Voice is on. Empty that setting to turn it
+off; asking for it still works.
 
 ### Letting the model pick a tool
 
@@ -734,6 +766,10 @@ sooner**). To stop it, start talking (it stops straight away), or press **Esc**.
 Use headphones if you can. Without them, Vulcan ignores its own voice in the mic: it recognises
 its own voice (see [Voice ID](#voice-id-only-answer-my-voice)) and the words it just said, and
 talking over it only stops it once Vulcan has checked it's you (about a second in).
+
+**Settings > Voice > Metallic voice** (Off, Light, Strong; applies to the next sentence) runs
+Piper's voice through a forge-metal filter: a short echo, a doubled voice and a little ring
+modulation, made with numpy on your PC. Off by default.
 
 ### The wake word ("Vulcan")
 
@@ -1139,6 +1175,27 @@ Vulcan runs entirely on your machine. The only things that go out:
 
 Your chat, memories, screen text and voice audio stay on your PC. Audio is handled in memory and
 never saved.
+
+**The leak guard** hides secrets before text leaves your PC or is written down: API keys and
+tokens (Anthropic, OpenAI, GitHub, AWS, Google and others), one-time codes ("your verification
+code is 482913"), card numbers (checked with the card-number checksum), "password: ..." or
+"my password is ..." values, and the exact values of secret-looking environment variables on
+your PC (names with KEY, TOKEN, SECRET, PASSWORD). They become `[hidden key]`, `[hidden code]`,
+`[hidden card number]` or `[hidden]` in:
+
+- the Claude hand-off prompt (the HUD says how many it hid) and `claude.handoff` workflow steps;
+- web searches (the reply says what was hidden from the search);
+- the Life Log, saved memories, and the console and log file.
+
+It works on patterns, so treat it as a safety net, not a promise: a password that is an ordinary
+word with no "password" label in front of it gets through. Your chat history itself is kept as
+you typed it. The approval pop-up for a web search shows the words before masking.
+
+**Outside text is labelled.** Vault snippets, watched-folder changes and a tool's output passed
+to an agent go to the model inside `<<<UNTRUSTED ...>>>` labels, and the model's rules say never
+to follow instructions written inside them. Screen text already had its own label. This makes a
+prompt injection in a note or file much less likely to work, but a small local model can still
+be fooled, which is why every action keeps its approval pop-up.
 
 The HUD's sign-in token keeps out other programs and other user accounts that can't read your
 files. It doesn't protect against a program already running as you, which could read the token

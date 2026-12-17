@@ -579,6 +579,7 @@ def test_claude_handoff_without_context_is_just_the_question(
         "type": "claude_handoff",
         "id": "h1",
         "prompt": "Explain Fourier transforms",
+        "hidden": "",
         "memories": 0,
         "vault_notes": 0,
         "chat_turns": 0,
@@ -768,3 +769,56 @@ def test_a_reply_waiting_on_background_work_says_so(
         {"type": "reply_start", "id": "m1"},
         {"type": "reply_status", "id": "m1", "text": "Reading chat history"},
     ]
+
+
+# --- reminders ---
+
+
+def test_reminders_over_the_bridge(bridge: tuple[Core, TestClient], fake: FakeInference) -> None:
+    core, client = bridge
+    assert core.reminders is not None
+    shown: list[tuple[str, str]] = []
+    core.reminders.desktop_notify = lambda title, body: shown.append((title, body)) is None
+    with client.websocket_connect(WS_URL) as ws:
+        _send(ws, "r1", "set a timer for 2 seconds for tea")
+        received = _read_until(ws, "reply_end", "r1")
+        text = "".join(m["text"] for m in received if m["type"] == "token")
+        assert text.startswith("Timer 1 set for 2 seconds.")
+        listed = [m for m in received if m["type"] == "reminders"]
+        assert listed and listed[-1]["reminders"][0]["text"] == "tea"
+
+        fired = _read_until_type(ws, "reminder", timeout=10)
+        assert fired["text"] == "tea" and fired["kind"] == "timer"
+        assert shown == [("Vulcan: Timer done", "tea")]
+
+        ws.send_json(
+            {
+                "type": "reminder_action",
+                "id": "rem-1",
+                "action": "snooze",
+                "reminder_id": 1,
+                "minutes": 5,
+            }
+        )
+        result = _read_until(ws, "reminder_result", "rem-1")[-1]
+        assert result["text"] == "Snoozed for 5 minutes: tea."
+        ws.send_json(
+            {"type": "reminder_action", "id": "rem-2", "action": "cancel", "reminder_id": 2}
+        )
+        assert _read_until(ws, "reminder_result", "rem-2")[-1]["text"] == "Cancelled timer 2: tea."
+
+        ws.send_json(
+            {"type": "reminder_action", "id": "rem-3", "action": "explode", "reminder_id": 2}
+        )
+        assert _read_until(ws, "error", "rem-3")[-1]["message"].startswith("reminder_action needs")
+    # A command, not chat: no model call for it, not even memory extraction.
+    assert fake.chat_requests == [] and fake.extraction_requests == []
+
+
+def _read_until_type(ws: Any, msg_type: str, timeout: float = 5.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        message = ws.receive_json()
+        if message["type"] == msg_type:
+            return message
+    raise AssertionError(f"no {msg_type} message")

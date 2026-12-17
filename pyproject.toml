@@ -21,7 +21,7 @@ dependencies = [
     "uvicorn[standard]>=0.29.0",
     # CPU and RAM figures for the HUD's System Monitor (read only; the HUD copes without it).
     "psutil>=5.9.0",
-    # The screen skill: window capture and the OCR engine built into Windows.
+    # The screen skill: window capture, and on Windows its built-in OCR engine.
     "Pillow>=10.0.0",
     "winrt-runtime>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Foundation>=2.0.0; sys_platform == 'win32'",
@@ -30,6 +30,9 @@ dependencies = [
     "winrt-Windows.Graphics.Imaging>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Media.Ocr>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Storage.Streams>=2.0.0; sys_platform == 'win32'",
+    # On Linux: the Wayland screenshot portal over D-Bus (pure Python). OCR there is Tesseract,
+    # a system program: sudo apt install tesseract-ocr.
+    "jeepney>=0.8; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]

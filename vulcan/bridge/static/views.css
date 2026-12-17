@@ -262,3 +262,12 @@ html[data-motion="reduced"] .transcript, html[data-motion="off"] .transcript { s
 .reply-row .bar { position: relative; }
 .reply-row .bar i + i { position: absolute; left: 0; top: 0; }
 .setting .seg, .setting .swatches { justify-self: start; }
+
+/* Settings search: while searching, every tab's matching settings show at once, each under its tab's name. */
+.set-search { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.set-search input { flex: 1; max-width: 480px; }
+[data-view="settings"].searching > .tabs { display: none; }
+[data-view="settings"].searching > [data-panel]:not([hidden])::before {
+  content: attr(data-label); display: block; margin: 14px 0 6px; color: var(--accent);
+  font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase;
+}

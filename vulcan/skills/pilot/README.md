@@ -9,7 +9,8 @@ it:
 | `click Save in gedit`, `click the OK button` | Runs that control's own action (click, toggle, select, open). |
 | `type hello world into Search in Firefox` | Puts the text in that field. |
 
-- **Asks every time.** It declares `ui.control`, a consequential permission: it's off until you
+- **Asks every time.** It declares `ui.operate`, a consequential permission (deliberately not a `.control` permission, which the instant
+  commands' harmless device controls use and which runs without asking): it's off until you
   switch it on in Capabilities, and every step, listing included, waits for your Approve. The
   pop-up shows the words you used. The model is never offered these tools; they run from the
   phrases above only (and from workflow steps, which ask too).

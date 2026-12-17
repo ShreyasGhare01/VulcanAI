@@ -19,12 +19,11 @@ dependencies = [
     "GitPython>=3.1.40",
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.29.0",
-    # The pilot skill: AT-SPI over D-Bus on Linux, UI Automation on Windows (pure Python).
-    "jeepney>=0.8; sys_platform == 'linux'",
+    # The pilot skill: UI Automation on Windows (pure Python). On Linux it uses jeepney (below).
     "uiautomation>=2.0.18; sys_platform == 'win32'",
     # CPU and RAM figures for the HUD's System Monitor (read only; the HUD copes without it).
     "psutil>=5.9.0",
-    # The screen skill: window capture and the OCR engine built into Windows.
+    # The screen skill: window capture, and on Windows its built-in OCR engine.
     "Pillow>=10.0.0",
     "winrt-runtime>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Foundation>=2.0.0; sys_platform == 'win32'",
@@ -33,15 +32,23 @@ dependencies = [
     "winrt-Windows.Graphics.Imaging>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Media.Ocr>=2.0.0; sys_platform == 'win32'",
     "winrt-Windows.Storage.Streams>=2.0.0; sys_platform == 'win32'",
+    # On Linux: the Wayland screenshot portal over D-Bus (pure Python). OCR there is Tesseract,
+    # a system program: sudo apt install tesseract-ocr.
+    "jeepney>=0.8; sys_platform == 'linux'",
 ]
 
 [project.optional-dependencies]
-# Local speech for the HUD: faster-whisper (speech-to-text), Piper (text-to-speech) and
-# openWakeWord (the wake word), CPU only.
+# Local speech for the HUD: faster-whisper (speech-to-text), Piper (text-to-speech),
+# openWakeWord (the wake word) and sherpa-onnx (voice ID), CPU only.
 voice = [
     "faster-whisper>=1.0.0",
     "piper-tts>=1.3.0",
-    "openwakeword>=0.6.0",
+    # openWakeWord needs tflite-runtime on Linux, which has no wheels past Python 3.11; there
+    # it's left out so the rest of voice still installs (the default "whisper" wake engine
+    # doesn't use it).
+    "openwakeword>=0.6.0; platform_system != 'Linux' or python_version < '3.12'",
+    # Voice ID: tells your voice from others' and from Vulcan's own (speaker embeddings).
+    "sherpa-onnx>=1.10.0",
 ]
 # The tray icon of Vulcan running in the background (python -m vulcan.server --background).
 tray = [

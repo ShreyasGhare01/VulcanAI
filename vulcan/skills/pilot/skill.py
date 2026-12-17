@@ -5,7 +5,7 @@ Three commands, each run only from the user's own words (the model is never offe
   "click <control> [in <app>]"             runs that control's own action (click, toggle...).
   "type <text> into <field> [in <app>]"    puts text in a field.
 
-Its permission (ui.control) is consequential, so every step, listing included, waits for the
+Its permission (ui.operate) is consequential, so every step, listing included, waits for the
 user's Approve in the HUD. Steps go through the app's accessibility interface (backend.py), so
 nothing moves the mouse or presses keys. Without "in <app>", Vulcan waits a few seconds after
 the approval so the user can bring the app to the front, then uses the window in front.

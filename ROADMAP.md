@@ -182,7 +182,7 @@ and at shutdown); four first-party skills, triggered by fixed phrases: `filesyst
 ("search the web for …" opens a Google search in the chosen web browser, asks each time; no search API, so
 Vulcan doesn't read the results), and `screen` ("read my screen[: question]" or the HUD's
 Screen button: after you approve, captures the window in front a few seconds later, reads its
-text with Windows' built-in OCR, and the model explains it in that message's single call; never
+text with Windows' built-in OCR (Tesseract on Linux, where Wayland reads the whole screen), and the model explains it in that message's single call; never
 offered to the model, never in the background, logged in the Life Log, and nothing from the
 screen goes to long-term memory), and `pilot` ("what can I click in <app>", "click <control> [in
 <app>]", "type <text> into <field> [in <app>]": operates other apps through AT-SPI on Linux, X11

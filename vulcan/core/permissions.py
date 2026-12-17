@@ -2,7 +2,7 @@
 
 Rules (CLAUDE.md): every skill starts disabled, and a consequential action needs the user's
 approval. A permission is "<area>.<action>" (e.g. "filesystem.read"). Only read-only actions
-can run on an enabled skill alone; any other action (write, delete, shell, network, ...) is
+and harmless device controls ("device.control") can run on an enabled skill alone; any other action (write, delete, shell, network, ...) is
 consequential and also needs the user's approval for each use (see vulcan/core/approvals.py).
 
 When the model picks a tool itself (native tool calling), every use asks the user, read-only
@@ -22,11 +22,16 @@ from vulcan.core.registry import ICapabilityRegistry
 
 # Allowlist: an action not listed here is treated as consequential.
 READ_ONLY_ACTIONS = {"read"}
+# Device controls that are harmless and undone in a second (volume, media keys, brightness,
+# locking the screen: the controls skill). Shreyas chose, on 2026-12-17, to have these run on
+# an enabled skill without asking each time, so "volume up" is instant. Like read-only actions
+# they still need the skill switched on in the toolbox. Opening or closing apps is not one.
+INSTANT_ACTIONS = {"control"}
 
 
 def is_consequential(permission: str) -> bool:
-    """True unless the permission's action is known to be read-only."""
-    return permission.rsplit(".", 1)[-1] not in READ_ONLY_ACTIONS
+    """True unless the permission's action is known to be read-only or a harmless control."""
+    return permission.rsplit(".", 1)[-1] not in READ_ONLY_ACTIONS | INSTANT_ACTIONS
 
 
 class PermissionGate:

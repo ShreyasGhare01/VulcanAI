@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from vulcan.cognition.instant import parse_instant
 from vulcan.cognition.models import DecisionType, PlannerDecision
 from vulcan.cognition.pilot_phrases import pilot_request
 from vulcan.services.inference import IInferenceProvider
@@ -39,6 +40,20 @@ class Planner:
     def __init__(self, inference_provider: IInferenceProvider):
         self.inference_provider = inference_provider
 
+    @staticmethod
+    def instant_decision(user_input: str) -> PlannerDecision | None:
+        """The decision for an instant command ("volume up", "open firefox"), or None. These
+        need no chat context and no model call (vulcan/cognition/instant.py)."""
+        arguments = parse_instant(user_input)
+        if arguments is None:
+            return None
+        return PlannerDecision(
+            decision_type=DecisionType.EXECUTE_CAPABILITY,
+            capability_name="ExecuteCapability",
+            arguments=arguments,
+            reasoning=f"Instant command mapped to {arguments['capability']}.",
+        )
+
     def make_decision(
         self, user_input: str, capabilities: dict[str, Any] | None = None
     ) -> PlannerDecision:
@@ -51,6 +66,11 @@ class Planner:
                 decision_type=DecisionType.REJECT_REQUEST,
                 reasoning="Empty input request received.",
             )
+
+        # Instant commands: volume, media, brightness, lock, open/close an app.
+        instant = self.instant_decision(cleaned)
+        if instant is not None:
+            return instant
 
         # UI commands / diagnostics commands
         if cleaned.lower() in ("shutdown", "shutdown system", "poweroff"):

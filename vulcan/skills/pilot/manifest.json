@@ -5,7 +5,7 @@
   "author": "Vulcan Core",
   "description": "Operates the apps on your computer through their accessibility interface, after you approve each step: \"what can I click in <app>\", \"click <button> [in <app>]\", \"type <text> into <field> [in <app>]\". Uses AT-SPI on Linux (X11 and Wayland) and UI Automation on Windows. It never moves the mouse or presses keys, and nothing leaves your computer.",
   "required_permissions": [
-    "ui.control"
+    "ui.operate"
   ],
   "dependencies": [],
   "exposed_capabilities": [

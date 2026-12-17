@@ -256,7 +256,7 @@ def test_every_step_asks_first_and_needs_no_model_call(monkeypatch: pytest.Monke
         reply = core.router.process_input("type hello into Search in text editor")
         assert reply.startswith("Done: 5 characters put in")
         assert [m["capability"] for m in hud.shown] == ["pilot.click"] * 2 + ["pilot.type"]
-        assert {tuple(m["permissions"]) for m in hud.shown} == {("ui.control",)}
+        assert {tuple(m["permissions"]) for m in hud.shown} == {("ui.operate",)}
         assert hud.shown[1]["arguments"] == {"target": "Save in text editor"}
         assert hud.shown[2]["arguments"] == {"text": "hello", "field": "Search in text editor"}
         assert fake.chat_requests == []

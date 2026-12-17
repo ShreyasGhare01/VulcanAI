@@ -484,6 +484,35 @@ skill has to be switched on in Capabilities first.
 For these, the reply is the tool's output (for the screen, it's the model's explanation of the
 window's text).
 
+### Instant commands
+
+These control the computer itself and answer in about a tenth of a second: no model call, and no
+memory search. Typed or spoken ("Vulcan, volume up"); courtesy words like "please" are fine.
+
+| Say | Skill | What happens |
+|---|---|---|
+| `volume up`, `volume down`, `louder`, `quieter`, `turn the volume down by 20` | controls | Changes the volume by 10% (or the amount you say). Up unmutes. |
+| `set volume to 40`, `volume 40` | controls | Sets the volume. |
+| `mute the sound`, `unmute` | controls | Mutes or unmutes the speakers. Spoken, a bare "mute" still switches off Vulcan's mic. |
+| `pause`, `play`, `resume`, `stop the music`, `next song`, `skip`, `previous track` | controls | Controls the media player (Spotify, a browser video, ...). |
+| `brightness up`, `dim the screen`, `set brightness to 70` | controls | Changes the screen's brightness (never down to black). |
+| `lock the screen`, `lock my computer` | controls | Locks the computer. |
+| `open firefox`, `launch spotify`, `open browser` | apps | Opens the app, after you approve. |
+| `close spotify`, `quit opera gx` | apps | Asks the app to quit (it can save first), after you approve. |
+
+`controls` runs **without** the approval pop-up once it's switched on: everything it does is
+harmless and undone in a second, and a pop-up for "volume up" would defeat the point. `apps` asks
+every time, because closing an app can lose unsaved work. Anything that isn't exactly one of these
+phrases ("play some jazz", "open up about it") goes to the model as usual. "stop", "next" and
+"continue" alone are left for the chat.
+
+On **Ubuntu** they use what's already installed: PipeWire's `wpctl` (or `pactl`) for volume, the
+media players' MPRIS interface (`gdbus`) for media, the laptop backlight through systemd-logind
+for brightness, and `loginctl` to lock. Apps are the ones in the app grid, snaps and flatpaks
+included. On **Windows**, volume and media use the keyboard's media keys, so Vulcan can't read
+the volume back and play/pause toggles; brightness works on laptop screens (not most desktop
+monitors); apps are those in the Start menu.
+
 ### Letting the model pick a tool
 
 You can also ask in plain words, for example "what does plan.txt say?". The model is offered the
@@ -500,7 +529,7 @@ phrases when you know what you want.
 
 ## 7. Skills and permissions
 
-A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eight come with it:
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Ten come with it:
 
 | Skill | Permission | Asks each time? | What it does |
 |---|---|---|---|
@@ -511,15 +540,18 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eig
 | `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+| `controls` | `device.control` | No | Volume, media, brightness and the lock screen, from the [instant commands](#instant-commands). Harmless and undone in a second. |
+| `apps` | `apps.manage` | Yes | Opens or closes an app by name ([instant commands](#instant-commands)). Closing never force-kills, and never touches Vulcan. |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
 The rules, enforced by the server whatever sends the request:
 
 1. **Every skill starts off.** Switch one on in the HUD's **Capabilities** module. Your choices are saved in
    `vulcan\workspace\toolbox.json` and survive a restart.
-2. **Only reading runs on its own.** A permission ending in `.read` runs once the skill is on.
-   Anything else (writing, running commands, opening web pages, reading the screen) shows the
-   approval pop-up every single time. There is no "always allow".
+2. **Only reading and harmless controls run on their own.** A permission ending in `.read`, and
+   `device.control` (volume, media, brightness, lock), run once the skill is on. Anything else
+   (writing, running commands, opening web pages, reading the screen, opening or closing apps)
+   shows the approval pop-up every single time. There is no "always allow".
 3. **Files stay in the workspace.** `filesystem` and `filewriter` refuse absolute paths, `..`, and
    links that lead outside the workspace folder, and `filewriter` refuses Vulcan's own files
    (its database, `toolbox.json`, `bridge_token`).

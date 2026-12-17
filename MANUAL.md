@@ -427,7 +427,8 @@ to change there. **Esc** or clearing the box goes back to the tab you were on.
   **Start with Windows** (the same as `python -m vulcan.startup install` / `remove`).
 - **Folders**: watched folders and the git skill's repositories, one per line.
 - **System** also has **Morning brief time** (24-hour, such as 07:30; empty turns the daily brief
-  off). See [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
+  off), **Weather location** and **Weather units**. See
+  [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
 - **System**: the HUD's port and the log detail, and where the workspace is.
 - **About**: versions and the keyboard shortcuts.
 
@@ -593,17 +594,19 @@ monitors); apps are those in the Start menu.
 ### Reminders, timers and the morning brief
 
 These need no skill and no model, so they answer at once and work even when Ollama is off.
-Nothing leaves your computer. They're kept in `<workspace>/reminders.json`, so they survive a
+Nothing leaves your computer except the weather lookup (below). They're kept in `<workspace>/reminders.json`, so they survive a
 restart.
 
 | Say | What happens |
 |---|---|
 | `remind me in 20 minutes to check the oven` | A reminder. Also `remind me to stretch in an hour`, `remind me at 5pm to call mum`, `remind me at 17:30 to ...`, `remind me tomorrow at 9 to ...`, `remind me tonight to ...`, `remind me on monday to ...` (no time means 9 AM). `at 5` means the next 5 o'clock. |
+| `remind me every day at 8 to take my pills` | A repeating reminder. Also `every weekday at 7:30am`, `every weekend`, `every monday and thursday evening`, `on tuesdays at 7pm`, `remind me daily to ...`, `set a daily reminder at 9pm to ...` (no time means 9 AM, `every evening` 6 PM). It stays set, moving on to its next day each time it goes off; `cancel reminder <number>` stops it. Every few hours or minutes isn't supported. |
 | `set a timer for 10 minutes` | A timer. Also `set a 25 minute timer for focus`, `timer 90 seconds`. |
 | `list reminders` (or `my timers`) | Lists what's set, with numbers. |
 | `cancel reminder 3`, `cancel the timer`, `cancel all reminders` | Cancels them. With several and no number, Vulcan lists them and asks which. |
 | `snooze` or `snooze 5 minutes` | Sets the last one that went off again (10 minutes by default). |
 | `morning brief`, `brief me` or `good morning` | The brief (below). |
+| `what's the weather`, `weather tomorrow`, `will it rain today`, `how cold is it`, `do I need an umbrella`, `weather in London` | The weather (below). |
 
 When one goes off, the HUD shows it in the chat, plays a chime, shows a card with **Snooze 10
 min** and **Dismiss**, adds it to the notifications and, if replies are read aloud, says it. The
@@ -612,8 +615,15 @@ with the HUD behind other windows. One that goes off while no HUD is open is sho
 missed, when you next open one. Overview's **Reminders & timers** widget lists them with a live
 countdown and an x to cancel each.
 
+**Weather** comes from [Open-Meteo](https://open-meteo.com), which is free and needs no account
+or key. Set your town in **Settings > System > Weather location** (such as `Pune, India`, or
+`latitude, longitude`) and pick Celsius or Fahrenheit in **Weather units**. Only the place name
+(to find its coordinates) and then the coordinates are sent; answers are kept for 10 minutes.
+With the location empty (the default), weather is off and nothing is sent. `weather in <place>`
+looks up another place once.
+
 **The morning brief** is built from what Vulcan already knows, with no model call: the date and
-time, today's reminders and the next one after today, any you missed, workflows waiting for you,
+time, the weather (when a location is set), today's reminders and the next one after today, any you missed, workflows waiting for you,
 what the Life Log recorded yesterday, and a warning if Ollama isn't running. It's shown once a
 day in the first HUD open at or after **Settings > System > Morning brief time** (07:30 by
 default, up to 12 hours later), and read aloud when Voice is on. Empty that setting to turn it

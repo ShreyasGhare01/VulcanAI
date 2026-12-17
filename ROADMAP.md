@@ -493,7 +493,9 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
   minutes", "morning brief" (`vulcan/services/reminders.py`). No model call and no cloud: kept in
   `<workspace>/reminders.json`, shown in the HUD and as a desktop notification, and the brief
   (built from reminders, workflows and the Life Log) once a day at Settings > System > Morning
-  brief time. No repeating reminders yet.
+  brief time. Repeating reminders ("every weekday at 8", "every monday and thursday"), not
+  every few hours. Weather from Open-Meteo (free, no key) for "what's the weather" and in the
+  brief, off until Settings > System > Weather location is set.
 - **Tray icon:** with `pip install -e .[tray]` (pystray), background Vulcan shows a red ring in
   the notification area: a click opens the HUD, and its menu has "Quit Vulcan".
 

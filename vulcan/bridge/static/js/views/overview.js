@@ -124,10 +124,10 @@ export const WIDGETS = {
       const li = el("li");
       li.append(
         el("time", "", untilText(r.due)),
-        el("span", "t", `${r.kind === "timer" ? "Timer: " : ""}${r.text}`),
+        el("span", "t", `${r.kind === "timer" ? "Timer: " : ""}${r.repeat ? "\u21bb " : ""}${r.text}`),
         button("x", { className: "ghost small reminder-x", title: `Cancel ${r.kind} ${r.reminder_id}`, onClick: () => reminderAction("cancel", r.reminder_id) }),
       );
-      li.title = `${r.reminder_id}. ${r.text} (${new Date(r.due * 1000).toLocaleString()})`;
+      li.title = `${r.reminder_id}. ${r.text} (${r.repeat ? `${r.repeat}, next ` : ""}${new Date(r.due * 1000).toLocaleString()})`;
       list.append(li);
     }
     if (!store.reminders.length) list.append(el("li", "empty", 'None set. Say "remind me in 10 minutes to ..." or "set a timer for 5 minutes".'));

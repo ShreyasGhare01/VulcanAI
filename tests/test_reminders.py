@@ -399,3 +399,154 @@ def test_a_broken_file_starts_empty(tmp_path: Path) -> None:
     (tmp_path / "reminders.json").write_text("{not json", encoding="utf-8")
     service, _hud, _ = _service(tmp_path, Clock(NOW))
     assert service.handle({"action": "list"}) == "You have no reminders or timers set."
+
+
+# --- repeating reminders ---
+
+
+@pytest.mark.parametrize(
+    "text,repeat,first,task",
+    [
+        (
+            "remind me every day at 8 to take my pills",
+            "daily",
+            datetime(2026, 12, 18, 8),
+            "take my pills",
+        ),
+        (
+            "remind me to stretch every weekday at 7:30am",
+            "weekdays",
+            datetime(2026, 12, 18, 7, 30),
+            "stretch",
+        ),
+        (
+            "remind me to water the plants every monday and thursday evening",
+            "days:0,3",
+            datetime(2026, 12, 17, 18),
+            "water the plants",
+        ),
+        ("remind me daily to drink water", "daily", datetime(2026, 12, 18, 9), "drink water"),
+        ("set a daily reminder at 9pm to journal", "daily", datetime(2026, 12, 17, 21), "journal"),
+        ("remind me every morning to meditate", "daily", datetime(2026, 12, 18, 9), "meditate"),
+        (
+            "remind me on weekends at 10 to call mum",
+            "weekends",
+            datetime(2026, 12, 19, 10),
+            "call mum",
+        ),
+        (
+            "remind me to take out the trash on tuesdays at 7pm",
+            "days:1",
+            datetime(2026, 12, 22, 19),
+            "take out the trash",
+        ),
+        (
+            "Vulcan, remind me every friday to submit my hours",
+            "days:4",
+            datetime(2026, 12, 18, 9),
+            "submit my hours",
+        ),
+    ],
+)
+def test_repeating_reminders_are_understood(
+    text: str, repeat: str, first: datetime, task: str
+) -> None:
+    command = parse_command(text, NOW)
+    assert _due(command) == first
+    assert command is not None and command["repeat"] == repeat and command["text"] == task
+
+
+def test_daily_inside_the_task_is_not_a_repeat() -> None:
+    command = parse_command("remind me in 10 minutes to check the daily report", NOW)
+    assert command is not None and "repeat" not in command
+    assert command["text"] == "check the daily report"
+
+
+def test_every_few_hours_says_what_works() -> None:
+    command = parse_command("remind me every 2 hours to drink water", NOW)
+    assert command is not None and command["action"] == "help"
+    assert "every day" in command["message"]
+
+
+def test_a_repeating_reminder_goes_off_and_comes_back(tmp_path: Path) -> None:
+    clock = Clock(NOW)  # Thursday 2 PM
+    service, hud, shown = _service(tmp_path, clock)
+    reply = service.handle(parse_command("remind me every weekday at 9am to stand up", NOW) or {})
+    assert reply == (
+        "Okay, I'll remind you to stand up every weekday at 9:00 AM, starting tomorrow. "
+        "That's reminder 1; say 'cancel reminder 1' to stop it."
+    )
+    assert hud.of("reminders")[-1]["reminders"][0]["repeat"] == "every weekday at 9:00 AM"
+
+    clock.now = datetime(2026, 12, 18, 9, 0)  # Friday
+    service.tick()
+    fired = hud.of("reminder")
+    assert len(fired) == 1 and fired[0]["text"] == "stand up"
+    assert shown == [("Vulcan: Reminder", "stand up")]
+    # Still set, now for Monday (the weekend is skipped).
+    upcoming = service.store.upcoming()
+    assert [r.id for r in upcoming] == [1]
+    assert datetime.fromtimestamp(upcoming[0].due) == datetime(2026, 12, 21, 9, 0)
+    assert "every weekday at 9:00 AM (next Monday at 9:00 AM)" in service.handle({"action": "list"})
+
+    # Snoozing the one that went off doesn't touch the series.
+    assert "Snoozed" in service.handle({"action": "snooze", "seconds": 300})
+    assert len(service.store.upcoming()) == 2
+
+    assert "Cancelled reminder 1" in service.handle(parse_command("cancel reminder 1", NOW) or {})
+    assert [r.repeat for r in service.store.upcoming()] == [""]
+
+
+def test_a_repeating_reminder_missed_for_days_fires_once(tmp_path: Path) -> None:
+    clock = Clock(NOW)
+    service, hud, _ = _service(tmp_path, clock)
+    hud.connected = False
+    service.handle(parse_command("remind me every day at 8pm to lock the door", NOW) or {})
+    clock.now = datetime(2026, 12, 21, 10, 0)  # off from Thursday to Monday morning
+    service.tick()
+    service.tick()
+    messages = service.on_connect()
+    assert [m["type"] for m in messages] == ["reminders", "reminder"]
+    assert messages[1]["missed"] is True
+    upcoming = service.store.upcoming()
+    assert len(upcoming) == 1
+    assert datetime.fromtimestamp(upcoming[0].due) == datetime(2026, 12, 21, 20, 0)
+
+
+def test_repeating_reminders_survive_a_restart(tmp_path: Path) -> None:
+    clock = Clock(NOW)
+    service, _hud, _ = _service(tmp_path, clock)
+    service.handle(parse_command("remind me every monday at 9 to plan the week", NOW) or {})
+    again, _hud2, _ = _service(tmp_path, clock)
+    assert again.store.upcoming()[0].repeat == "days:0"
+
+
+# --- weather in the brief and in chat ---
+
+
+def test_the_brief_has_the_weather_line(tmp_path: Path) -> None:
+    sources = BriefSources(weather=lambda: "Weather in Pune today: clear, high 30°C, low 18°C.")
+    service, _hud, _ = _service(tmp_path, Clock(NOW), sources=sources)
+    brief = service.handle({"action": "brief"})
+    assert brief.split(". ", 2)[2].startswith("Weather in Pune today")
+
+
+def test_the_brief_skips_weather_that_fails(tmp_path: Path) -> None:
+    def broken() -> str | None:
+        raise RuntimeError("offline")
+
+    service, _hud, _ = _service(tmp_path, Clock(NOW), sources=BriefSources(weather=broken))
+    assert "No reminders for today." in service.handle({"action": "brief"})
+
+
+def test_weather_questions_go_to_the_weather_answer(tmp_path: Path) -> None:
+    asked: list[tuple[int, str]] = []
+    service = ReminderService(
+        str(tmp_path),
+        clock=Clock(NOW),
+        weather=lambda day, place: asked.append((day, place)) or "Sunny.",
+    )
+    assert service.handle({"action": "weather", "day": 1, "place": "london"}) == "Sunny."
+    assert asked == [(1, "london")]
+    bare = ReminderService(str(tmp_path / "b"), clock=Clock(NOW))
+    assert "isn't available" in bare.handle({"action": "weather", "day": 0, "place": ""})

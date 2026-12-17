@@ -157,6 +157,7 @@ vulcan/
 ├── app.py         # build_core(): the composition shared by the desktop app and the bridge
 ├── server.py      # python -m vulcan.server: starts the bridge and the HUD (--background: no window)
 ├── startup.py     # python -m vulcan.startup install|remove|open: start with Windows, open the HUD
+├── desktop/       # python -m vulcan.desktop: the HUD in its own window, updated from GitHub on launch
 ├── tray.py        # Optional tray icon for background mode (pip install -e .[tray])
 ├── wake_verifier.py # python -m vulcan.wake_verifier: teach a trained wake word model your voice
 ├── main.py        # python -m vulcan.main: the older PySide6 window
@@ -196,6 +197,7 @@ Our engineering stack is chosen strictly for local performance, extreme reliabil
 *   **Local LLM Orchestration:** Ollama over its HTTP API (synchronous `httpx`; streaming replies are read chunk by chunk). The default model is a CPU-friendly Qwen3 4B instruct build.
 *   **Relational Storage:** SQLite (accessed via the standard library `sqlite3` directly to ensure zero dependency overhead and strict query control) for the memory catalog, the retry queue for memory extraction and the saved chat transcript. A Life Log records what Vulcan did and decided (capabilities run or refused, skills switched on or off, memories saved) in SQLite and as `LifeLog/Life_Log_Timeline.md` in Vulcan's own memory vault.
 *   **Vector Database:** ChromaDB to store and retrieve semantic knowledge representations and contextual embeddings locally.
+*   **Desktop app:** `python -m vulcan.desktop` shows the HUD in a window of its own with a red V icon instead of a browser tab: it first pulls new code from GitHub when that's safe (reinstalling only when `pyproject.toml` changed), then starts Vulcan, and allows the microphone for Vulcan's pages only; `python -m vulcan.desktop install` adds it to the Ubuntu app menu or the Windows Start menu.
 *   **Personal notes as knowledge (optional):** set `VULCAN_KNOWLEDGE_VAULT_PATH` to an Obsidian vault and Vulcan indexes its Markdown notes in ChromaDB in the background (notes added, edited or deleted while it runs are picked up within a minute). Each chat reply gets at most 3 short snippets that are relevant enough, or none. The vault is only read, never written; `.obsidian/`, `.git/`, `.trash/` and other hidden folders are skipped. Off when unset. The HUD shows how many notes a reply used.
 *   **Voice (optional):** `pip install -e .[voice]` adds faster-whisper for speech-to-text and Piper for reading replies aloud, both on the CPU. The wake word "Vulcan" is heard by a tiny Whisper model that checks the first two seconds of each burst of speech; every transcription is hinted to spell "Vulcan" right. You can instead train an openWakeWord model of "Vulcan" on the free Google Colab notebook and teach it your voice with `python -m vulcan.wake_verifier` (see the [manual](MANUAL.md#a-trained-vulcan-model-optional)). No audio leaves your PC.
 *   **System figures:** psutil reads CPU, RAM and disk for the HUD's System Monitor, only while that tab is open.

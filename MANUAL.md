@@ -378,7 +378,8 @@ entry for its details. Only things Vulcan itself did are listed.
 ### 09 Voice Studio
 
 The mic state and level meter, **Start mic** and **Read replies aloud**, the last transcript and
-how long it took, the **wake word** switch, and the speech-to-text and voice models in use. See
+how long it took, the **wake word** switch, **Voice ID** (record samples of your voice and switch
+**Only answer my voice** on), and the speech-to-text and voice models in use. See
 [Voice](#11-voice). If voice isn't installed, it says how to install it.
 
 ### 10 Settings
@@ -392,7 +393,7 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
 - **Model**: the chat model (suggestions come from what Ollama has installed), Ollama's address
   (this computer only), creativity (temperature), how long the model stays loaded, and the reply
   timeout.
-- **Voice**: speech-to-text model, live text, spoken language, spelling hint, Piper voice and CPU
+- **Voice**: speech-to-text model, live text, spoken language, spelling hint, voice ID strictness, Piper voice and CPU
   threads, plus the wake chime (saved in this browser).
   Also on this tab:
   - **Start speaking sooner** reads a reply aloud from its first five words instead of its first
@@ -665,8 +666,9 @@ Click **Voice** to have replies read aloud. Speech starts after the first senten
 after the whole reply (or after the first five words, with **Settings > Voice > Start speaking
 sooner**). To stop it, start talking (it stops straight away), or press **Esc**.
 
-Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
-can still mishear itself.
+Use headphones if you can. Without them, Vulcan ignores its own voice in the mic: it recognises
+its own voice (see [Voice ID](#voice-id-only-answer-my-voice)) and the words it just said, and
+talking over it only stops it once Vulcan has checked it's you (about a second in).
 
 ### The wake word ("Vulcan")
 
@@ -764,6 +766,35 @@ builds openWakeWord's "verifier", a small extra check on your voice, on your PC 
 
 The recordings stay on your PC. They're only read to build the verifier, so you can delete them
 afterwards.
+
+### Voice ID ("Only answer my voice")
+
+Vulcan can tell your voice from other people's, and from its own voice coming back through the
+speakers. It runs on your CPU (sherpa-onnx with a 29 MB voice model, downloaded once from
+GitHub, about 50 ms per check) and is part of `pip install -e .[voice]`. It works on Windows and
+Linux.
+
+1. In **Voice Studio > Voice ID**, click **Record a sample** and read the sentence it shows
+   (5 seconds). Do this at least 3 times; 5 or more, in your usual rooms, is better.
+2. Switch **Only answer my voice** on.
+
+From then on, speech that doesn't sound like you is dropped before it is turned into text (the
+last transcript shows "(ignored: not your voice)"), and the wake word only counts in your voice.
+**Settings > Voice > Voice ID strictness** (0.45 by default) sets how close a match it needs:
+raise it if other people still get through, lower it if it ignores you on a different mic.
+Short phrases (under 2 seconds) are judged a little less strictly, because a second of speech
+says less about a voice.
+
+What's kept: your voiceprint, a list of 512 numbers in `vulcan\workspace\voiceprint.json`
+(not a recording, and it never leaves your PC). **Forget my voice** deletes it and switches
+the lock off. Vulcan's own voiceprint is learnt from the first few sentences it speaks and kept
+in memory only.
+
+Vulcan's own voice is ignored whether or not the lock is on, but only while it is speaking (and
+3 seconds after), so you are never compared with it otherwise.
+
+Not tested yet with a real mic and room: the scores above come from recorded test voices and
+Piper's Alan voice played through a simulated room.
 
 ### Voice Studio
 

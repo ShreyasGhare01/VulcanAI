@@ -186,6 +186,11 @@ voice.hooks.onVoiceLevel = (level) => {
   ui.coreLevel.style.setProperty("--voice", level.toFixed(3));
 };
 
+voice.hooks.onIgnored = (reason) => {
+  $("vs-last").textContent =
+    reason === "vulcan" ? "(ignored: Vulcan's own voice)" : "(ignored: not your voice)";
+};
+
 voice.hooks.onMute = () => {
   $("vs-last").textContent = "(you asked Vulcan to turn the mic off)";
 };
@@ -275,9 +280,110 @@ function drawInfo() {
 
 bus.on("system", drawInfo);
 
+// ---------- voice ID ----------
+
+// Read one of these aloud for each sample: different sounds make a better voiceprint.
+const ENROLL_LINES = [
+  "Vulcan, what's on my calendar for tomorrow morning?",
+  "The quick brown fox jumps over the lazy dog near the river bank.",
+  "Remind me to call the bank at four thirty this afternoon.",
+  "Open my notes from last week and read me the summary, please.",
+  "I'd like a cup of coffee, a quiet room and two hours to think.",
+];
+const ENROLL_SECONDS = 5;
+
+async function voiceCall(url, init = {}) {
+  const res = await fetch(url, { credentials: "same-origin", ...init });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body;
+}
+
+function drawSpeaker() {
+  if (!info) return;
+  const lock = $("speaker-lock");
+  const ready = (info.enrolled || 0) >= (info.enroll_ready || 3);
+  lock.textContent = info.speaker_lock ? "ON" : "OFF";
+  lock.setAttribute("aria-pressed", String(!!info.speaker_lock));
+  lock.disabled = !info.speaker || (!info.speaker_lock && !ready);
+  lock.title = ready || info.speaker_lock ? "" : `Record ${info.enroll_ready || 3} samples first`;
+  $("enroll").disabled = !info.speaker || !info.stt;
+  $("enroll-forget").disabled = !info.speaker || !info.enrolled;
+  fillKv($("vs-speaker-kv"), [
+    ["Voice ID", yes(info.speaker), info.speaker ? "ok" : "off"],
+    ["Your voice", info.enrolled ? `${info.enrolled} sample${info.enrolled === 1 ? "" : "s"}` : "not recorded"],
+    ["Only your voice", info.speaker_lock ? "on" : "off", info.speaker_lock ? "ok" : ""],
+    ["Vulcan's own voice", info.speaker ? "ignored" : "-"],
+  ]);
+}
+
+async function recordSample() {
+  const button = $("enroll");
+  const prompt = $("enroll-prompt");
+  button.disabled = true;
+  const line = ENROLL_LINES[(info.enrolled || 0) % ENROLL_LINES.length];
+  prompt.hidden = false;
+  prompt.textContent = `Recording for ${ENROLL_SECONDS} s. Read aloud: "${line}"`;
+  try {
+    const pcm = await voice.recordSample(ENROLL_SECONDS);
+    if (!pcm.byteLength) throw new Error("the mic stopped");
+    prompt.textContent = "Saving your voiceprint...";
+    const body = await voiceCall("/voice/enroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm,
+    });
+    info.enrolled = body.enrolled;
+    const need = (info.enroll_ready || 3) - body.enrolled;
+    prompt.textContent =
+      need > 0
+        ? `Saved. ${need} more sample${need === 1 ? "" : "s"} before "Only answer my voice" can go on.`
+        : "Saved. More samples (in different rooms or moods) make it more reliable.";
+  } catch (e) {
+    prompt.textContent = `Couldn't record: ${e.message || e}`;
+  } finally {
+    drawSpeaker();
+  }
+}
+
+async function setSpeakerLock(on) {
+  const lock = $("speaker-lock");
+  lock.disabled = true;
+  try {
+    const body = await voiceCall("/voice/speaker", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: on }),
+    });
+    info.speaker_lock = body.speaker_lock === true;
+  } catch (e) {
+    voice.hooks.onError(`Voice ID: ${e.message || e}`);
+  } finally {
+    drawSpeaker();
+  }
+}
+
+async function forgetVoice() {
+  try {
+    const body = await voiceCall("/voice/enroll", { method: "DELETE" });
+    info.enrolled = body.enrolled;
+    info.speaker_lock = body.speaker_lock;
+    $("enroll-prompt").hidden = true;
+  } catch (e) {
+    voice.hooks.onError(`Voice ID: ${e.message || e}`);
+  } finally {
+    drawSpeaker();
+  }
+}
+
+$("enroll").addEventListener("click", recordSample);
+$("enroll-forget").addEventListener("click", forgetVoice);
+$("speaker-lock").addEventListener("click", () => setSpeakerLock(!info.speaker_lock));
+
 voice.checkAvailable().then((has) => {
   info = has;
   v.available = { stt: !!has.stt, tts: !!has.tts, wake: !!has.wake };
+  $("speaker-missing").hidden = !!has.speaker;
   $("voice-missing").hidden = !!(has.stt || has.tts);
   if (has.tts) {
     ui.speak.hidden = false;
@@ -311,5 +417,6 @@ voice.checkAvailable().then((has) => {
     }
   }
   drawInfo();
+  drawSpeaker();
   changed();
 });

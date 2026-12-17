@@ -33,12 +33,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local speech for the HUD: faster-whisper (speech-to-text), Piper (text-to-speech) and
-# openWakeWord (the wake word), CPU only.
+# Local speech for the HUD: faster-whisper (speech-to-text), Piper (text-to-speech),
+# openWakeWord (the wake word) and sherpa-onnx (voice ID), CPU only.
 voice = [
     "faster-whisper>=1.0.0",
     "piper-tts>=1.3.0",
     "openwakeword>=0.6.0",
+    # Voice ID: tells your voice from others' and from Vulcan's own (speaker embeddings).
+    "sherpa-onnx>=1.10.0",
 ]
 # The tray icon of Vulcan running in the background (python -m vulcan.server --background).
 tray = [

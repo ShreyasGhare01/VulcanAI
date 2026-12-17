@@ -480,6 +480,7 @@ skill has to be switched on in Capabilities first.
 | `search the web for cast iron kilns` | websearch | Opens a Google search in your web browser, after you approve. |
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
+| `what can I click in gedit`, `click Save in gedit`, `type hello into Search in Firefox` | pilot | Lists an app's controls, clicks one, or types into a field, after you approve each step. |
 
 For these, the reply is the tool's output (for the screen, it's the model's explanation of the
 window's text).
@@ -500,7 +501,7 @@ phrases when you know what you want.
 
 ## 7. Skills and permissions
 
-A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eight come with it:
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Nine come with it:
 
 | Skill | Permission | Asks each time? | What it does |
 |---|---|---|---|
@@ -511,6 +512,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eig
 | `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+| `pilot` | `ui.control` | Yes | Operates other apps through their accessibility interface: lists a window's controls, clicks one by its exact name, types into a field. Never your password fields, never Vulcan's own window. See [Operating apps](#operating-apps). |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
 The rules, enforced by the server whatever sends the request:
@@ -538,6 +540,18 @@ the pop-up before you click **Approve**.
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
 window's text (at most 3,000 characters), then a short answer of a few sentences.
+
+### Operating apps
+
+1. Switch on `pilot` in Capabilities.
+2. Ask `what can I click in <app>` to see the names of its controls.
+3. Say `click <name> in <app>` or `type <text> into <field> in <app>`, and click **Approve**.
+   Without `in <app>`, switch to the app within 3 seconds of approving.
+
+It acts only on a control with exactly that name, and refuses when two have it. One-line fields
+get their text replaced; in a document (Linux) the text goes in at the cursor. It works on GNOME
+with Wayland or X11. Chromium-based browsers and Electron apps only show their controls when
+started with `--force-renderer-accessibility`; see `vulcan/skills/pilot/README.md`.
 
 ### Adding a skill
 

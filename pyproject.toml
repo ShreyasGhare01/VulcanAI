@@ -19,6 +19,9 @@ dependencies = [
     "GitPython>=3.1.40",
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.29.0",
+    # The pilot skill: AT-SPI over D-Bus on Linux, UI Automation on Windows (pure Python).
+    "jeepney>=0.8; sys_platform == 'linux'",
+    "uiautomation>=2.0.18; sys_platform == 'win32'",
     # CPU and RAM figures for the HUD's System Monitor (read only; the HUD copes without it).
     "psutil>=5.9.0",
     # The screen skill: window capture and the OCR engine built into Windows.

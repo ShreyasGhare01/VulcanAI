@@ -184,7 +184,10 @@ Vulcan doesn't read the results), and `screen` ("read my screen[: question]" or 
 Screen button: after you approve, captures the window in front a few seconds later, reads its
 text with Windows' built-in OCR, and the model explains it in that message's single call; never
 offered to the model, never in the background, logged in the Life Log, and nothing from the
-screen goes to long-term memory). The model can also pick a tool itself (Ollama native tool
+screen goes to long-term memory), and `pilot` ("what can I click in <app>", "click <control> [in
+<app>]", "type <text> into <field> [in <app>]": operates other apps through AT-SPI on Linux, X11
+or Wayland, and UI Automation on Windows; only controls' own actions, never synthesized mouse or
+keys; exact names only, never password fields or Vulcan's own window; every step asks). The model can also pick a tool itself (Ollama native tool
 calling, in the same single model call): tools declare their inputs as JSON Schema, only enabled
 skills' tools are offered, and the tool's output becomes the reply. A skill is added by dropping its folder into `vulcan/skills/`: the manifest's `entry_point` (`"skill:create_skill"`) names the function that builds its code, so there's no list to edit; a skill whose tools aren't capabilities in its own manifest, or that repeats another skill's tool, is left out. A per-workspace "Let Vulcan
 pick tools" switch (off by default) decides whether the model's read-only picks ask first;

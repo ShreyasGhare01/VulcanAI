@@ -82,7 +82,7 @@ Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, back
 Done since the HUD: saved conversations, the Obsidian vault as a read-only knowledge source,
 backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button, per-use
 approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `terminal`,
-`websearch` and `screen` (OCR of the window in front, on request) skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
+`websearch` and `screen` (OCR of the window in front, on request) skills, `pilot` (operates other apps through AT-SPI over jeepney / UI Automation: controls' own actions only, never synthesized input; `cognition/pilot_phrases.py`), the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
 switch, off by default), memory consolidation (rolling conversation summary), search index counts
 in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
 Workflows panel in the HUD), and agents ("delegate: <goal>": personas in `vulcan/agents/personas/`,

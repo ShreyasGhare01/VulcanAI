@@ -3,6 +3,7 @@
 from typing import Any
 
 from vulcan.cognition.models import DecisionType, PlannerDecision
+from vulcan.cognition.pilot_phrases import pilot_request
 from vulcan.services.inference import IInferenceProvider
 
 # Phrases that ask Vulcan to read the screen. A question can follow after ":" (or ",").
@@ -161,6 +162,17 @@ class Planner:
                 capability_name="ExecuteCapability",
                 arguments={"capability": "screen.read", "question": screen_question},
                 reasoning="Heuristic mapped user intent directly to screen.read.",
+            )
+
+        # Pilot: "click <control> [in <app>]", "type <text> into <field>", "what can I click".
+        # Operates another app; the capability handler asks the user to approve each step.
+        pilot = pilot_request(cleaned)
+        if pilot is not None:
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments=pilot,
+                reasoning=f"Heuristic mapped user intent directly to {pilot['capability']}.",
             )
 
         # Workflows: "plan: <goal>" makes one model call that plans the steps; they then run

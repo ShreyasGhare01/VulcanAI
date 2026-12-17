@@ -370,6 +370,20 @@
           <p class="muted" id="wake-missing">The wake word isn't available (it needs the voice packages).</p>
           <dl class="kv" id="vs-wake-kv"></dl>
         </div>
+        <div class="panel" id="vs-id">
+          <h2>Voice ID</h2>
+          <div class="panel-head">
+            <div>
+              <b id="speaker-label">Only answer my voice</b>
+              <p class="muted small">Vulcan checks whose voice it hears before turning it into text, and ignores everyone else. Its own voice coming back through the speakers is always ignored.</p>
+            </div>
+            <button type="button" class="switch" id="speaker-lock" aria-pressed="false" aria-labelledby="speaker-label" disabled>OFF</button>
+          </div>
+          <p class="muted" id="speaker-missing">Voice ID isn't available (it needs sherpa-onnx: <code>pip install -e .[voice]</code>).</p>
+          <dl class="kv" id="vs-speaker-kv"></dl>
+          <p class="small" id="enroll-prompt" hidden></p>
+          <div class="row"><button type="button" id="enroll" disabled>Record a sample</button><button type="button" class="ghost" id="enroll-forget" disabled>Forget my voice</button></div>
+        </div>
         <div class="panel">
           <h2>Speech recognition</h2>
           <dl class="kv" id="vs-stt"></dl>

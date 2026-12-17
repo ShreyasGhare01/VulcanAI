@@ -84,7 +84,7 @@ backend skill permissions with a HUD toolbox, a "Send to Claude" handoff button,
 approval pop-ups, the bridge access token, the Life Log, `filewriter`, `git`, `terminal`,
 `websearch` and `screen` (OCR of the window in front, on request; Tesseract and the Wayland screenshot portal on Linux) skills, the model picking tools itself (with a per-workspace "Let Vulcan pick tools"
 switch, off by default), memory consolidation (rolling conversation summary), search index counts
-in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
+in the HUD, the `vaultwriter` skill, manifest validation, local voice in the HUD (faster-whisper + Piper, `pip install -e .[voice]`) with voice ID (`services/speaker_id.py`, sherpa-onnx: drops Vulcan's own voice and, with "Only answer my voice" on, anyone but the enrolled user, before transcribing), Memory and Life Log panels in the HUD, a history budget, and workflows ("plan: <goal>", with a
 Workflows panel in the HUD), and agents ("delegate: <goal>": personas in `vulcan/agents/personas/`,
 agent writing steps run as background model calls only while chat is idle, and wait for review in
 the Workflows panel), and the development agent ("develop: <goal>": the `developer` skill builds a

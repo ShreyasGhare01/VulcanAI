@@ -53,7 +53,7 @@ A few things to expect:
 
 | What | Notes |
 |---|---|
-| Windows 10 or 11 | Vulcan is developed and tested on Windows 11. The screen-reading skill is Windows only; the rest also runs elsewhere. |
+| Windows 10 or 11 | Vulcan is developed and tested on Windows 11. It also runs on Ubuntu; reading the screen there needs `sudo apt install tesseract-ocr`. |
 | A CPU with 4+ cores and 8 GB+ RAM | No GPU needed. The model takes about 2.5 GB of RAM while it runs. |
 | About 5 GB of free disk | 2.5 GB for the model, about 1.2 GB for Python packages, about 0.6 GB more for voice. |
 | [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
@@ -524,7 +524,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eig
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
 | `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
-| `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+| `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
 The rules, enforced by the server whatever sends the request:
@@ -548,6 +548,11 @@ the pop-up before you click **Approve**.
 3. Click **Approve**, then switch to the window you want read within 3 seconds.
 4. Vulcan reads that one window (not the whole screen) and explains its text. If the HUD is
    still in front, it says so and stops.
+
+On Ubuntu, install the text reader first: `sudo apt install tesseract-ocr`. With Wayland (Ubuntu's
+default), Linux doesn't let Vulcan see which window is in front, so it reads the whole screen:
+minimize the HUD during the countdown. The first time, GNOME may ask whether Vulcan may take
+screenshots; choose Allow. The screen may flash as the picture is taken.
 
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the

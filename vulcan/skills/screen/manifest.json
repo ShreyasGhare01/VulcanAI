@@ -3,7 +3,7 @@
   "name": "screen",
   "version": "0.1.0",
   "author": "Vulcan Core",
-  "description": "Reads the text of the window in front of you and explains it, after you approve each read. Say \"read my screen\" (or \"read my screen: <question>\"), or press Screen in the HUD. Windows only; nothing leaves your PC.",
+  "description": "Reads the text of the window in front of you and explains it, after you approve each read. Say \"read my screen\" (or \"read my screen: <question>\"), or press Screen in the HUD. Windows OCR, or Tesseract on Linux (the whole screen on Wayland); nothing leaves your PC.",
   "required_permissions": [
     "screen.capture"
   ],

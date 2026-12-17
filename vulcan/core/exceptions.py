@@ -44,6 +44,11 @@ class ModelInterrupted(ModelError):
     is tried again once the reply is done."""
 
 
+class ReplyStopped(VulcanError):
+    """The user stopped the chat reply being made (the stop key, Esc in the HUD, or saying
+    "Vulcan, stop"). Not an error: the partial reply is kept, and no memories come from it."""
+
+
 class AgentError(VulcanError):
     """Raised when agent workflows, planners, or lifecycle transitions fail."""
 

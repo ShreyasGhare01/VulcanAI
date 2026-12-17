@@ -83,10 +83,10 @@ export function toggleMic() {
 }
 
 // Replies are read aloud as they stream in (when Voice is on).
-bus.on("token", (r) => voice.feed(r, r.text));
+bus.on("token", (r) => r.silenced || voice.feed(r, r.text));
 // A reply waiting for background work says so ("Reading chat history.").
 bus.on("msg:reply_status", (m) => voice.announce(`${m.text}.`));
-bus.on("reply_end", ({ r }) => voice.finish(r, r.text));
+bus.on("reply_end", ({ r }) => r.silenced || voice.finish(r, r.text));
 bus.on("before-send", () => voice.stopSpeaking());
 bus.on("escape", () => {
   voice.stopSpeaking();

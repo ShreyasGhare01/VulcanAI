@@ -34,6 +34,8 @@ function commands() {
   for (const [view, label] of Object.entries(VIEWS)) add("Go to", label, () => go(view));
   for (const [view, tabs] of Object.entries(TABS)) for (const [tab, label] of tabs) add("Go to", `${VIEWS[view]}: ${label}`, () => go(view, tab));
   const act = (name) => () => bus.emit("action", name);
+  add("Command", "Stop (reply, voice, approvals, workflows)", act("stop"), "Ctrl+Alt+S");
+  add("Command", "Run a system check", act("system-check"));
   add("Command", "New conversation", act("new-conversation"), "Alt+N");
   add("Command", "Start or stop the mic", act("voice"));
   add("Command", "Read replies aloud on/off", act("speak"));

@@ -100,6 +100,8 @@ Step 3 (the browser HUD, written from scratch rather than ported from adewaskar/
 Step 2 (the bridge) is done: `python -m vulcan.server` on 127.0.0.1:8765, protocol in
 `docs/architecture/bridge_protocol.md`. Step 1 (Phase 2 fixes) is done.
 
+The stop key (`python -m vulcan.stop [install|remove]`, `vulcan/stop.py`; the HUD's STOP button, Ctrl+Alt+S, "Vulcan, stop"; `POST /stop` and WebSocket `stop`) ends the reply (`IInferenceProvider.stop_reply()` raises `ReplyStopped`, handled by the router as a cut-off reply), denies waiting approvals (`ApprovalBroker.deny_all`) and pauses running workflows; it never runs or undoes anything. The system check ("system check" in chat, `GET /hud/system_check`, `vulcan/services/system_check.py`) only reads: CPU, RAM, disk, temperatures, drive health (NVMe sysfs, Windows disk health, smartctl when present), drive errors in the system log, Ollama.
+
 Known leftovers, not urgent:
 - After a restart the model doesn't see the saved exchanges themselves, only long-term memories and the rolling conversation summary (`memory/summaries.py`, updated every 10 turns, so the latest few turns may not be in it yet).
 - The bridge's `/status` reads memory stats and the Life Log through `memory_manager.sqlite_repo`.

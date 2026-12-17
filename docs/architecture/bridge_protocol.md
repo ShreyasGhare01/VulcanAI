@@ -47,6 +47,8 @@ memory extraction for the last reply finish before exiting.
 | `GET /hud/conversations/{session_id}` | `{"turns": [{"user", "assistant", "timestamp"}]}`: that conversation's saved exchanges, oldest first. |
 | `GET /hud/agents` | `{"agents": [{"name", "title", "prompt", "capabilities"}]}`: the agent personas (`vulcan/agents/personas/`). |
 | `GET /hud/system` | Versions, `started_at`, `workspace_dir`, `bridge_port`, the model settings (`name`, `ollama_url`, `temperature`, timeouts, `thinking_off`), `knowledge_vault` (bool), `folder_watch` (folder count), the voice settings, and `resources`: `{"available": bool, "cpu_percent", "cpu_count", "ram_total", "ram_used", "ram_percent", "process_rss", "disk": {"total", "used", "free"}}`, or `{"available": false, "reason": str, "disk": ...}` without `psutil`. No secrets. |
+| `GET /hud/system_check` | The system check (`vulcan/services/system_check.py`, a few seconds, read only): `{"ran_at": float, "took_ms": int, "platform": str, "overall": "ok" \| "warn" \| "bad" \| "unknown", "checks": [{"id": "cpu" \| "ram" \| "disk" \| "temps" \| "drives" \| "drive_log" \| "ollama", "name": str, "status": "ok" \| "warn" \| "bad" \| "unknown", "summary": str, "details": [str]}]}`. |
+| `POST /stop?source=key` | The stop key (`python -m vulcan.stop`, which sends the token as the cookie): ends the reply being made, denies every action waiting for approval, pauses running workflows and sends `stopped` to every HUD. Returns `{"reply_stopped": bool, "approvals_denied": int, "workflows_paused": int}`. 401 without the token, 403 for a foreign `Origin`. |
 | `GET /voice/status` | `{"stt": bool, "tts": bool, "stt_model": str, "tts_voice": str, "partials": bool, "wake": bool, "wake_enabled": bool, "wake_phrase": str}`: what is installed, whether live text is on, and whether the wake word is installed and switched on. Also starts loading (and running once) the models in the background. |
 | `POST /voice/transcribe` | Body: 16 kHz mono 16-bit little-endian PCM (at most 30 s). Returns `{"text": str}` (`""` for silence or noise). With `?partial=1`: live text for speech still going on, from the smaller model; `{"text": null}` means the previous live-text request is still running. |
 | `POST /voice/speak` | Body: `{"text": str}` (at most 1000 characters). Returns `audio/wav`. |
@@ -181,6 +183,15 @@ All messages are JSON objects with a `type`.
   comes back for an unknown action or a proposal that isn't suggested any more. Both are handled
   right away, not queued behind replies.
 
+```json
+{"type": "stop", "id": "stop-1", "source": "button"}
+```
+
+- The stop key from the HUD (`source`: `button`, `key`, `voice`, `palette`; at most 20
+  characters). Handled right away, never queued: same as `POST /stop`, and answered with
+  `stopped` to every client. A reply that was being made ends with `reply_end` carrying
+  `"stopped": true`.
+
 ### Server → client
 
 | Message | When |
@@ -190,14 +201,16 @@ All messages are JSON objects with a `type`.
 | `{"type": "toolbox", "skills": [{"name": "filesystem", "version": "0.1.0", "description": "...", "capabilities": ["filesystem.read"], "permissions": [{"name": "filesystem.read", "consequential": false}], "enabled": false}], "auto_tools": false, "summary_when_idle": true}` | Once, right after `history`, and in answer to each `skill_toggle`, `auto_tools` and `chat_settings`. Every discovered skill, its declared permissions and whether it's enabled, whether "Let Vulcan pick tools" is on, and whether the conversation summary waits for a pause. |
 | `{"type": "workflows", "workflows": [{"id": "3f2c9a1b7e4d", "goal": "...", "status": "running", "created_at": 1765000000.0, "updated_at": 1765000005.0, "log": [{"t": 1765000000.0, "message": "Planned 3 steps."}], "steps": [{"step_id": "s1", "title": "Find the Markdown files", "capability": "filesystem.find", "arguments": {"pattern": "*.md"}, "depends_on": [], "status": "done", "output": "a.md", "error": null, "hint": null, "attempts": 1, "started_at": 1765000001.0, "finished_at": 1765000001.2}]}]}` | Once, right after `toolbox`, and to every client after any change to a workflow. The latest 10 workflows, newest first. Workflow `status` is `running`, `paused`, `failed` (waiting on a failed step: retry, skip or abort), `done` or `aborted`; step `status` is `pending`, `running`, `review` (an agent wrote `output`; waiting for approve or reject), `done`, `failed` or `skipped`, and `agent` names the agent of a "delegate:" step (or is null). A `claude.handoff` step's `output` is the prompt for the user to paste into Claude while it's in `review`, and Claude's answer once approved. `repair_to`, `repairs_left` and `feedback` are the self-repair state of a "develop:" step. Workflow `status` is also `review` while a step waits for review. `hint` is a suggested fix for a failed step. Workflows are started with a `user_message` "plan: <goal>". |
 | `{"type": "approval_request", "request_id": "3f2c...", "capability": "notes.write", "permissions": ["notes.write"], "arguments": {"path": "a.md"}, "chosen_by_model": false, "timeout_s": 60, "expires_at": 1765000060.0}` | A capability is waiting for the user's approval. Sent to every connected client, and again to a client that connects while it waits. `arguments` are what the capability would run with; `chosen_by_model` is true when the model picked the tool rather than the user's own words; `expires_at` is Unix seconds. |
-| `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask` or `shutdown`. |
+| `{"type": "approval_resolved", "request_id": "3f2c...", "approved": false, "reason": "timeout"}` | The request is over, so every client can close its prompt. `reason` is `answered`, `timeout`, `no_one_to_ask`, `stopped` (the stop key) or `shutdown`. |
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2, "chat_turns": 6}` | In answer to a `claude_handoff`. `prompt` is the question, followed by the recent exchanges (when asked for) and a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reflection", "id": "refl-1", "generated_at": 1765000000.0, "looked_at": {"life_log": 120, "workflows": 4, "memories": 30}, "findings": [{"kind": "refused", "text": "...", "count": 3}], "proposals": [{"id": "9b1c0e2f4a6d", "kind": "persona_note", "title": "...", "why": "...", "persona": "coder", "note": "...", "keep": null, "archive": []}], "notes": {"coder": ["..."]}}` | In answer to `reflect` and `reflection_action`. Finding `kind` is `refused`, `circular`, `repairs` or `memory`; proposal `kind` is `persona_note` (a lesson for `persona`) or `archive_memories` (keep `keep`, archive the memories in `archive`). `notes` are the lessons agents are given now. |
 | `{"type": "conversation_started", "id": "conv-1", "session_id": "..."}` | In answer to `new_conversation`, once the new session is active. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "reply_status", "id": "42", "text": "Reading chat history"}` | Right after `reply_start`, only when the reply first waits for background model work to stop (`Reading chat history` for the summary, `Saving a memory`, `Getting ready` for the start-up warm-up). The HUD shows it and, with voice on, says it. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |
-| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. |
+| `{"type": "reply_end", "id": "42", "metrics": {"time_to_first_token_ms": 812.4, "total_ms": 4120.9, "memory_hits": 2, "vault_notes": 1}}` | The reply is complete. With `"stopped": true` the user pressed the stop key: the reply ends where it was, is kept in the session, and no memories are extracted from it. |
+| `{"type": "stopped", "source": "key", "reply_stopped": true, "approvals_denied": 1, "workflows_paused": 0}` | To every client after the stop key (from any HUD or `POST /stop`). The HUD stops speaking. |
+| `{"type": "system_check", "id": "42", "report": {...}}` | After the tokens of a "system check" reply (same report as `GET /hud/system_check`); `reply_end` follows. The reply text comes from the check, not the model. |
 | `{"type": "error", "id": "42", "message": "..."}` | The reply failed (e.g. Ollama went away mid-reply). No `reply_end` follows. Tokens already sent stay valid but the reply is incomplete. |
 
 Notes:

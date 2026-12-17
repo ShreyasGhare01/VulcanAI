@@ -66,6 +66,7 @@
       <span class="pill" id="pill-voice" data-tone="off" title="Local voice"><i></i><b>Voice</b><span>-</span></span>
     </div>
     <div class="top-actions">
+      <button type="button" class="stop-btn" id="stop-all" title="Stop (Ctrl+Alt+S): ends the reply, Vulcan's voice, actions waiting for approval and running workflows"><i></i>STOP</button>
       <button type="button" class="palette-hint" id="open-palette" title="Command palette (Ctrl+K)"><svg><use href="#i-search"/></svg><span>Search or run</span><kbd>Ctrl K</kbd></button>
       <button type="button" class="icon-btn" id="open-notes" aria-label="Notifications" title="Notifications"><svg><use href="#i-bell"/></svg><span class="bell-count" id="bell-count" hidden>0</span></button>
       <a class="icon-btn" href="#settings" aria-label="Settings" title="Settings"><svg><use href="#i-settings"/></svg></a>
@@ -302,9 +303,17 @@
         <button type="button" data-tab="overview" role="tab">System</button>
         <button type="button" data-tab="model" role="tab">Model</button>
         <button type="button" data-tab="resources" role="tab">Resources</button>
+        <button type="button" data-tab="check" role="tab">System check</button>
         <button type="button" data-tab="diagnostics" role="tab">Diagnostics</button>
       </div>
       <div data-panel="overview"><div class="stat-grid" id="mon-system"></div></div>
+      <div data-panel="check" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2>System check</h2><button type="button" id="run-check">Run system check</button></div>
+          <p class="note" id="check-when">CPU, RAM, disk space, temperatures, drive health (SMART / NVMe and drive errors in the system log) and Ollama. Read only, a few seconds. You can also say "system check".</p>
+          <div class="stat-grid" id="check-grid"></div>
+        </div>
+      </div>
       <div data-panel="model" hidden><div class="stat-grid" id="mon-model"></div>
         <div class="panel"><h2>Replies this session</h2><div id="mon-replies" class="bars"><p class="empty">No replies yet.</p></div></div>
       </div>

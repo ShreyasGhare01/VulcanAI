@@ -177,6 +177,9 @@ svg.ico { width: 14px; height: 14px; vertical-align: -2px; stroke: currentColor;
 .icon-btn:hover { color: var(--text); }
 a.icon-btn { border: 1px solid var(--line); }
 .bell-count { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 0.68rem; line-height: 17px; font-weight: 700; }
+.stop-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--bad); color: var(--bad); font-weight: 700; letter-spacing: 0.12em; font-size: 0.74rem; background: transparent; }
+.stop-btn i { width: 9px; height: 9px; background: currentColor; border-radius: 1px; }
+.stop-btn:hover, .stop-btn.flash { background: var(--bad); color: #fff; }
 .clock { white-space: nowrap; font-family: var(--mono); font-size: 0.9rem; color: var(--text); letter-spacing: 0.06em; min-width: 11ch; text-align: right; }
 kbd { font-size: 0.7rem; padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--muted); background: rgba(0, 0, 0, 0.25); }
 

@@ -59,6 +59,7 @@ window.VulcanVoice = (() => {
     onSpeakingChange: (_speaking) => {},
     onVoiceLevel: (_level) => {}, // 0..1, once a frame while Vulcan's voice plays (0 when it stops)
     onMute: () => {}, // "Vulcan, mute" turned the mic off
+    onStop: () => {}, // "Vulcan, stop": the HUD sends the stop key to the bridge
     onSpeechLag: (_lag) => {}, // { ms, turnEnd }: from text ready to its audio starting
     onError: (_message) => {},
   };
@@ -323,6 +324,14 @@ window.VulcanVoice = (() => {
 
   function isMuteCommand(text) {
     return MUTE.test(text.replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim());
+  }
+
+  // "Vulcan, stop" / "Vulcan, cancel that": the stop key by voice (the reply, Vulcan's voice,
+  // waiting approvals and running workflows). Also only when said to Vulcan.
+  const STOP = /^(?:please\s+)?(?:stop|stop (?:it|that|talking|everything|now)|cancel|cancel (?:it|that)|abort|be quiet|quiet|enough|shut up|never ?mind)(?:\s+please)?$/i;
+
+  function isStopCommand(text) {
+    return STOP.test(text.replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim());
   }
 
   // ---------- listening ----------
@@ -606,6 +615,12 @@ window.VulcanVoice = (() => {
         hooks.onMute();
         return;
       }
+      if ((addressed || named !== text.trim()) && isStopCommand(named)) {
+        stopSpeaking();
+        wake.windowUntil = 0;
+        hooks.onStop();
+        return;
+      }
       wake.windowUntil = 0; // one request per wake word
       hooks.onTranscript(text);
     } catch (e) {
@@ -789,6 +804,6 @@ window.VulcanVoice = (() => {
     },
     speechLags: () => speaker.lags.slice(),
     // For tests.
-    _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, isMuteCommand, VAD, PARTIAL, WAKE },
+    _internals: { sentenceEnd, speakable, isEcho, afterWakePhrase, isMuteCommand, isStopCommand, VAD, PARTIAL, WAKE },
   };
 })();

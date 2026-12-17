@@ -262,3 +262,6 @@ html[data-motion="reduced"] .transcript, html[data-motion="off"] .transcript { s
 .reply-row .bar { position: relative; }
 .reply-row .bar i + i { position: absolute; left: 0; top: 0; }
 .setting .seg, .setting .swatches { justify-self: start; }
+
+/* System check details (System Monitor > System check) */
+.check-details { margin: 6px 0 0; padding-left: 16px; font-size: 0.74rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }

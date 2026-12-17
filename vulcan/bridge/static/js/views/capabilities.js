@@ -156,7 +156,7 @@ function drawApprovals() {
   const hist = $("approval-history");
   if (!answered.length) hist.replaceChildren(el("li", "empty", "None yet."));
   else {
-    const why = { answered: "", timeout: "no answer in time", no_one_to_ask: "no HUD to ask", shutdown: "Vulcan shut down" };
+    const why = { answered: "", timeout: "no answer in time", no_one_to_ask: "no HUD to ask", shutdown: "Vulcan shut down", stopped: "stop key" };
     hist.replaceChildren(
       ...answered.map((a) => {
         const li = el("li", "row");

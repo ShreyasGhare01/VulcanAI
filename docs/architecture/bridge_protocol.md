@@ -181,6 +181,18 @@ All messages are JSON objects with a `type`.
   comes back for an unknown action or a proposal that isn't suggested any more. Both are handled
   right away, not queued behind replies.
 
+```json
+{"type": "reminder_action", "id": "rem-1", "action": "snooze", "reminder_id": 3, "minutes": 10}
+{"type": "reminder_action", "id": "rem-2", "action": "cancel", "reminder_id": 4}
+```
+
+- The HUD's reminder buttons. `cancel` removes a reminder or timer that hasn't gone off; `snooze`
+  sets one that just went off again, `minutes` (1 to 1440, default 10) from now. Answered with
+  `reminder_result`; the list itself comes in the next `reminders`. Handled right away. Setting,
+  listing and cancelling also work as `user_message` text ("remind me in 10 minutes to ...",
+  "set a timer for 5 minutes", "list reminders", "cancel reminder 3", "snooze", "morning brief"),
+  answered without a model call (`vulcan/services/reminders.py`).
+
 ### Server → client
 
 | Message | When |
@@ -194,6 +206,10 @@ All messages are JSON objects with a `type`.
 | `{"type": "claude_handoff", "id": "h1", "prompt": "...", "memories": 1, "vault_notes": 2, "chat_turns": 6}` | In answer to a `claude_handoff`. `prompt` is the question, followed by the recent exchanges (when asked for) and a "Context about me" list when anything relevant was found; the counts say what was added. |
 | `{"type": "reflection", "id": "refl-1", "generated_at": 1765000000.0, "looked_at": {"life_log": 120, "workflows": 4, "memories": 30}, "findings": [{"kind": "refused", "text": "...", "count": 3}], "proposals": [{"id": "9b1c0e2f4a6d", "kind": "persona_note", "title": "...", "why": "...", "persona": "coder", "note": "...", "keep": null, "archive": []}], "notes": {"coder": ["..."]}}` | In answer to `reflect` and `reflection_action`. Finding `kind` is `refused`, `circular`, `repairs` or `memory`; proposal `kind` is `persona_note` (a lesson for `persona`) or `archive_memories` (keep `keep`, archive the memories in `archive`). `notes` are the lessons agents are given now. |
 | `{"type": "conversation_started", "id": "conv-1", "session_id": "..."}` | In answer to `new_conversation`, once the new session is active. |
+| `{"type": "reminders", "reminders": [{"reminder_id": 3, "kind": "timer", "text": "pasta", "due": 1765000600.0}]}` | Right after `workflows` when any are set (a HUD starts with an empty list), and to every client after any change. The reminders and timers that haven't gone off, soonest first (`kind` is `reminder` or `timer`; `due` is Unix seconds). |
+| `{"type": "reminder", "reminder_id": 3, "kind": "timer", "text": "pasta", "due": 1765000600.0, "missed": false}` | A reminder or timer went off. Sent to every client; also shown as a desktop notification. One that went off while no HUD was open is sent, with `missed: true`, to the next client that connects (after `reminders`). |
+| `{"type": "brief", "text": "Good morning. It's Thursday, ...", "scheduled": true}` | The daily morning brief, once a day, to the clients open at or after `brief.time` (Settings > System; up to 12 hours later). Asking "morning brief" answers as an ordinary reply instead. |
+| `{"type": "reminder_result", "id": "rem-1", "text": "Snoozed for 10 minutes: pasta."}` | In answer to `reminder_action`. |
 | `{"type": "reply_start", "id": "42"}` | The server has started working on message `42`. |
 | `{"type": "reply_status", "id": "42", "text": "Reading chat history"}` | Right after `reply_start`, only when the reply first waits for background model work to stop (`Reading chat history` for the summary, `Saving a memory`, `Getting ready` for the start-up warm-up). The HUD shows it and, with voice on, says it. |
 | `{"type": "token", "id": "42", "text": "Your"}` | A piece of the reply, in order. Concatenate the `text` fields to get the reply. |

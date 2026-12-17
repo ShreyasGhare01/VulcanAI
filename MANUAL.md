@@ -280,7 +280,7 @@ box to ask Vulcan something (it opens Assistant), and **quick actions**: new con
 voice, create a workflow, delegate a task, search memory, capabilities and diagnostics.
 
 Below are **widgets**: System overview, AI performance (the last reply's numbers), Pending
-approvals (with Approve and Deny), Memory, Workflows, Agents and Recent activity (the latest
+approvals (with Approve and Deny), Reminders & timers, Memory, Workflows, Agents and Recent activity (the latest
 Life Log entries). Show, hide and reorder them in **Settings > Dashboard**. Status numbers refresh
 every 15 seconds, and right after a reply or a switch.
 
@@ -408,6 +408,8 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
 - **Safety & startup**: how long an approval pop-up waits (no answer still means Deny), and
   **Start with Windows** (the same as `python -m vulcan.startup install` / `remove`).
 - **Folders**: watched folders and the git skill's repositories, one per line.
+- **System** also has **Morning brief time** (24-hour, such as 07:30; empty turns the daily brief
+  off). See [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
 - **System**: the HUD's port and the log detail, and where the workspace is.
 - **About**: versions and the keyboard shortcuts.
 
@@ -483,6 +485,35 @@ skill has to be switched on in Capabilities first.
 
 For these, the reply is the tool's output (for the screen, it's the model's explanation of the
 window's text).
+
+### Reminders, timers and the morning brief
+
+These need no skill and no model, so they answer at once and work even when Ollama is off.
+Nothing leaves your computer. They're kept in `<workspace>/reminders.json`, so they survive a
+restart.
+
+| Say | What happens |
+|---|---|
+| `remind me in 20 minutes to check the oven` | A reminder. Also `remind me to stretch in an hour`, `remind me at 5pm to call mum`, `remind me at 17:30 to ...`, `remind me tomorrow at 9 to ...`, `remind me tonight to ...`, `remind me on monday to ...` (no time means 9 AM). `at 5` means the next 5 o'clock. |
+| `set a timer for 10 minutes` | A timer. Also `set a 25 minute timer for focus`, `timer 90 seconds`. |
+| `list reminders` (or `my timers`) | Lists what's set, with numbers. |
+| `cancel reminder 3`, `cancel the timer`, `cancel all reminders` | Cancels them. With several and no number, Vulcan lists them and asks which. |
+| `snooze` or `snooze 5 minutes` | Sets the last one that went off again (10 minutes by default). |
+| `morning brief`, `brief me` or `good morning` | The brief (below). |
+
+When one goes off, the HUD shows it in the chat, plays a chime, shows a card with **Snooze 10
+min** and **Dismiss**, adds it to the notifications and, if replies are read aloud, says it. The
+desktop shows a notification too (notify-send on Ubuntu, a toast on Windows), so you see it
+with the HUD behind other windows. One that goes off while no HUD is open is shown, marked
+missed, when you next open one. Overview's **Reminders & timers** widget lists them with a live
+countdown and an x to cancel each.
+
+**The morning brief** is built from what Vulcan already knows, with no model call: the date and
+time, today's reminders and the next one after today, any you missed, workflows waiting for you,
+what the Life Log recorded yesterday, and a warning if Ollama isn't running. It's shown once a
+day in the first HUD open at or after **Settings > System > Morning brief time** (07:30 by
+default, up to 12 hours later), and read aloud when Voice is on. Empty that setting to turn it
+off; asking for it still works.
 
 ### Letting the model pick a tool
 

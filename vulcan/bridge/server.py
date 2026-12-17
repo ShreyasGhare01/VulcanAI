@@ -53,6 +53,8 @@ LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
 WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject", "claude")
 REFLECTION_ACTIONS = ("apply", "dismiss", "remove_note")
+# What the HUD can do to a reminder (WebSocket "reminder_action").
+REMINDER_ACTIONS = ("cancel", "snooze")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -332,6 +334,9 @@ def create_app(
     core.workflows.set_listener(
         lambda workflows: deliver({"type": "workflows", "workflows": workflows})
     )
+    # Reminders that go off, the morning brief and changes to the list of reminders.
+    if core.reminders is not None:
+        core.reminders.set_listener(deliver)
 
     @app.get("/", response_model=None)
     async def index(request: Request) -> Response:
@@ -390,6 +395,10 @@ def create_app(
         await client.send({"type": "workflows", "workflows": core.workflows.snapshot()})
         loop_holder["loop"] = asyncio.get_running_loop()
         clients.add(client)
+        # The reminders, and any that went off while no HUD was open.
+        if core.reminders is not None:
+            for reminder_message in await asyncio.to_thread(core.reminders.on_connect):
+                await client.send(reminder_message)
         # A reloaded HUD shows requests that are still waiting for an answer.
         for request in core.approvals.pending_requests():
             await client.send({"type": "approval_request", **request})
@@ -474,6 +483,21 @@ def create_app(
                         await client.send({"type": "error", "id": message["id"], "message": str(e)})
                         continue
                     await client.send({"type": "reflection", "id": message["id"], **report})
+                    continue
+                if message["type"] == "reminder_action":
+                    # No model call, so it isn't queued behind replies.
+                    if core.reminders is None:
+                        reply = "Reminders aren't available here."
+                    else:
+                        reply = await asyncio.to_thread(
+                            core.reminders.hud_action,
+                            message["action"],
+                            message["reminder_id"],
+                            message["minutes"],
+                        )
+                    await client.send(
+                        {"type": "reminder_result", "id": message["id"], "text": reply}
+                    )
                     continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
@@ -606,6 +630,37 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "reflection_action", "id": msg_id, "action": data["action"], **fields}
+    if data.get("type") == "reminder_action":
+        rid = data.get("reminder_id")
+        minutes = data.get("minutes")
+        if (
+            data.get("action") not in REMINDER_ACTIONS
+            or not isinstance(rid, int)
+            or isinstance(rid, bool)
+            or not (
+                minutes is None
+                or (
+                    isinstance(minutes, (int, float))
+                    and not isinstance(minutes, bool)
+                    and 0 < minutes <= 24 * 60
+                )
+            )
+        ):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "reminder_action needs an 'action' ("
+                    + ", ".join(REMINDER_ACTIONS)
+                    + "), a numeric 'reminder_id' and, to snooze, 'minutes' (1 to 1440).",
+                }
+            }
+        return {
+            "type": "reminder_action",
+            "id": msg_id,
+            "action": data["action"],
+            "reminder_id": rid,
+            "minutes": minutes,
+        }
     if data.get("type") == "new_conversation":
         return {"type": "new_conversation", "id": msg_id}
     msg_type = data.get("type")

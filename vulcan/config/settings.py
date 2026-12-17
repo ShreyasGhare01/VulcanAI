@@ -342,6 +342,19 @@ SETTINGS: tuple[Setting, ...] = (
         optional=True,
     ),
     Setting(
+        "brief.time",
+        "system",
+        "Morning brief time",
+        "When Vulcan shows the daily brief (24-hour, such as 07:30): in the first HUD open at "
+        'or after this time, once a day. Empty turns it off; "morning brief" still asks for it.',
+        "text",
+        live=True,
+        optional=True,
+        pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
+        pattern_help="a 24-hour time such as 07:30",
+        max_length=5,
+    ),
+    Setting(
         "bridge.port",
         "system",
         "HUD port",

@@ -120,6 +120,8 @@ class CognitiveRouter:
         self.workflows = workflows
         # The agents "delegate: <goal>" can give steps to.
         self.personas = personas or {}
+        # Reminders, timers and the morning brief (a ReminderService); set by build_core().
+        self.reminders: Any = None
         # Clear while a chat turn is being worked on; agents wait for it before their own
         # model calls, so they never hold up a reply that hasn't started.
         self.idle = threading.Event()
@@ -346,6 +348,10 @@ class CognitiveRouter:
                 str(decision.arguments.get("goal", "")),
                 decision.arguments.get("agents") is True,
             )
+        if decision.decision_type == DecisionType.REMINDERS:
+            if self.reminders is None:
+                return "Reminders aren't available here."
+            return str(self.reminders.handle(decision.arguments))
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
             return "Local model unavailable. Please verify Ollama is running."
         if decision.decision_type == DecisionType.REJECT_REQUEST:
@@ -604,6 +610,7 @@ class CognitiveRouter:
         command = turn.decision.decision_type in (
             DecisionType.EXECUTE_CAPABILITY,
             DecisionType.SCHEDULE_TASK,
+            DecisionType.REMINDERS,
         )
         if self.memory_manager and not command:
             self._memory_tasks = [t for t in self._memory_tasks if not t.done()]

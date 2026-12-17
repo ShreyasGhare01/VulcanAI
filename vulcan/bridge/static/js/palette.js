@@ -44,6 +44,8 @@ function commands() {
   add("Command", "Reflect now", act("reflect"));
   add("Command", "Hand the chat to Claude (copy/open)", act("claude"));
   add("Command", "Read my screen", act("screen"));
+  add("Command", "Morning brief", act("brief"));
+  add("Command", "List reminders and timers", act("reminders"));
   add("Command", "Copy diagnostics", act("copy-diagnostics"));
   add("Command", "Collapse or expand the sidebar", act("sidebar"));
   for (const s of store.skills) add("Skill", `${s.name} (${s.enabled ? "on" : "off"})`, () => {

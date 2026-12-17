@@ -34,7 +34,7 @@ from vulcan.cognition.workflows import (
 from vulcan.core.command import Command
 from vulcan.core.command_bus import ICommandBus
 from vulcan.core.event_bus import IEventBus
-from vulcan.core.exceptions import ModelError, ModelInterrupted
+from vulcan.core.exceptions import ModelError, ModelInterrupted, ReplyStopped
 from vulcan.core.models import AskModel
 from vulcan.events import Event
 from vulcan.services.inference import IInferenceProvider, InferenceRequest, ToolCall
@@ -234,6 +234,9 @@ class CognitiveRouter:
                 used_tool = True
                 yield tool_part
             completed = True
+        except ReplyStopped:
+            # The user stopped it: handled like a reply the caller stopped reading.
+            self.logger.info("Reply stopped by the user.")
         except Exception as e:
             self.logger.error(f"Streaming inference failed: {e}")
             error = e

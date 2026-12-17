@@ -9,6 +9,7 @@ import { $, bus, clockTime, prefs, store, toast } from "./js/core.js";
 import { connect } from "./js/link.js";
 import "./js/opstate.js";
 import "./js/approvals.js";
+import { stopAll } from "./js/stop.js";
 import { focusInput, newConversation, sendMessage } from "./js/views/assistant.js";
 import { selectWorkflow, startGoal } from "./js/views/workflows.js";
 import { reflect } from "./js/views/agents.js";
@@ -80,6 +81,11 @@ const ACTIONS = {
     else toast("Not linked to Vulcan.", "warn");
   },
   "copy-diagnostics": () => $("copy-diag").click(),
+  stop: () => stopAll("palette"),
+  "system-check": () => {
+    go("monitor", "check");
+    $("run-check").click();
+  },
   sidebar: () => prefs.set("sidebar", prefs.get("sidebar") === "collapsed" ? "open" : "collapsed"),
 };
 
@@ -98,6 +104,12 @@ bus.on("action", (name) => {
 
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
+  // The stop key, same as the global one (python -m vulcan.stop install).
+  if (e.ctrlKey && e.altKey && !e.metaKey && (key === "s" || e.code === "KeyS")) {
+    e.preventDefault();
+    stopAll("key");
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && key === "k") {
     e.preventDefault();
     if (paletteOpen()) closePalette();

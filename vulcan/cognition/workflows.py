@@ -797,6 +797,20 @@ class WorkflowCoordinator:
         if run:
             self._queue.put(workflow_id)
 
+    def pause_running(self) -> int:
+        """Pauses every running workflow (the stop key); a step that's running finishes first.
+        Returns how many were paused. Resume them in the Workflows panel."""
+        with self._lock:
+            running = [wf.id for wf in self._workflows.values() if wf.status == RUNNING]
+        paused = 0
+        for workflow_id in running:
+            try:
+                self.control(workflow_id, "pause")
+                paused += 1
+            except ValueError:
+                pass  # It finished or changed in the meantime.
+        return paused
+
     def _publish_message(self, wf: Workflow, step: Step) -> None:
         """Sends an approved agent output to the agents of the steps that use it."""
         if self.event_bus is None:

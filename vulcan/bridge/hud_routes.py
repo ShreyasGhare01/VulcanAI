@@ -23,6 +23,7 @@ from starlette.responses import Response
 
 from vulcan.agents.personas import load_personas
 from vulcan.app import Core
+from vulcan.services.system_check import run_system_check
 
 # How much a list endpoint returns at most; the HUD filters and searches what it gets.
 MAX_LIFE_LOG = 500
@@ -280,5 +281,18 @@ def hud_router(
         if (r := refused(request)) is not None:
             return r
         return await asyncio.to_thread(get_system, core)
+
+    @router.get("/system_check", response_model=None)
+    async def system_check(request: Request) -> Any:
+        """The system check (vulcan/services/system_check.py): read-only, a few seconds."""
+        if (r := refused(request)) is not None:
+            return r
+        config = core.config
+        return await asyncio.to_thread(
+            run_system_check,
+            config.app.workspace_dir,
+            config.model.ollama_url,
+            config.model.default_model,
+        )
 
     return router

@@ -130,8 +130,59 @@ function drawDiagnostics() {
   );
 }
 
+// ---------- system check (GET /hud/system_check, or "system check" in chat) ----------
+
+const CHECK_TONE = { ok: "ok", warn: "warn", bad: "bad", unknown: "off" };
+const CHECK_WORD = { ok: "OK", warn: "Warning", bad: "Problem", unknown: "Unknown" };
+
+function drawCheck() {
+  const report = store.systemCheck;
+  const grid = $("check-grid");
+  if (!report) {
+    grid.replaceChildren(el("p", "empty", "Not run yet."));
+    return;
+  }
+  $("check-when").textContent = `Ran ${fmtWhen(report.ran_at)} in ${fmtMs(report.took_ms)}. Read only: nothing was changed.`;
+  grid.replaceChildren(
+    ...report.checks.map((c) => {
+      const tile = stat(c.name, CHECK_WORD[c.status] || c.status, c.summary, CHECK_TONE[c.status] || "", true);
+      if (c.details.length) {
+        const list = el("ul", "check-details");
+        for (const d of c.details) list.append(el("li", "", d));
+        tile.append(list);
+      }
+      return tile;
+    }),
+  );
+}
+
+async function runCheck() {
+  const b = $("run-check");
+  b.disabled = true;
+  b.textContent = "Checking...";
+  try {
+    store.systemCheck = await api("/hud/system_check");
+    drawCheck();
+    const bad = store.systemCheck.checks.filter((c) => c.status === "warn" || c.status === "bad");
+    toast(bad.length ? `System check: ${bad.length} to look at.` : "System check: all fine.", bad.length ? "warn" : "ok");
+  } catch (e) {
+    noteProblem("system check", e.message);
+    toast("The system check failed.", "bad");
+  } finally {
+    b.disabled = false;
+    b.textContent = "Run system check";
+  }
+}
+
+$("run-check").addEventListener("click", runCheck);
+bus.on("msg:system_check", (m) => {
+  store.systemCheck = m.report;
+  drawCheck();
+});
+
 function draw() {
   drawSystem();
+  drawCheck();
   drawModel();
   drawResources();
   drawDiagnostics();

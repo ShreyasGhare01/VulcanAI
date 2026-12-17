@@ -123,6 +123,16 @@ class IInferenceProvider(ABC):
         """Returns the advertised capabilities supported by this provider instance."""
         pass
 
+    def begin_reply(self) -> None:
+        """A new chat reply starts: forget an earlier stop_reply(). Providers that can't stop
+        a reply do nothing."""
+
+    def stop_reply(self) -> bool:
+        """Stops the chat reply being streamed (stream() then raises ReplyStopped). True if one
+        was stopped. Background requests aren't affected. Providers that can't stop one say
+        False."""
+        return False
+
 
 class OllamaProvider(LifecycleService, IInferenceProvider):
     """resilient concrete implementation of IInferenceProvider mapping Ollama API endpoints."""
@@ -145,6 +155,24 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         self._background_response: httpx.Response | None = None
         # True while a background request is with Ollama (a reply now would wait for it to stop).
         self.background_running = False
+        # The stop key: set by stop_reply() until the next begin_reply(). Closing the chat
+        # reply's response makes Ollama stop generating at once, as for background requests.
+        self._reply_stop = threading.Event()
+        self._reply_response: httpx.Response | None = None
+
+    def begin_reply(self) -> None:
+        self._reply_stop.clear()
+
+    def stop_reply(self) -> bool:
+        self._reply_stop.set()
+        response = self._reply_response
+        if response is None:
+            return False
+        try:
+            response.close()
+        except Exception as e:  # pragma: no cover - depends on httpx internals
+            self.logger.debug(f"Closing the reply stream failed: {e}")
+        return True
 
     def _client(self) -> httpx.Client:
         """One client for every request: making one costs about 0.4 s on Windows (it loads the
@@ -435,9 +463,12 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
         """Executes a streaming chat request against Ollama's /api/chat."""
         import time
 
-        from vulcan.core.exceptions import ModelError
+        from vulcan.core.exceptions import ModelError, ReplyStopped
 
         start_time = time.perf_counter()
+        background = bool(request.metadata.get("background"))
+        if not background and self._reply_stop.is_set():
+            raise ReplyStopped("Stopped before the reply started.")
 
         if not self.is_online():
             raise ModelError("Ollama local service is offline.")
@@ -453,20 +484,34 @@ class OllamaProvider(LifecycleService, IInferenceProvider):
                         "POST", url, json=payload, timeout=self.generation_timeout
                     ) as r:
                         if r.status_code == 200:
-                            background = bool(request.metadata.get("background"))
                             if background:
                                 self._background_response = r  # closed to stop it
+                            else:
+                                self._reply_response = r  # closed by stop_reply()
+                                if self._reply_stop.is_set():
+                                    raise ReplyStopped("Stopped before the first word.")
                             try:
                                 yield from self._iter_stream_chunks(r, start_time)
+                            except Exception as e:
+                                if not background and self._reply_stop.is_set():
+                                    raise ReplyStopped("Stopped by the user.") from e
+                                raise
                             finally:
                                 if background:
                                     self._background_response = None
+                                else:
+                                    self._reply_response = None
+                            # A closed stream can just end: its text so far isn't a whole reply.
+                            if not background and self._reply_stop.is_set():
+                                raise ReplyStopped("Stopped by the user.")
                             return
                         r.read()
                         # Rejected before generating because the model has no thinking mode
                         # or no tool support: try again without that option.
                         if not self._drop_rejected_option(payload, r.status_code, r.text):
                             raise ModelError(f"Ollama stream returned status code {r.status_code}")
+        except ReplyStopped:
+            raise
         except Exception as e:
             self.logger.error(f"Ollama stream generation failed: {e}")
             raise ModelError(f"Ollama stream inference failure: {e}") from e

@@ -88,6 +88,8 @@ class ApprovalBroker:
             return True, "Approved."
         if pending.reason == "shutdown":
             return False, "Vulcan shut down before you answered, so it was denied."
+        if pending.reason == "stopped":
+            return False, "You pressed stop, so it was denied."
         return False, "You denied it."
 
     def resolve(self, request_id: str, approved: bool) -> bool:
@@ -98,6 +100,13 @@ class ApprovalBroker:
         """Requests still waiting, oldest first (so a reloaded HUD can show them again)."""
         with self._lock:
             return [p.request for p in self._pending.values()]
+
+    def deny_all(self, reason: str = "stopped") -> int:
+        """Denies every request still waiting (the stop key). New requests are still asked.
+        Returns how many were denied."""
+        with self._lock:
+            ids = list(self._pending)
+        return sum(self._finish(request_id, approved=False, reason=reason) for request_id in ids)
 
     def close(self) -> None:
         """Denies everything still waiting and refuses new requests (shutdown)."""

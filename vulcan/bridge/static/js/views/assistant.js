@@ -180,7 +180,8 @@ bus.on("msg:reply_end", (m) => {
   stopThinking();
   if (r.body) delete r.body.dataset.thinking;
   const t = m.metrics || {};
-  setMeta(r.line, `first token ${fmtMs(t.time_to_first_token_ms)} / total ${fmtMs(t.total_ms)}`);
+  setMeta(r.line, `${m.stopped ? "stopped - " : ""}first token ${fmtMs(t.time_to_first_token_ms)} / total ${fmtMs(t.total_ms)}`);
+  if (m.stopped) r.line.classList.add("interrupted");
   chat.current = null;
   chat.lastMetrics = { ...t, chunks: r.chunks, chars: r.text.length, at: Date.now(), question: r.question };
   chat.metricsLog = [...(chat.metricsLog || []), chat.lastMetrics].slice(-30);

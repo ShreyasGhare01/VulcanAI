@@ -251,6 +251,7 @@ opens that tab directly, and the browser's Back button works.
   the browser isn't signed in), **Model** (the model, or `Ollama offline`) and **Voice**
   (`ready`, `listening`, `speaking`, `wake word` or `not installed`). Smaller windows hide the
   labels and then the Voice pill.
+- **STOP** (Ctrl+Alt+S): the [stop key](#the-stop-key).
 - **Search or run** (Ctrl+K): the [command palette](#command-palette).
 - **Bell**: the [notification center](#notifications). The number is what you haven't seen.
 - **Gear**: Settings.
@@ -375,6 +376,8 @@ Claude** and a box for Claude's answer. See [Workflows and agents](#12-workflows
   workspace drive, read every 5 seconds only while this tab is open. It needs `psutil`, which
   `pip install -e .` installs; without it the tab says so. GPU figures aren't read (Vulcan runs on
   the CPU).
+- **System check**: **Run system check** looks the computer over in a few seconds: CPU, RAM,
+  disk space, temperatures, drive health and Ollama. See [The system check](#the-system-check).
 - **Diagnostics**: problems seen since the page opened (link lost, failed replies, Ollama going
   offline, voice errors). **Copy diagnostics** copies versions, settings, status and those
   problems for a bug report. It never includes the sign-in token, which the page can't read.
@@ -457,6 +460,7 @@ They last while the page is open.
 | **Ctrl+F** | In Settings: search the settings. |
 | **Alt+1** ... **Alt+0** | Go to module 1 to 10. |
 | **Esc** | Closes the palette or a dialog, stops Vulcan speaking and the mic, and denies an open approval pop-up. |
+| **Ctrl+Alt+S** | The [stop key](#the-stop-key). Also works outside the HUD once you ran `python -m vulcan.stop install`. |
 
 ### The approval pop-up
 
@@ -482,6 +486,60 @@ Most of the time, just type. Vulcan answers from the local model, using:
 - a short summary of past conversations,
 - up to 3 relevant snippets from your Obsidian vault, if you connected one.
 - the latest changed files in [watched folders](#watching-folders), when you ask about files.
+
+### The stop key
+
+One key stops whatever Vulcan is doing: **Ctrl+Alt+S**, the red **STOP** button in the top bar,
+"Stop" in the command palette, or saying **"Vulcan, stop"** (also "Vulcan, cancel that",
+"Vulcan, be quiet", "Vulcan, never mind"). It:
+
+- ends the reply being made, where it is (the part already written stays in the chat, marked
+  "stopped"; no memories are made from it), and Ollama stops working on it at once;
+- stops Vulcan's voice in every open HUD;
+- denies every action waiting for your approval ("You pressed stop, so it was denied.");
+- pauses running workflows. A step that's already running finishes first. Resume them in
+  Workflows.
+
+Nothing is undone or deleted, and it's safe to press any number of times.
+
+**For the whole desktop**, run once:
+
+```bash
+python -m vulcan.stop install     # Ubuntu (GNOME) and Windows
+python -m vulcan.stop remove      # takes the key away again
+```
+
+On Ubuntu this adds a custom shortcut (Settings > Keyboard > View and Customize Shortcuts >
+Custom Shortcuts, where you can change the key). On Windows it adds a "Vulcan Stop" shortcut to
+the Start menu with the Ctrl+Alt+S hotkey (Windows can take a second to react to the first
+press). On other desktops it prints the command to bind yourself: `python -m vulcan.stop` with
+Vulcan's Python. The key only works while Vulcan is running, and only for programs running as
+you (it signs in with the token in the workspace folder).
+
+### The system check
+
+Type or say **"system check"** (also "Vulcan, run a system check", "health check", "check my
+computer"), or use System Monitor > System check. Vulcan looks the computer over in a few seconds,
+without the model, and answers with a line per check, problems first:
+
+| Check | What it looks at | Warns when |
+|---|---|---|
+| CPU | how busy it is over half a second, and the load | over 85% busy |
+| RAM | free memory, Vulcan's own use, swap | under 1.5 GB free or over 90% used |
+| Disk space | the drive with Vulcan's workspace | under 5 GB or 10% free |
+| Temperatures | the CPU, NVMe and other sensors (Linux; Windows doesn't report them) | at the sensor's own "high" mark, or 90°C |
+| Drive health | Linux: each NVMe drive's model, firmware, state and PCIe error counts. Windows: each disk's health status (and its wear, temperature and error counters when Windows allows). Both: SMART through `smartctl` when it's installed | SMART failing, media errors, a critical warning, a drive not "live", PCIe errors |
+| Drive errors (last 24 h) | the system log: on Linux the kernel log (`journalctl -k`), on Windows the System event log (disk, stornvme, Ntfs, WHEA hardware errors, Kernel-Power 41 unexpected restarts) | any entry; a problem at 5 or more |
+| Ollama | whether it answers, its version, whether the configured model is downloaded and what's loaded | not answering, model missing |
+
+It only reads: nothing is written, changed or sent anywhere. The chat answer isn't saved as part
+of the conversation. "Unknown" means the computer didn't offer what a check needs, with the
+reason, for example:
+
+- **SMART figures**: install smartmontools (`sudo apt install smartmontools`, or on Windows from
+  smartmontools.org). It usually needs admin rights to read a drive, which Vulcan doesn't have, so
+  the check says so; for a full report run `sudo smartctl -a /dev/nvme0` yourself.
+- **The kernel log on Ubuntu**: your user must be in the `adm` group (the first user is).
 
 ### Phrases that run a tool directly
 

@@ -29,6 +29,7 @@ from vulcan.core.event_bus import IEventBus
 from vulcan.events import Event
 from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
 from vulcan.memory.store import MEMORY_COLLECTION
+from vulcan.services.system_check import describe, is_system_check, run_system_check
 from vulcan.services.voice import VoiceService
 from vulcan.utils.logging import get_logger
 from vulcan.utils.privacy import describe_masked, mask_secrets
@@ -277,6 +278,30 @@ def build_claude_handoff(core: Core, text: str, include_chat: bool = False) -> d
     }
 
 
+class StopSwitch:
+    """The stop key's count. A reply remembers the count it started with; when the count has
+    moved on, the user pressed stop and the reply ends where it is."""
+
+    def __init__(self) -> None:
+        self.presses = 0
+
+    def press(self) -> None:
+        self.presses += 1
+
+
+def stop_everything(core: Core, switch: StopSwitch) -> dict[str, Any]:
+    """The stop key: ends the reply being made, denies every action waiting for approval and
+    pauses running workflows (a step already running finishes; resume them in Workflows).
+    The HUDs stop speaking when they get the "stopped" message. Runs no tool, calls no model,
+    and is safe to press any number of times."""
+    switch.press()
+    return {
+        "reply_stopped": core.inference_provider.stop_reply(),
+        "approvals_denied": core.approvals.deny_all("stopped"),
+        "workflows_paused": core.workflows.pause_running(),
+    }
+
+
 def create_app(
     core: Core,
     shut_down_core: bool = False,
@@ -322,6 +347,7 @@ def create_app(
     # Ollama serves one request at a time, so the whole server handles one message at a time,
     # across all connections, in the order they arrive.
     turn_lock = asyncio.Lock()
+    stop_switch = StopSwitch()
 
     # Connected HUDs, so an approval request (raised on a worker thread) reaches every open tab.
     clients: set[_Client] = set()
@@ -364,6 +390,25 @@ def create_app(
     # Reminders that go off, the morning brief and changes to the list of reminders.
     if core.reminders is not None:
         core.reminders.set_listener(deliver)
+
+    async def stop(source: str) -> dict[str, Any]:
+        replying = turn_lock.locked()  # a reply (or a system check) is being made
+        result = await asyncio.to_thread(stop_everything, core, stop_switch)
+        result["reply_stopped"] = result["reply_stopped"] or replying
+        logger.info(f"Stop ({source}): {result}")
+        deliver({"type": "stopped", "source": source, **result})
+        return result
+
+    @app.post("/stop", response_model=None)
+    async def stop_route(request: Request) -> Any:
+        """The global stop key (python -m vulcan.stop) and anything else local that holds the
+        access token (sent as the cookie). Stopping changes nothing that can't be resumed."""
+        if not signed_in(request.cookies):
+            return Response(status_code=401)
+        if not is_local_origin(request.headers.get("origin")):
+            return Response(status_code=403)
+        source = request.query_params.get("source", "key")[:20]
+        return await stop(source)
 
     @app.get("/", response_model=None)
     async def index(request: Request) -> Response:
@@ -432,13 +477,17 @@ def create_app(
 
         # Messages wait here in order; one worker per connection takes them one at a time.
         inbox: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
-        worker = asyncio.create_task(_process_messages(core, client, inbox, turn_lock))
+        worker = asyncio.create_task(_process_messages(core, client, inbox, turn_lock, stop_switch))
         try:
             while True:
                 raw = await websocket.receive_text()
                 message = _parse_message(raw)
                 if "error" in message:
                     await client.send({"type": "error", **message["error"]})
+                    continue
+                if message["type"] == "stop":
+                    # Right away, never queued: it has to cut into the reply being made.
+                    await stop(message["source"])
                     continue
                 if message["type"] == "skill_toggle":
                     # Handled right away, not queued behind replies. Only a client that
@@ -690,6 +739,11 @@ def _parse_message(raw: str) -> dict[str, Any]:
         }
     if data.get("type") == "new_conversation":
         return {"type": "new_conversation", "id": msg_id}
+    if data.get("type") == "stop":
+        source = data.get("source", "hud")
+        if not isinstance(source, str):
+            source = "hud"
+        return {"type": "stop", "id": msg_id, "source": source[:20]}
     msg_type = data.get("type")
     if msg_type not in ("user_message", "claude_handoff"):
         return {"error": {"id": msg_id, "message": f"Unknown message type: {msg_type!r}."}}
@@ -709,7 +763,9 @@ async def _process_messages(
     client: _Client,
     inbox: "asyncio.Queue[dict[str, Any] | None]",
     turn_lock: asyncio.Lock,
+    stop_switch: StopSwitch | None = None,
 ) -> None:
+    switch = stop_switch or StopSwitch()
     while (message := await inbox.get()) is not None:
         async with turn_lock:
             if message["type"] == "new_conversation":
@@ -721,7 +777,7 @@ async def _process_messages(
                     }
                 )
                 continue
-            await _reply(core, client, message["id"], message["text"])
+            await _reply(core, client, message["id"], message["text"], switch)
 
 
 def _last_turn_metric(core: Core, name: str) -> int | None:
@@ -734,10 +790,43 @@ def _last_turn_metric(core: Core, name: str) -> int | None:
     return value if isinstance(value, int) else None
 
 
-async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
-    """Streams one reply. The stream is always read to the end, even if the client is gone,
-    so the turn is recorded and memory extraction runs on the complete reply."""
+async def _system_check_reply(core: Core, client: _Client, msg_id: Any) -> None:
+    """ "System check": runs the check and answers with it, without the model (a few seconds).
+    Not part of the conversation the model sees, and nothing from it goes to memory."""
+    await client.send({"type": "reply_status", "id": msg_id, "text": "Running the system check"})
+    start = time.perf_counter()
+    config = core.config
+    report = await asyncio.to_thread(
+        run_system_check,
+        config.app.workspace_dir,
+        config.model.ollama_url,
+        config.model.default_model,
+    )
+    await client.send({"type": "token", "id": msg_id, "text": describe(report)})
+    await client.send({"type": "system_check", "id": msg_id, "report": report})
+    total_ms = round((time.perf_counter() - start) * 1000.0, 1)
+    await client.send(
+        {
+            "type": "reply_end",
+            "id": msg_id,
+            "metrics": {"time_to_first_token_ms": total_ms, "total_ms": total_ms},
+        }
+    )
+
+
+async def _reply(
+    core: Core, client: _Client, msg_id: Any, text: str, switch: StopSwitch | None = None
+) -> None:
+    """Streams one reply. The stream is read to the end, even if the client is gone, so the
+    turn is recorded and memory extraction runs on the complete reply. The one exception is
+    the stop key: then the reply ends where it is (kept in the chat, no memories from it)."""
+    switch = switch or StopSwitch()
+    presses = switch.presses
     await client.send({"type": "reply_start", "id": msg_id})
+    if is_system_check(text):
+        await _system_check_reply(core, client, msg_id)
+        return
+    core.inference_provider.begin_reply()
     # Background work the model is still on: the reply waits a few seconds for it to stop.
     waiting_on = core.router.waiting_on()
     if waiting_on:
@@ -746,11 +835,18 @@ async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
     first_token_ms: float | None = None
 
     stream = core.router.process_input_stream(text)
+    stopped = False
     try:
         while True:
+            if switch.presses != presses:
+                # Stopped before or between chunks (stop_reply() ends one that's streaming).
+                stopped = True
+                await asyncio.to_thread(stream.close)
+                break
             # Each step of the stream blocks on Ollama, so it runs off the event loop.
             chunk = await asyncio.to_thread(next, stream, _END)
             if chunk is _END:
+                stopped = switch.presses != presses
                 break
             if first_token_ms is None:
                 first_token_ms = (time.perf_counter() - start) * 1000.0
@@ -772,5 +868,6 @@ async def _reply(core: Core, client: _Client, msg_id: Any, text: str) -> None:
                 "memory_hits": _last_turn_metric(core, "memory_hits"),
                 "vault_notes": _last_turn_metric(core, "vault_notes"),
             },
+            **({"stopped": True} if stopped else {}),
         }
     )

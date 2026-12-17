@@ -171,6 +171,43 @@ model had to load and read the whole prompt again. To change it, set
 To stop Vulcan, press **Ctrl+C** in its window. It waits for the last reply's memory work to
 finish before it exits. Closing the browser tab doesn't stop the server.
 
+### The desktop app
+
+Instead of a browser tab, Vulcan can run in a window of its own, with a red V icon:
+
+```bash
+python -m vulcan.desktop
+```
+
+Each time it opens, it:
+
+1. shows a red splash screen and checks GitHub for new code. It only takes an update that can't
+   lose anything: it pulls the branch you're on from the branch it tracks when you have no
+   uncommitted changes to tracked files and no commits GitHub doesn't have. Otherwise, or when
+   GitHub can't be reached, it says why and starts the version you have. When `pyproject.toml`
+   changed it runs `pip install -e .` (with the extras you already have, like `voice`), which
+   can take a few minutes. After an update the app starts itself again on the new code;
+2. starts Vulcan (or connects to the one already running, for example one started with Windows),
+   with its output in `vulcan/workspace/server.log`;
+3. opens the HUD in its window, signed in. The microphone works without a browser prompt, for
+   Vulcan's own pages only. Links to other sites (like the Claude button) open in your normal
+   browser.
+
+Closing the window stops the Vulcan it started, after the memory work is saved. **F11** toggles
+full screen and **Ctrl+R** reloads the HUD. `python -m vulcan.desktop --no-update` skips the
+update check.
+
+To put Vulcan in your app menu, run this once from the repository folder with `.venv` active:
+
+```bash
+python -m vulcan.desktop install
+```
+
+On Ubuntu that adds `~/.local/share/applications/vulcan.desktop` (find Vulcan in Activities and
+pin it to the dock); on Windows, a Vulcan shortcut in the Start menu (pin it to the taskbar).
+`python -m vulcan.desktop remove` takes it out again. The entry runs the Python you ran
+`install` with, so run it from the virtual environment.
+
 ### Trying it without touching your real memory
 
 To experiment with a clean slate, point Vulcan's data at a temporary folder before starting it.

@@ -6,6 +6,9 @@ Serves the HUD bridge on http://127.0.0.1:<VULCAN_BRIDGE_PORT> (default 8765).
 by `python -m vulcan.startup install`: no browser window opens, a tray icon (with pystray,
 `pip install -e .[tray]`) opens the HUD or quits, and the output goes to
 <workspace>/server.log. `python -m vulcan.startup open` opens the HUD later.
+
+--desktop is for the desktop app (`python -m vulcan.desktop`), which shows the HUD in its own
+window: no browser opens, and the server stops when the app closes its input (or dies).
 """
 
 import argparse
@@ -32,7 +35,13 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="don't open the browser; write the output to <workspace>/server.log",
     )
-    background = parser.parse_args(argv).background
+    parser.add_argument(
+        "--desktop",
+        action="store_true",
+        help="started by the desktop app: no browser; stop when the app closes stdin",
+    )
+    args = parser.parse_args(argv)
+    background = args.background
     if background:
         # Started without a console (pythonw), there's nowhere else for the output to go.
         workspace = Path(load_config().app.workspace_dir)
@@ -45,12 +54,15 @@ def main(argv: list[str] | None = None) -> None:
     restart = threading.Event()
     tray = None
     current_url = {"url": ""}
+    holder: dict[str, uvicorn.Server] = {}
+    stop = threading.Event()
+    if args.desktop:
+        threading.Thread(target=_stop_on_eof, args=(stop, holder), daemon=True).start()
     first = True
     try:
         while True:
             restart.clear()
             core = build_core(warm_up=True)
-            holder: dict[str, uvicorn.Server] = {}
 
             def ask_restart() -> None:
                 restart.set()
@@ -70,7 +82,12 @@ def main(argv: list[str] | None = None) -> None:
                     log_level="warning" if background else "info",
                 )
             )
-            if first and background:
+            if stop.is_set():  # The app closed while Vulcan was being built.
+                server.should_exit = True
+            if args.desktop:
+                if first:
+                    print("Vulcan is running for the desktop app.", flush=True)
+            elif first and background:
                 print(
                     "Vulcan is running. Open the HUD with: python -m vulcan.startup open",
                     flush=True,
@@ -93,11 +110,25 @@ def main(argv: list[str] | None = None) -> None:
                 server.run()
             finally:
                 core.shutdown()  # For when the server never started (e.g. port in use).
-            if not restart.is_set():
+            if not restart.is_set() or stop.is_set():
                 break
     finally:
         if tray is not None:
             tray.stop()
+
+
+def _stop_on_eof(stop: threading.Event, holder: dict[str, uvicorn.Server]) -> None:
+    """--desktop: the app keeps stdin open while it runs; its end stops the server."""
+    if sys.stdin is None:  # No input to watch: keep running.
+        return
+    try:
+        while sys.stdin.buffer.read(1024):
+            pass
+    except (OSError, ValueError):
+        pass
+    stop.set()
+    if "server" in holder:
+        holder["server"].should_exit = True
 
 
 if __name__ == "__main__":

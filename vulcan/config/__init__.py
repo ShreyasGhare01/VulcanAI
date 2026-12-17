@@ -178,6 +178,10 @@ class VoiceConfig:
     (VULCAN_VOICE_WAKE_THRESHOLD).
     wake_verifier: a custom verifier for the openWakeWord model, trained on your own voice with
     `python -m vulcan.wake_verifier` (a .pkl file), or "" for none (VULCAN_VOICE_WAKE_VERIFIER).
+    speaker_model: the voice ID model (VULCAN_VOICE_SPEAKER_MODEL): the name of a sherpa-onnx
+    speaker-recognition model, downloaded on first use, or the full path of an .onnx file.
+    speaker_threshold: how closely speech must match your enrolled voice (0-1) when "Only
+    answer my voice" is on (VULCAN_VOICE_SPEAKER_THRESHOLD). Clips under 2 s get 0.1 less.
     """
 
     def __init__(self) -> None:
@@ -195,6 +199,8 @@ class VoiceConfig:
         self.wake_model: str = "hey_jarvis_v0.1"
         self.wake_threshold: float = 0.5
         self.wake_verifier: str = ""
+        self.speaker_model: str = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+        self.speaker_threshold: float = 0.45
 
 
 class ApprovalsConfig:

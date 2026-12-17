@@ -5,6 +5,11 @@ only. Audio and text are handled in memory and never stored or sent anywhere.
 
 The wake word is a WebSocket (/voice/wake) the HUD streams mic audio into while the wake word is
 switched on; the server answers only when it hears the phrase.
+
+Voice ID: /voice/enroll adds a clip of the user's voice to their voiceprint (DELETE forgets it),
+/voice/speaker switches "Only answer my voice" on or off, and /voice/verify checks a clip
+(the HUD asks before letting speech over Vulcan's voice interrupt it). /voice/transcribe runs the
+same check first and answers {"text": "", "ignored": reason} for a refused clip.
 """
 
 import asyncio
@@ -48,6 +53,17 @@ def voice_router(
             return JSONResponse({"error": str(e)}, status_code=503)
         logger.error(f"Voice request failed: {e}")
         return JSONResponse({"error": f"Voice failed: {e}"}, status_code=500)
+
+    async def read_audio(request: Request) -> bytes | Response:
+        length = request.headers.get("content-length")
+        if length is not None and length.isdigit() and int(length) > MAX_AUDIO_BYTES:
+            return JSONResponse({"error": "Audio is too long."}, status_code=413)
+        audio = bytearray()
+        async for chunk in request.stream():
+            audio += chunk
+            if len(audio) > MAX_AUDIO_BYTES:
+                return JSONResponse({"error": "Audio is too long."}, status_code=413)
+        return bytes(audio)
 
     @router.get("/status", response_model=None)
     async def status(request: Request) -> Response | dict[str, Any]:
@@ -117,21 +133,69 @@ def voice_router(
         {"text": str | None}, None meaning the previous one is still running."""
         if (no := refused(request)) is not None:
             return no
-        length = request.headers.get("content-length")
-        if length is not None and length.isdigit() and int(length) > MAX_AUDIO_BYTES:
-            return JSONResponse({"error": "Audio is too long."}, status_code=413)
-        audio = bytearray()
-        async for chunk in request.stream():
-            audio += chunk
-            if len(audio) > MAX_AUDIO_BYTES:
-                return JSONResponse({"error": "Audio is too long."}, status_code=413)
-        partial = request.query_params.get("partial") == "1"
+        audio = await read_audio(request)
+        if isinstance(audio, Response):
+            return audio
         try:
-            work = service.transcribe_partial if partial else service.transcribe
-            text = await asyncio.to_thread(work, bytes(audio))
+            if request.query_params.get("partial") == "1":
+                return {"text": await asyncio.to_thread(service.transcribe_partial, audio)}
+            return await asyncio.to_thread(service.transcribe_checked, audio)
         except Exception as e:
             return failed(e)
-        return {"text": text}
+
+    @router.post("/verify", response_model=None)
+    async def verify(request: Request) -> Response | dict[str, Any]:
+        """Body: 16 kHz mono 16-bit PCM. Returns {"accepted": bool, "reason": str, "user":
+        score | None, "vulcan": score | None}; nothing is turned into text."""
+        if (no := refused(request)) is not None:
+            return no
+        audio = await read_audio(request)
+        if isinstance(audio, Response):
+            return audio
+        try:
+            return await asyncio.to_thread(service.verify, audio)
+        except Exception as e:
+            return failed(e)
+
+    @router.post("/enroll", response_model=None)
+    async def enroll(request: Request) -> Response | dict[str, Any]:
+        """Body: a clip (16 kHz mono 16-bit PCM, 2 s or more) of the user reading a sentence.
+        Returns {"enrolled": clips saved}."""
+        if (no := refused(request)) is not None:
+            return no
+        audio = await read_audio(request)
+        if isinstance(audio, Response):
+            return audio
+        try:
+            return {"enrolled": await asyncio.to_thread(service.enroll, audio)}
+        except Exception as e:
+            return failed(e)
+
+    @router.delete("/enroll", response_model=None)
+    async def forget(request: Request) -> Response | dict[str, Any]:
+        """Deletes the voiceprint and switches "Only answer my voice" off."""
+        if (no := refused(request)) is not None:
+            return no
+        await asyncio.to_thread(service.forget_voice)
+        return {"enrolled": 0, "speaker_lock": False}
+
+    @router.post("/speaker", response_model=None)
+    async def set_speaker_lock(request: Request) -> Response | dict[str, Any]:
+        """Body: {"enabled": bool}. "Only answer my voice", saved like the wake word."""
+        if (no := refused(request)) is not None:
+            return no
+        try:
+            body = await request.json()
+        except Exception:
+            return JSONResponse({"error": "Body must be JSON."}, status_code=400)
+        enabled = body.get("enabled") if isinstance(body, dict) else None
+        if not isinstance(enabled, bool):
+            return JSONResponse({"error": "speaker needs a boolean 'enabled'."}, status_code=400)
+        try:
+            await asyncio.to_thread(service.set_speaker_lock, enabled)
+        except Exception as e:
+            return failed(e)
+        return {"speaker_lock": enabled}
 
     @router.post("/speak", response_model=None)
     async def speak(request: Request) -> Response:

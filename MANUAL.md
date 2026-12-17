@@ -53,7 +53,7 @@ A few things to expect:
 
 | What | Notes |
 |---|---|
-| Windows 10 or 11 | Vulcan is developed and tested on Windows 11. The screen-reading skill is Windows only; the rest also runs elsewhere. |
+| Windows 10 or 11 | Vulcan is developed and tested on Windows 11. It also runs on Ubuntu; reading the screen there needs `sudo apt install tesseract-ocr`. |
 | A CPU with 4+ cores and 8 GB+ RAM | No GPU needed. The model takes about 2.5 GB of RAM while it runs. |
 | About 5 GB of free disk | 2.5 GB for the model, about 1.2 GB for Python packages, about 0.6 GB more for voice. |
 | [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
@@ -183,18 +183,27 @@ Each time it opens, it:
 
 1. shows a red splash screen and checks GitHub for new code. It only takes an update that can't
    lose anything: it pulls the branch you're on from the branch it tracks when you have no
-   uncommitted changes to tracked files and no commits GitHub doesn't have. Otherwise, or when
-   GitHub can't be reached, it says why and starts the version you have. When `pyproject.toml`
+   uncommitted changes to tracked files and no commits GitHub doesn't have. If you're on a pull
+   request branch that's been merged, it switches to `main`, which has everything that branch had.
+   Otherwise, or when GitHub can't be reached, it says why and starts the version you have. When `pyproject.toml`
    changed it runs `pip install -e .` (with the extras you already have, like `voice`), which
    can take a few minutes. After an update the app starts itself again on the new code;
-2. starts Vulcan (or connects to the one already running, for example one started with Windows),
+2. starts Ollama if it isn't running (`ollama serve`, output in `vulcan/workspace/ollama.log`),
+   then Vulcan (or connects to the one already running, for example one started with Windows),
    with its output in `vulcan/workspace/server.log`;
 3. opens the HUD in its window, signed in. The microphone works without a browser prompt, for
    Vulcan's own pages only. Links to other sites (like the Claude button) open in your normal
    browser.
 
-Closing the window stops the Vulcan it started, after the memory work is saved. **F11** toggles
-full screen and **Ctrl+R** reloads the HUD. `python -m vulcan.desktop --no-update` skips the
+Closing the window stops the Vulcan it started, after the memory work is saved. Then it asks
+Ollama to unload every model it holds, so no RAM stays taken, and stops Ollama if the app started
+it. An Ollama that was already running stays on, idle (a few dozen MB, no CPU): on Ubuntu the
+official installer runs it as a system service, which only `sudo systemctl stop ollama` can stop.
+A Vulcan the app found already running (started in the background) is left running, model and all.
+
+Only one copy of the app runs: opening it again brings its window to the front. It reopens at
+the size and place you left it. Ctrl+C in the terminal it was started from, or logging out, closes
+it the same careful way. **F11** toggles full screen and **Ctrl+R** reloads the HUD. `python -m vulcan.desktop --no-update` skips the
 update check.
 
 To put Vulcan in your app menu, run this once from the repository folder with `.venv` active:
@@ -378,10 +387,15 @@ entry for its details. Only things Vulcan itself did are listed.
 ### 09 Voice Studio
 
 The mic state and level meter, **Start mic** and **Read replies aloud**, the last transcript and
-how long it took, the **wake word** switch, and the speech-to-text and voice models in use. See
+how long it took, the **wake word** switch, **Voice ID** (record samples of your voice and switch
+**Only answer my voice** on), and the speech-to-text and voice models in use. See
 [Voice](#11-voice). If voice isn't installed, it says how to install it.
 
 ### 10 Settings
+
+The search box at the top (**Ctrl+F**) finds a setting in any tab: type a word or two, such as
+"browser" or "vault path", and every matching setting shows at once under its tab's name, ready
+to change there. **Esc** or clearing the box goes back to the tab you were on.
 
 - **Appearance**: accent colour (forge red, ember, molten gold, crimson), density, text size,
   animation (Auto follows Windows' "Animation effects" setting; Reduced stops the rotation but
@@ -392,7 +406,7 @@ how long it took, the **wake word** switch, and the speech-to-text and voice mod
 - **Model**: the chat model (suggestions come from what Ollama has installed), Ollama's address
   (this computer only), creativity (temperature), how long the model stays loaded, and the reply
   timeout.
-- **Voice**: speech-to-text model, live text, spoken language, spelling hint, Piper voice and CPU
+- **Voice**: speech-to-text model, live text, spoken language, spelling hint, voice ID strictness, Piper voice and CPU
   threads, plus the wake chime (saved in this browser).
   Also on this tab:
   - **Start speaking sooner** reads a reply aloud from its first five words instead of its first
@@ -439,6 +453,7 @@ They last while the page is open.
 | **Ctrl+K** | Command palette. |
 | **Alt+N** | New conversation (Ctrl+N is kept by the browser for a new window). |
 | **Ctrl+/** | Go to Assistant and type. |
+| **Ctrl+F** | In Settings: search the settings. |
 | **Alt+1** ... **Alt+0** | Go to module 1 to 10. |
 | **Esc** | Closes the palette or a dialog, stops Vulcan speaking and the mic, and denies an open approval pop-up. |
 
@@ -541,7 +556,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eig
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
 | `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
-| `screen` | `screen.capture` | Yes | Reads the text of the window in front of you with Windows' built-in OCR, and explains it. |
+| `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
 The rules, enforced by the server whatever sends the request:
@@ -565,6 +580,11 @@ the pop-up before you click **Approve**.
 3. Click **Approve**, then switch to the window you want read within 3 seconds.
 4. Vulcan reads that one window (not the whole screen) and explains its text. If the HUD is
    still in front, it says so and stops.
+
+On Ubuntu, install the text reader first: `sudo apt install tesseract-ocr`. With Wayland (Ubuntu's
+default), Linux doesn't let Vulcan see which window is in front, so it reads the whole screen:
+minimize the HUD during the countdown. The first time, GNOME may ask whether Vulcan may take
+screenshots; choose Allow. The screen may flash as the picture is taken.
 
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
@@ -696,8 +716,9 @@ Click **Voice** to have replies read aloud. Speech starts after the first senten
 after the whole reply (or after the first five words, with **Settings > Voice > Start speaking
 sooner**). To stop it, start talking (it stops straight away), or press **Esc**.
 
-Use headphones if you can. Without them, Vulcan tries to ignore its own voice in the mic, but it
-can still mishear itself.
+Use headphones if you can. Without them, Vulcan ignores its own voice in the mic: it recognises
+its own voice (see [Voice ID](#voice-id-only-answer-my-voice)) and the words it just said, and
+talking over it only stops it once Vulcan has checked it's you (about a second in).
 
 ### The wake word ("Vulcan")
 
@@ -737,6 +758,10 @@ of the word "Vulcan" for free on Google Colab, then run it on your PC. Training 
 which Colab lends for free, and takes about an hour. No recording of you is needed: the
 notebook makes thousands of synthetic "Vulcan" clips with Piper voices and learns from them
 against public speech and noise.
+
+On Linux, openWakeWord only installs on Python 3.11 or older (it needs `tflite-runtime`, which
+has nothing newer), so `pip install -e .[voice]` leaves it out on Python 3.12 and later. The
+default "Vulcan" wake word doesn't use it; this trained model does.
 
 1. Open openWakeWord's training notebook:
    <https://colab.research.google.com/drive/1q1oe2zOyZp7UsB3jJiQ1IFn8z5YfjwEb> (linked from
@@ -795,6 +820,35 @@ builds openWakeWord's "verifier", a small extra check on your voice, on your PC 
 
 The recordings stay on your PC. They're only read to build the verifier, so you can delete them
 afterwards.
+
+### Voice ID ("Only answer my voice")
+
+Vulcan can tell your voice from other people's, and from its own voice coming back through the
+speakers. It runs on your CPU (sherpa-onnx with a 29 MB voice model, downloaded once from
+GitHub, about 50 ms per check) and is part of `pip install -e .[voice]`. It works on Windows and
+Linux.
+
+1. In **Voice Studio > Voice ID**, click **Record a sample** and read the sentence it shows
+   (5 seconds). Do this at least 3 times; 5 or more, in your usual rooms, is better.
+2. Switch **Only answer my voice** on.
+
+From then on, speech that doesn't sound like you is dropped before it is turned into text (the
+last transcript shows "(ignored: not your voice)"), and the wake word only counts in your voice.
+**Settings > Voice > Voice ID strictness** (0.45 by default) sets how close a match it needs:
+raise it if other people still get through, lower it if it ignores you on a different mic.
+Short phrases (under 2 seconds) are judged a little less strictly, because a second of speech
+says less about a voice.
+
+What's kept: your voiceprint, a list of 512 numbers in `vulcan\workspace\voiceprint.json`
+(not a recording, and it never leaves your PC). **Forget my voice** deletes it and switches
+the lock off. Vulcan's own voiceprint is learnt from the first few sentences it speaks and kept
+in memory only.
+
+Vulcan's own voice is ignored whether or not the lock is on, but only while it is speaking (and
+3 seconds after), so you are never compared with it otherwise.
+
+Not tested yet with a real mic and room: the scores above come from recorded test voices and
+Piper's Alan voice played through a simulated room.
 
 ### Voice Studio
 

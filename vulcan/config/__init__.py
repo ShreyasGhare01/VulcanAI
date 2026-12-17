@@ -227,6 +227,18 @@ class WebConfig:
         self.browser_path: str = ""
 
 
+class BriefConfig:
+    """The daily morning brief (vulcan/services/reminders.py).
+
+    time: "HH:MM", 24-hour, local time (VULCAN_BRIEF_TIME). The brief is shown once a day in
+    the first HUD open at or after this time (up to 12 hours later). "" turns it off; you can
+    still ask for it with "morning brief".
+    """
+
+    def __init__(self) -> None:
+        self.time: str = "07:30"
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -246,6 +258,7 @@ class VulcanConfig:
         self.watch = WatchConfig()
         self.approvals = ApprovalsConfig()
         self.web = WebConfig()
+        self.brief = BriefConfig()
         # Settings saved from the HUD that were skipped at load, by key, with the reason.
         self.settings_problems: dict[str, str] = {}
 

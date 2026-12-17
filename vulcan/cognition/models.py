@@ -88,6 +88,8 @@ class DecisionType(StrEnum):
     REJECT_REQUEST = "RejectRequest"
     DEFER_EXECUTION = "DeferExecution"
     MODEL_UNAVAILABLE = "ModelUnavailable"
+    # Reminders, timers and the morning brief (vulcan/services/reminders.py): no model call.
+    REMINDERS = "Reminders"
 
     # Reserved for future evolution
     CONSULT_MEMORY = "ConsultMemory"

@@ -56,6 +56,14 @@ function addLine(kind, who, text, { after = null, when = null } = {}) {
   return line;
 }
 
+// A line Vulcan says on its own (a reminder going off, the morning brief), not a reply.
+export function addNotice(text, meta = "") {
+  const line = addLine("vulcan", "VULCAN", text);
+  line.classList.add("notice");
+  if (meta) setMeta(line, meta);
+  return line;
+}
+
 function setMeta(line, text) {
   line.querySelector(".meta").textContent = text;
 }

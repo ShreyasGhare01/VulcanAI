@@ -9,7 +9,7 @@ import { $, bus, clockTime, prefs, store, toast } from "./js/core.js";
 import { connect } from "./js/link.js";
 import "./js/opstate.js";
 import "./js/approvals.js";
-import { focusInput, newConversation } from "./js/views/assistant.js";
+import { focusInput, newConversation, sendMessage } from "./js/views/assistant.js";
 import { selectWorkflow, startGoal } from "./js/views/workflows.js";
 import { reflect } from "./js/views/agents.js";
 import { searchMemory } from "./js/views/memory.js";
@@ -20,6 +20,7 @@ import { setSpeakOn, toggleMic } from "./js/views/voicestudio.js";
 import { tickOverview } from "./js/views/overview.js";
 import "./js/views/settings.js";
 import "./js/notify.js";
+import "./js/reminders.js";
 import { close as closePalette, isOpen as paletteOpen, openPalette } from "./js/palette.js";
 import { ORDER, go, start } from "./js/nav.js";
 
@@ -69,6 +70,14 @@ const ACTIONS = {
   screen: () => {
     go("assistant");
     $("screen").click();
+  },
+  brief: () => {
+    if (sendMessage("morning brief")) go("assistant");
+    else toast("Not linked to Vulcan.", "warn");
+  },
+  reminders: () => {
+    if (sendMessage("list reminders")) go("assistant");
+    else toast("Not linked to Vulcan.", "warn");
   },
   "copy-diagnostics": () => $("copy-diag").click(),
   sidebar: () => prefs.set("sidebar", prefs.get("sidebar") === "collapsed" ? "open" : "collapsed"),

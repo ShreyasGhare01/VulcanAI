@@ -20,6 +20,7 @@ from vulcan.core.event_bus import IEventBus
 from vulcan.events import Event
 from vulcan.memory.interfaces import ILifeLogMemory
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import mask
 
 logger = get_logger("life_log")
 
@@ -51,7 +52,10 @@ class LifeLogRecorder:
         correlation_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """Queues one Life Log entry. Never raises: a failed log write mustn't break a turn."""
+        """Queues one Life Log entry. Never raises: a failed log write mustn't break a turn.
+        Secrets (keys, codes, card numbers, passwords) are hidden before it's written."""
+        action, summary = mask(action), mask(summary)
+        metadata = {k: mask(v) if isinstance(v, str) else v for k, v in (metadata or {}).items()}
 
         def write() -> None:
             try:

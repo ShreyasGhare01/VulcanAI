@@ -6,11 +6,19 @@ from typing import Any
 from loguru import logger
 
 from vulcan.config import LoggingConfig
+from vulcan.utils.privacy import mask
+
+
+def _mask_record(record: Any) -> None:
+    record["message"] = mask(record["message"])
 
 
 def setup_logger(config: LoggingConfig) -> None:
     """Configures structured Loguru logger."""
     logger.remove()
+    # The leak guard: keys, codes, card numbers and passwords never reach the console or the
+    # log file.
+    logger.configure(patcher=_mask_record)
 
     log_format = (
         "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | "

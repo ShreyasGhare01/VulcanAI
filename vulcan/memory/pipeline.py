@@ -8,6 +8,7 @@ from vulcan.core.exceptions import ModelError
 from vulcan.memory.models import MemoryCandidate, MemoryProvenance
 from vulcan.services.inference import IInferenceProvider, InferenceRequest
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import mask
 
 # Titles that name a kind of memory rather than its subject. Two memories titled "Preference"
 # are not the same memory, so these are never used as titles or matched on.
@@ -138,11 +139,12 @@ class MemoryExtractor:
                     conversation_session_id=session_id,
                     correlation_id=correlation_id,
                 )
-                content = item.get("content", "")
+                # The leak guard: a password or key said in chat isn't kept as a memory.
+                content = mask(str(item.get("content", "")))
                 cand = MemoryCandidate(
                     memory_type="knowledge",
                     category=item.get("category", "fact"),
-                    title=specific_title(item.get("title", ""), content),
+                    title=mask(specific_title(str(item.get("title", "")), content)),
                     content=content,
                     provenance=prov,
                 )

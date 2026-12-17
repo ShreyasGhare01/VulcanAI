@@ -7,6 +7,7 @@ import { answer, isArmed, secondsLeft } from "../approvals.js";
 import { sendMessage } from "./assistant.js";
 import { assignments } from "./agents.js";
 import { WF_STATUS, selectWorkflow } from "./workflows.js";
+import { reminderAction, untilText } from "../reminders.js";
 
 function go(hash) {
   location.hash = hash;
@@ -117,6 +118,24 @@ export const WIDGETS = {
     );
     return [box, row, link("Approval center", "#capabilities/approvals")];
   }],
+  reminders: ["Reminders & timers", () => {
+    const list = el("ul", "mini-list");
+    for (const r of store.reminders.slice(0, 6)) {
+      const li = el("li");
+      li.append(
+        el("time", "", untilText(r.due)),
+        el("span", "t", `${r.kind === "timer" ? "Timer: " : ""}${r.text}`),
+        button("x", { className: "ghost small reminder-x", title: `Cancel ${r.kind} ${r.reminder_id}`, onClick: () => reminderAction("cancel", r.reminder_id) }),
+      );
+      li.title = `${r.reminder_id}. ${r.text} (${new Date(r.due * 1000).toLocaleString()})`;
+      list.append(li);
+    }
+    if (!store.reminders.length) list.append(el("li", "empty", 'None set. Say "remind me in 10 minutes to ..." or "set a timer for 5 minutes".'));
+    const more = store.reminders.length > 6 ? [el("p", "muted small", `${store.reminders.length - 6} more: say "list reminders".`)] : [];
+    return [list, ...more, button("Morning brief", { className: "ghost small widget-link", onClick: () => {
+      if (sendMessage("morning brief")) go("#assistant");
+    } })];
+  }],
   activity: ["Recent activity", () => {
     const entries = (store.status && store.status.life_log) || [];
     const list = el("ul", "mini-list");
@@ -131,7 +150,7 @@ export const WIDGETS = {
   }],
 };
 
-export const DEFAULT_WIDGETS = ["system", "performance", "approvals", "memory", "workflows", "agents", "activity"];
+export const DEFAULT_WIDGETS = ["system", "performance", "approvals", "reminders", "memory", "workflows", "agents", "activity"];
 
 export function widgetOrder() {
   const saved = prefs.get("widgets");
@@ -173,6 +192,8 @@ const WATCH = {
   reply_end: ["performance"],
   "msg:workflows": ["workflows", "agents"],
   approvals: ["approvals"],
+  reminders: ["reminders"],
+  "reminders:tick": ["reminders"],
 };
 for (const [event, ids] of Object.entries(WATCH)) bus.on(event, () => ids.forEach(drawWidget));
 bus.on("approvals:tick", () => drawWidget("approvals"));

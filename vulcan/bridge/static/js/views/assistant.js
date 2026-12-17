@@ -56,6 +56,14 @@ function addLine(kind, who, text, { after = null, when = null } = {}) {
   return line;
 }
 
+// A line Vulcan says on its own (a reminder going off, the morning brief), not a reply.
+export function addNotice(text, meta = "") {
+  const line = addLine("vulcan", "VULCAN", text);
+  line.classList.add("notice");
+  if (meta) setMeta(line, meta);
+  return line;
+}
+
 function setMeta(line, text) {
   line.querySelector(".meta").textContent = text;
 }
@@ -310,7 +318,9 @@ bus.on("msg:claude_handoff", (m) => {
   if (m.memories) parts.push(`${m.memories} memor${m.memories === 1 ? "y" : "ies"}`);
   if (m.vault_notes) parts.push(`${m.vault_notes} vault note${m.vault_notes === 1 ? "" : "s"}`);
   const added = parts.length ? `adds ${parts.join(", ")}` : "no extra context found";
-  setMeta(line, `${added} - nothing is sent until you send it in Claude`);
+  // The leak guard hid keys, codes or card numbers before this left Vulcan.
+  const hidden = m.hidden ? ` - ${m.hidden}` : "";
+  setMeta(line, `${added}${hidden} - nothing is sent until you send it in Claude`);
   const prefill = m.prompt.length <= PREFILL_MAX;
   const b = button("Send to Claude", {
     className: "handoff primary",

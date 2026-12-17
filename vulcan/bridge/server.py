@@ -25,11 +25,14 @@ from vulcan.bridge.hud_routes import hud_router
 from vulcan.bridge.settings_routes import settings_router
 from vulcan.bridge.voice_routes import voice_router
 from vulcan.cognition.context import MemoryContextProvider, VaultKnowledgeProvider
+from vulcan.core.event_bus import IEventBus
+from vulcan.events import Event
 from vulcan.memory.knowledge_vault import COLLECTION_NAME as VAULT_COLLECTION
 from vulcan.memory.store import MEMORY_COLLECTION
 from vulcan.services.system_check import describe, is_system_check, run_system_check
 from vulcan.services.voice import VoiceService
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import describe_masked, mask_secrets
 
 # The HUD's files are small and local: make the browser check for a newer copy on each load
 # (a cheap 304 when unchanged) so an updated HUD is never served stale from cache.
@@ -54,6 +57,8 @@ LIFE_LOG_ENTRIES = 8
 # What the HUD can do to a workflow (WebSocket "workflow_action").
 WORKFLOW_ACTIONS = ("pause", "resume", "abort", "retry", "skip", "approve", "reject", "claude")
 REFLECTION_ACTIONS = ("apply", "dismiss", "remove_note")
+# What the HUD can do to a reminder (WebSocket "reminder_action").
+REMINDER_ACTIONS = ("cancel", "snooze")
 # WebSocket close code for "policy violation" (a forbidden Origin).
 WS_POLICY_VIOLATION = 1008
 
@@ -261,8 +266,12 @@ def build_claude_handoff(core: Core, text: str, include_chat: bool = False) -> d
         prompt += "\n\n---\nContext about me from my personal assistant:\n" + "\n".join(
             f"- {line}" for line in lines
         )
+    # The leak guard: keys, codes, card numbers and passwords are hidden before the user can
+    # copy or open the prompt, since it leaves the computer for claude.ai.
+    masked = mask_secrets(prompt)
     return {
-        "prompt": prompt,
+        "prompt": masked.text,
+        "hidden": describe_masked(masked),
         "memories": len(memories),
         "vault_notes": len(notes),
         "chat_turns": len(turns),
@@ -317,6 +326,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
+        for name, handler in tool_handlers.items():
+            events.unsubscribe(name, handler)
         if shut_down_core:
             logger.info("Waiting for background memory work to finish...")
             await asyncio.to_thread(core.shutdown)
@@ -354,10 +365,31 @@ def create_app(
         return True
 
     core.approvals.set_listener(deliver)
+    # A tool starting and finishing (in chat or a workflow) drives the HUD core's tool state.
+    events = core.container.resolve(IEventBus)
+
+    def tool_activity(state: str) -> Callable[[Event], None]:
+        def send(event: Event) -> None:
+            capability = event.data.get("capability")
+            if capability and event.data.get("command", "ExecuteCapability") == "ExecuteCapability":
+                deliver({"type": "tool_activity", "capability": capability, "state": state})
+
+        return send
+
+    tool_handlers = {
+        "Command.Started": tool_activity("running"),
+        "Command.Executed": tool_activity("done"),
+        "Capability.ExecutionFailed": tool_activity("failed"),
+    }
+    for name, handler in tool_handlers.items():
+        events.subscribe(name, handler)
     # Every change to a workflow (a step started or finished, a control used) updates the HUD.
     core.workflows.set_listener(
         lambda workflows: deliver({"type": "workflows", "workflows": workflows})
     )
+    # Reminders that go off, the morning brief and changes to the list of reminders.
+    if core.reminders is not None:
+        core.reminders.set_listener(deliver)
 
     async def stop(source: str) -> dict[str, Any]:
         replying = turn_lock.locked()  # a reply (or a system check) is being made
@@ -435,6 +467,10 @@ def create_app(
         await client.send({"type": "workflows", "workflows": core.workflows.snapshot()})
         loop_holder["loop"] = asyncio.get_running_loop()
         clients.add(client)
+        # The reminders, and any that went off while no HUD was open.
+        if core.reminders is not None:
+            for reminder_message in await asyncio.to_thread(core.reminders.on_connect):
+                await client.send(reminder_message)
         # A reloaded HUD shows requests that are still waiting for an answer.
         for request in core.approvals.pending_requests():
             await client.send({"type": "approval_request", **request})
@@ -523,6 +559,21 @@ def create_app(
                         await client.send({"type": "error", "id": message["id"], "message": str(e)})
                         continue
                     await client.send({"type": "reflection", "id": message["id"], **report})
+                    continue
+                if message["type"] == "reminder_action":
+                    # No model call, so it isn't queued behind replies.
+                    if core.reminders is None:
+                        reply = "Reminders aren't available here."
+                    else:
+                        reply = await asyncio.to_thread(
+                            core.reminders.hud_action,
+                            message["action"],
+                            message["reminder_id"],
+                            message["minutes"],
+                        )
+                    await client.send(
+                        {"type": "reminder_result", "id": message["id"], "text": reply}
+                    )
                     continue
                 if message["type"] == "claude_handoff":
                     # No model call, so it isn't queued behind replies.
@@ -655,6 +706,37 @@ def _parse_message(raw: str) -> dict[str, Any]:
                 }
             }
         return {"type": "reflection_action", "id": msg_id, "action": data["action"], **fields}
+    if data.get("type") == "reminder_action":
+        rid = data.get("reminder_id")
+        minutes = data.get("minutes")
+        if (
+            data.get("action") not in REMINDER_ACTIONS
+            or not isinstance(rid, int)
+            or isinstance(rid, bool)
+            or not (
+                minutes is None
+                or (
+                    isinstance(minutes, (int, float))
+                    and not isinstance(minutes, bool)
+                    and 0 < minutes <= 24 * 60
+                )
+            )
+        ):
+            return {
+                "error": {
+                    "id": msg_id,
+                    "message": "reminder_action needs an 'action' ("
+                    + ", ".join(REMINDER_ACTIONS)
+                    + "), a numeric 'reminder_id' and, to snooze, 'minutes' (1 to 1440).",
+                }
+            }
+        return {
+            "type": "reminder_action",
+            "id": msg_id,
+            "action": data["action"],
+            "reminder_id": rid,
+            "minutes": minutes,
+        }
     if data.get("type") == "new_conversation":
         return {"type": "new_conversation", "id": msg_id}
     if data.get("type") == "stop":

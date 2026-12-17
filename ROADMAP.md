@@ -486,6 +486,11 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
   and times and never opens a file. It skips hidden and build folders and Vulcan's own files.
   It's off by default. When a message is about files ("what did I change today?") or names a
   watched folder or a changed file, the latest changes (names only) are added to the prompt.
+- **Reminders, timers and a morning brief:** "remind me at 5pm to ...", "set a timer for 10
+  minutes", "morning brief" (`vulcan/services/reminders.py`). No model call and no cloud: kept in
+  `<workspace>/reminders.json`, shown in the HUD and as a desktop notification, and the brief
+  (built from reminders, workflows and the Life Log) once a day at Settings > System > Morning
+  brief time. No repeating reminders yet.
 - **Tray icon:** with `pip install -e .[tray]` (pystray), background Vulcan shows a red ring in
   the notification area: a click opens the HUD, and its menu has "Quit Vulcan".
 

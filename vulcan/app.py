@@ -49,6 +49,7 @@ from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.folder_watch import FolderWatcher, parse_folders
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
+from vulcan.services.reminders import BriefSources, ReminderService
 from vulcan.utils.logging import get_logger
 
 
@@ -76,6 +77,8 @@ class Core:
     folder_watch: FolderWatcher | None = None
     # Writes the Life Log in the background.
     life_log_worker: ThreadPoolExecutor | None = None
+    # Reminders, timers and the morning brief; the bridge shows them in the HUD.
+    reminders: ReminderService | None = None
 
     def wait_for_background_tasks(self, timeout: float | None = None) -> None:
         """Blocks until queued memory work, and the Life Log entries it made, are written."""
@@ -92,6 +95,8 @@ class Core:
             self.knowledge_vault.stop()
         if self.folder_watch is not None:
             self.folder_watch.stop()
+        if self.reminders is not None:
+            self.reminders.stop()
         self.router.shutdown()
         if self.life_log_worker is not None:
             self.life_log_worker.shutdown(wait=True)  # Entries from the last memory work.
@@ -338,6 +343,21 @@ def build_core(
     )
     command_handler.initialize_standard_handlers()
 
+    # Reminders, timers and the morning brief: local, no model call. Its clock thread starts
+    # here; what it shows reaches the HUD once the bridge sets its listener.
+    reminders = ReminderService(
+        config.app.workspace_dir,
+        BriefSources(
+            workflows=workflows.snapshot,
+            life_log=lambda limit: memory_manager.sqlite_repo.get_life_log(limit=limit),
+            model_online=inference_provider.is_online,
+        ),
+        brief_time=lambda: config.brief.time,
+        record=life_log.record,
+    )
+    router.reminders = reminders
+    reminders.start()
+
     return Core(
         container=container,
         config=config,
@@ -353,4 +373,5 @@ def build_core(
         reflector=reflector,
         knowledge_vault=knowledge_vault,
         folder_watch=folder_watch,
+        reminders=reminders,
     )

@@ -26,6 +26,8 @@ READ_ONLY_ACTIONS = {"read"}
 # locking the screen: the controls skill). Shreyas chose, on 2026-12-17, to have these run on
 # an enabled skill without asking each time, so "volume up" is instant. Like read-only actions
 # they still need the skill switched on in the toolbox. Opening or closing apps is not one.
+# home.control (the smarthome skill: lights, plugs, LED strips and fans through Home Assistant)
+# is the same kind of control; locks, doors and alarms are home.secure and always ask.
 INSTANT_ACTIONS = {"control"}
 
 

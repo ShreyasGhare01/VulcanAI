@@ -576,10 +576,17 @@ memory search. Typed or spoken ("Vulcan, volume up"); courtesy words like "pleas
 | `lock the screen`, `lock my computer` | controls | Locks the computer. |
 | `open firefox`, `launch spotify`, `open browser` | apps | Opens the app, after you approve. |
 | `close spotify`, `quit opera gx` | apps | Asks the app to quit (it can save first), after you approve. |
+| `lights off`, `turn on the desk plug`, `bedroom lights off`, `toggle the lamp` | smarthome | Switches lights, plugs, LED strips or fans through Home Assistant. |
+| `set the LEDs to red`, `make the desk lamp warm white at 40%`, `set the bedroom lights to 30%`, `dim the lights` | smarthome | Sets a light's colour or brightness. |
+| `lock the front door`, `unlock the back door`, `close the garage door`, `open the blinds` | homesecurity | Locks, garage doors, blinds and gates, after you approve. |
 
 `controls` runs **without** the approval pop-up once it's switched on: everything it does is
 harmless and undone in a second, and a pop-up for "volume up" would defeat the point. `apps` asks
-every time, because closing an app can lose unsaved work. Anything that isn't exactly one of these
+every time, because closing an app can lose unsaved work. `smarthome` runs without asking like
+`controls`, and only ever touches lights, plugs, LED strips and fans; `homesecurity` asks every
+time. Both need Home Assistant: see [docs/home_assistant_setup.md](docs/home_assistant_setup.md).
+Devices are found by their names and areas in Home Assistant ("desk plug", "bedroom lights").
+Anything that isn't exactly one of these
 phrases ("play some jazz", "open up about it") goes to the model as usual. "stop", "next" and
 "continue" alone are left for the chat.
 
@@ -648,6 +655,8 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Ele
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `controls` | `device.control` | No | Volume, media, brightness and the lock screen, from the [instant commands](#instant-commands). Harmless and undone in a second. |
 | `apps` | `apps.manage` | Yes | Opens or closes an app by name ([instant commands](#instant-commands)). Closing never force-kills, and never touches Vulcan. |
+| `smarthome` | `home.control` | No | Lights, plugs, LED strips and fans through Home Assistant, from the [instant commands](#instant-commands). Never locks, doors or alarms. Setup: [docs/home_assistant_setup.md](docs/home_assistant_setup.md). |
+| `homesecurity` | `home.secure` | Yes | Locks, garage doors, blinds and gates through Home Assistant ([instant commands](#instant-commands)). |
 | `pilot` | `ui.operate` | Yes | Operates other apps through their accessibility interface: lists a window's controls, clicks one by its exact name, types into a field. Never your password fields, never Vulcan's own window. See [Operating apps](#operating-apps). |
 | `developer` | `dev.exec` | Yes | Lets agents build a new skill in a sandbox copy of the repository with `develop: <goal>`: copying, writing files, checks, commit and pull request text each ask first. Nothing is pushed or merged. See [Building skills](#13-building-skills-develop-goal). |
 
@@ -655,8 +664,9 @@ The rules, enforced by the server whatever sends the request:
 
 1. **Every skill starts off.** Switch one on in the HUD's **Capabilities** module. Your choices are saved in
    `vulcan\workspace\toolbox.json` and survive a restart.
-2. **Only reading and harmless controls run on their own.** A permission ending in `.read`, and
-   `device.control` (volume, media, brightness, lock), run once the skill is on. Anything else
+2. **Only reading and harmless controls run on their own.** A permission ending in `.read`,
+   `device.control` (volume, media, brightness, lock) and `home.control` (lights, plugs, LED
+   strips, fans), run once the skill is on. Anything else
    (writing, running commands, opening web pages, reading the screen, opening or closing apps)
    shows the approval pop-up every single time. There is no "always allow".
 3. **Files stay in the workspace.** `filesystem` and `filewriter` refuse absolute paths, `..`, and

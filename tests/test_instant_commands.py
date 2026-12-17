@@ -84,7 +84,6 @@ def test_instant_phrases(said: str, expected: dict[str, Any]) -> None:
         "open the file notes.txt",
         "close my eyes",
         "open the door to the castle of the north",
-        "lock the door",
         "tell me about volume knobs",
     ],
 )

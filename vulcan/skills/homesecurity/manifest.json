@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "homesecurity",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Locks, garage doors, blinds and gates through Home Assistant: \"lock the front door\", \"unlock the back door\", \"close the garage door\". Asks you to approve every one. Set Home Assistant up in Settings > System.",
+  "required_permissions": [
+    "home.secure"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "home.lock",
+    "home.cover"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "name": "smarthome",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Your lights, plugs and LED strips through Home Assistant, with no model call: \"lights off\", \"turn on the desk plug\", \"set the LEDs to red\", \"dim the bedroom lights\". Harmless and undone in a second, so once enabled they run without asking. Never touches locks, doors or alarms (that's homesecurity). Set Home Assistant up in Settings > System.",
+  "required_permissions": [
+    "home.control"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "home.power",
+    "home.light"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

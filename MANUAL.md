@@ -59,7 +59,7 @@ A few things to expect:
 | [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
 | [Ollama](https://ollama.com/download) | Runs the language model. |
 | [Git](https://git-scm.com/download/win) | To clone the repository. The `git` skill also uses it. |
-| A Chromium-based browser (Chrome or Edge) | For the HUD. The `websearch` skill opens your default browser, or the one picked in Settings > System > Web browser. |
+| A Chromium-based browser (Chrome or Edge) | For the HUD. Without SearXNG, the `websearch` skill opens your default browser, or the one picked in Settings > System > Web browser. |
 | Optional: a microphone and headphones | For voice. Headphones stop Vulcan from hearing itself. |
 
 ## 3. Install from a fresh clone
@@ -427,7 +427,8 @@ to change there. **Esc** or clearing the box goes back to the tab you were on.
   **Start with Windows** (the same as `python -m vulcan.startup install` / `remove`).
 - **Folders**: watched folders and the git skill's repositories, one per line.
 - **System** also has **Morning brief time** (24-hour, such as 07:30; empty turns the daily brief
-  off). See [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
+  off), **Weather location** and **Weather units**. See
+  [Reminders, timers and the morning brief](#reminders-timers-and-the-morning-brief).
 - **System**: the HUD's port and the log detail, and where the workspace is.
 - **About**: versions and the keyboard shortcuts.
 
@@ -553,7 +554,7 @@ skill has to be switched on in Capabilities first.
 | `append to file notes/todo.md: call the bank` | filewriter | Adds a line at the end, after you approve. |
 | `git status`, `git log`, `git branches` (plus a repo's folder name if you listed several) | git | Shows the repository's state. |
 | `run command: dir` | terminal | Runs the command in the workspace folder, after you approve. |
-| `search the web for cast iron kilns` | websearch | Opens a Google search in your web browser, after you approve. |
+| `search the web for cast iron kilns` | websearch | After you approve: reads the top results from SearXNG on your PC and answers with the links, or opens a Google search in your browser when SearXNG isn't running. |
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
 | `what can I click in gedit`, `click Save in gedit`, `type hello into Search in Firefox` | pilot | Lists an app's controls, clicks one, or types into a field, after you approve each step. |
@@ -600,17 +601,19 @@ monitors); apps are those in the Start menu.
 ### Reminders, timers and the morning brief
 
 These need no skill and no model, so they answer at once and work even when Ollama is off.
-Nothing leaves your computer. They're kept in `<workspace>/reminders.json`, so they survive a
+Nothing leaves your computer except the weather lookup (below). They're kept in `<workspace>/reminders.json`, so they survive a
 restart.
 
 | Say | What happens |
 |---|---|
 | `remind me in 20 minutes to check the oven` | A reminder. Also `remind me to stretch in an hour`, `remind me at 5pm to call mum`, `remind me at 17:30 to ...`, `remind me tomorrow at 9 to ...`, `remind me tonight to ...`, `remind me on monday to ...` (no time means 9 AM). `at 5` means the next 5 o'clock. |
+| `remind me every day at 8 to take my pills` | A repeating reminder. Also `every weekday at 7:30am`, `every weekend`, `every monday and thursday evening`, `on tuesdays at 7pm`, `remind me daily to ...`, `set a daily reminder at 9pm to ...` (no time means 9 AM, `every evening` 6 PM). It stays set, moving on to its next day each time it goes off; `cancel reminder <number>` stops it. Every few hours or minutes isn't supported. |
 | `set a timer for 10 minutes` | A timer. Also `set a 25 minute timer for focus`, `timer 90 seconds`. |
 | `list reminders` (or `my timers`) | Lists what's set, with numbers. |
 | `cancel reminder 3`, `cancel the timer`, `cancel all reminders` | Cancels them. With several and no number, Vulcan lists them and asks which. |
 | `snooze` or `snooze 5 minutes` | Sets the last one that went off again (10 minutes by default). |
 | `morning brief`, `brief me` or `good morning` | The brief (below). |
+| `what's the weather`, `weather tomorrow`, `will it rain today`, `how cold is it`, `do I need an umbrella`, `weather in London` | The weather (below). |
 
 When one goes off, the HUD shows it in the chat, plays a chime, shows a card with **Snooze 10
 min** and **Dismiss**, adds it to the notifications and, if replies are read aloud, says it. The
@@ -619,8 +622,15 @@ with the HUD behind other windows. One that goes off while no HUD is open is sho
 missed, when you next open one. Overview's **Reminders & timers** widget lists them with a live
 countdown and an x to cancel each.
 
+**Weather** comes from [Open-Meteo](https://open-meteo.com), which is free and needs no account
+or key. Set your town in **Settings > System > Weather location** (such as `Pune, India`, or
+`latitude, longitude`) and pick Celsius or Fahrenheit in **Weather units**. Only the place name
+(to find its coordinates) and then the coordinates are sent; answers are kept for 10 minutes.
+With the location empty (the default), weather is off and nothing is sent. `weather in <place>`
+looks up another place once.
+
 **The morning brief** is built from what Vulcan already knows, with no model call: the date and
-time, today's reminders and the next one after today, any you missed, workflows waiting for you,
+time, the weather (when a location is set), today's reminders and the next one after today, any you missed, workflows waiting for you,
 what the Life Log recorded yesterday, and a warning if Ollama isn't running. It's shown once a
 day in the first HUD open at or after **Settings > System > Morning brief time** (07:30 by
 default, up to 12 hours later), and read aloud when Voice is on. Empty that setting to turn it
@@ -650,7 +660,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Ele
 | `git` | `git.read` | No | `status`, `log` (last 15 commits) and `branches` of repositories you list in `VULCAN_GIT_REPOS`. |
 | `filewriter` | `filesystem.write` | Yes | Creates or appends to text files in the workspace folder. Never overwrites or deletes. Up to 20,000 characters. |
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
-| `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
+| `websearch` | `web.open` | Yes | Reads the top results from SearXNG on your PC and answers from them (see Searching the web). Without SearXNG, opens a Google search in the browser set in Settings > System > Web browser. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `controls` | `device.control` | No | Volume, media, brightness and the lock screen, from the [instant commands](#instant-commands). Harmless and undone in a second. |
@@ -692,6 +702,32 @@ screenshots; choose Allow. The screen may flash as the picture is taken.
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
 window's text (at most 3,000 characters), then a short answer of a few sentences.
+
+### Searching the web
+
+1. Set up SearXNG once (below), and switch on `websearch` in Capabilities.
+2. Say `search the web for <words>` and click **Approve**.
+3. Vulcan asks SearXNG for the top results and answers from their titles and short snippets in
+   a few sentences, with the links under the answer.
+
+SearXNG is a free search engine that runs on your PC: it asks Google, DuckDuckGo, Brave and
+others for you, with no account or API key. On the ThinkPad (Ubuntu), with Docker:
+
+```bash
+sudo apt install docker.io
+sudo usermod -aG docker "$USER"   # then log out and back in
+bash scripts/searxng_setup.sh     # stop / remove: bash scripts/searxng_setup.sh stop|remove
+```
+
+It starts again with the computer and only listens on `127.0.0.1:8888`. Its settings are in
+`~/.vulcan/searxng/settings.yml`. The address is Settings > System > **SearXNG address**;
+empty turns it off. When SearXNG isn't running (or finds nothing within 6 seconds), the search
+opens in your browser as before, and the reply says why.
+
+Vulcan reads only the snippets, not whole pages, to keep the answer quick on a CPU: at most 4
+results of about 220 characters each, labelled as outside text, and an answer of a few
+sentences. The answer and the results aren't kept in long-term memory. When the model picks
+the search itself, there's no call left to answer from it, so you get the list of results.
 
 ### Operating apps
 
@@ -1236,8 +1272,8 @@ Vulcan runs entirely on your machine. The only things that go out:
 
 - **One-time downloads:** the language model (through Ollama), the search index's text model,
   and the voice models (from Hugging Face and GitHub).
-- **Web searches you approve:** the `websearch` skill opens Google with your search words in the
-  address. Don't search for anything private.
+- **Web searches you approve:** your search words go to the search engines SearXNG asks (or to
+  Google in your browser when SearXNG isn't running). Don't search for anything private.
 - **What you send to Claude:** the Claude button only prepares text and opens claude.ai with it
   filled in; you decide whether to press send.
 

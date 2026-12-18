@@ -67,6 +67,8 @@ WHISPER_MODELS = (
     ("small", "small (any language)"),
 )
 
+WEATHER_UNITS = (("celsius", "Celsius (°C, km/h)"), ("fahrenheit", "Fahrenheit (°F, mph)"))
+
 # The names the websearch skill knows (vulcan/skills/websearch/skill.py BROWSERS, which says
 # where each is installed), plus "auto" and "custom". A test keeps the two lists in step.
 BROWSER_CHOICES = (
@@ -362,6 +364,18 @@ SETTINGS: tuple[Setting, ...] = (
         optional=True,
     ),
     Setting(
+        "web.searxng_url",
+        "system",
+        "SearXNG address",
+        "The SearXNG search engine on this computer that Vulcan reads web results from "
+        "(scripts/searxng_setup.sh sets one up at http://127.0.0.1:8888). Empty, or not "
+        "running: web searches open in the browser instead.",
+        "text",
+        live=True,
+        optional=True,
+        max_length=100,
+    ),
+    Setting(
         "brief.time",
         "system",
         "Morning brief time",
@@ -373,6 +387,27 @@ SETTINGS: tuple[Setting, ...] = (
         pattern=r"^([01]\d|2[0-3]):[0-5]\d$",
         pattern_help="a 24-hour time such as 07:30",
         max_length=5,
+    ),
+    Setting(
+        "weather.location",
+        "system",
+        "Weather location",
+        'Your town, such as Pune, India (or latitude, longitude), for "what\'s the weather" and '
+        "the morning brief. Only this is sent, to Open-Meteo (free, no account). Empty turns "
+        "weather off.",
+        "text",
+        live=True,
+        optional=True,
+        max_length=80,
+    ),
+    Setting(
+        "weather.units",
+        "system",
+        "Weather units",
+        "Temperatures and wind in metric or US units.",
+        "choice",
+        live=True,
+        choices=WEATHER_UNITS,
     ),
     Setting(
         "home.url",
@@ -482,11 +517,12 @@ def coerce(setting: Setting, raw: Any) -> Any:
             raise ValueError("Can't be empty.")
         if setting.pattern and not re.fullmatch(setting.pattern, text):
             raise ValueError(f"Must be {setting.pattern_help}.")
-        if setting.key == "model.ollama_url":
+        if setting.key in ("model.ollama_url", "web.searxng_url"):
             parts = urlsplit(text)
             if parts.scheme not in ("http", "https") or (parts.hostname or "") not in LOCAL_HOSTS:
+                what = "Ollama" if setting.key == "model.ollama_url" else "SearXNG"
                 raise ValueError(
-                    "Must be http://127.0.0.1:<port> or localhost: Ollama on this computer."
+                    f"Must be http://127.0.0.1:<port> or localhost: {what} on this computer."
                 )
         if setting.key == "home.url" and text:
             return _home_url(text)

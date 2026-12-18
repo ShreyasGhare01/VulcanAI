@@ -82,6 +82,8 @@ class _Turn:
     model_prompt: str | None = None
     remember_reply: bool = True
     max_tokens: int | None = None
+    # Text shown after the model's answer to model_prompt (AskModel.footer).
+    reply_footer: str = ""
 
 
 class CognitiveRouter:
@@ -170,6 +172,8 @@ class CognitiveRouter:
                 response = self.inference_provider.generate(req)
                 text = response.assistant_message
                 reply_generated = True
+                if turn.reply_footer and not response.tool_calls:
+                    text += turn.reply_footer
                 if response.tool_calls:
                     text += self._tool_part(text, self._run_model_tool(turn, response.tool_calls))
                     # The reply is the tool's output, not something the model said.
@@ -233,6 +237,9 @@ class CognitiveRouter:
                 parts.append(tool_part)
                 used_tool = True
                 yield tool_part
+            elif turn.reply_footer:
+                parts.append(turn.reply_footer)
+                yield turn.reply_footer
             completed = True
         except ReplyStopped:
             # The user stopped it: handled like a reply the caller stopped reading.
@@ -393,6 +400,7 @@ class CognitiveRouter:
                         turn.model_prompt = output.prompt
                         turn.remember_reply = output.remember
                         turn.max_tokens = output.max_tokens
+                        turn.reply_footer = output.footer
                         return None
                 return self._capability_reply(cmd_payload.get("capability"), result)
             except Exception as e:
@@ -456,7 +464,11 @@ class CognitiveRouter:
         if not isinstance(result, dict):
             return f"Ran {capability}."
         if result.get("status") == "ok":
-            return str(result.get("output", ""))
+            output = result.get("output", "")
+            if isinstance(output, AskModel):
+                # No model call is left to answer it (the model picked this tool itself).
+                return output.shown or output.summary
+            return str(output)
         if result.get("status") == "refused":
             return f"Not allowed: {result.get('message')}"
         if result.get("status") == "unimplemented":

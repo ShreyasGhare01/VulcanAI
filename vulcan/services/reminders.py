@@ -4,6 +4,8 @@ Said or typed to Vulcan (the planner routes these before any model call, so they
 when Ollama is down):
 - "remind me in 20 minutes to check the oven", "remind me at 5pm to call mum",
   "remind me tomorrow at 9 to send the report", "remind me to stretch in an hour"
+- repeating: "remind me every day at 8 to take my pills", "every weekday at 7:30am to ...",
+  "remind me to water the plants every monday and thursday evening", "remind me daily to ..."
 - "set a timer for 10 minutes", "set a 25 minute timer for focus", "timer 90 seconds"
 - "list reminders" / "my timers", "cancel reminder 3", "cancel all timers", "snooze 5 minutes"
 - "morning brief", "brief me", "good morning"
@@ -100,6 +102,21 @@ WHEN_PATTERNS = (
     ("at", rf"(?P<v>{_CLOCK_AMPM})"),
     ("day", rf"(?P<v>{_DAY})"),
 )
+# Repeating reminders. "every <day word>" is taken anywhere in the text; the bare words
+# ("daily", "on weekdays", "on mondays") only at either end, so "check the daily report" stays
+# part of what to be reminded of.
+_WEEKDAY = "|".join(WEEKDAYS)
+_EVERY = re.compile(
+    rf"\b(?:every|each)\s+(?:single\s+)?(?P<v>day|morning|afternoon|evening|night|week\s*day"
+    rf"|weekend(?:\s+day)?|(?:{_WEEKDAY})(?:\s*(?:,\s*and|,|and|&)\s*(?:{_WEEKDAY}))*)s?"
+    r"(?:\s+(?P<part>morning|afternoon|evening|night))?\b",
+    re.IGNORECASE,
+)
+_BARE_REPEAT = (
+    rf"(?P<v>daily|(?:on\s+)?(?:weekdays|weekends)|on\s+(?:{_WEEKDAY})s"
+    rf"(?:\s*(?:,|and|&)\s*(?:{_WEEKDAY})s)*)"
+)
+_EVERY_INTERVAL = re.compile(r"\bevery\s+(?:\d+|few|couple|other|hour|minute|half)", re.I)
 LEADING_PREFIX = re.compile(
     r"^(?:(?:hey\s+|ok\s+|okay\s+)?vulcan[,:]?\s+)?(?:please\s+|can you\s+|could you\s+)?",
     re.IGNORECASE,
@@ -239,6 +256,96 @@ def _resolve(when: dict[str, str], now: datetime) -> datetime:
     raise ReminderParseError("That time has already passed today.")
 
 
+def _repeat_spec(words: str) -> str:
+    """ "daily", "weekdays", "weekends" or "days:0,3" (Monday is 0) for "day", "weekday",
+    "monday and thursday", ..."""
+    words = words.lower()
+    if words in ("day", "morning", "afternoon", "evening", "night", "daily"):
+        return "daily"
+    if "weekend" in words:
+        return "weekends"
+    if re.sub(r"\s+", "", words).startswith("weekday"):
+        return "weekdays"
+    days = sorted({i for i, name in enumerate(WEEKDAYS) if name in words})
+    return "days:" + ",".join(str(d) for d in days)
+
+
+def repeat_days(spec: str) -> set[int]:
+    """The weekdays (Monday is 0) a repeat spec goes off on."""
+    if spec == "weekdays":
+        return {0, 1, 2, 3, 4}
+    if spec == "weekends":
+        return {5, 6}
+    if spec.startswith("days:"):
+        return {int(d) for d in spec[5:].split(",") if d.strip().isdigit()}
+    return set(range(7))
+
+
+def next_occurrence(spec: str, hour: int, minute: int, after: datetime) -> datetime:
+    """The first time after `after` that a repeating reminder at hour:minute goes off."""
+    days = repeat_days(spec) or set(range(7))
+    for i in range(8):
+        d = after.date() + timedelta(days=i)
+        if d.weekday() in days:
+            candidate = datetime(d.year, d.month, d.day, hour, minute)
+            if candidate > after:
+                return candidate
+    raise ReminderParseError("I couldn't work out when that repeats.")
+
+
+def say_repeat(spec: str, when: datetime) -> str:
+    """ "every day at 8:00 AM", "every weekday at 7:30 AM", "every Monday and Thursday at ..." """
+    clock = when.strftime("%I:%M %p").lstrip("0")
+    if spec == "daily":
+        return f"every day at {clock}"
+    if spec in ("weekdays", "weekends"):
+        return f"every {spec[:-1]} at {clock}"
+    names = [WEEKDAYS[d].capitalize() for d in sorted(repeat_days(spec))]
+    days = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"every {days} at {clock}"
+
+
+def _split_repeat(rest: str) -> tuple[str, str, str | None]:
+    """Takes a repeat phrase out of rest; returns (what's left, spec or "", part of day)."""
+    m = _EVERY.search(rest)
+    if m:
+        words = m.group("v")
+        part = m.group("part") or (words.lower() if words.lower() in PART_OF_DAY else None)
+        rest = (rest[: m.start()] + " " + rest[m.end() :]).strip()
+        return re.sub(r"\s+", " ", rest), _repeat_spec(words), part
+    start = re.match(rf"^\s*,?\s*{_BARE_REPEAT}\b\s*,?", rest, re.IGNORECASE)
+    end = re.search(rf"\s*,?\s*\b{_BARE_REPEAT}\s*[.!?]*$", rest, re.IGNORECASE)
+    m = start or end
+    if m is None:
+        return rest, "", None
+    words = re.sub(r"^on\s+", "", m.group("v").lower())
+    rest = rest[: m.start()] + rest[m.end() :] if m is end else rest[m.end() :]
+    return rest.strip(), _repeat_spec(words), None
+
+
+def _first_repeat(spec: str, when: dict[str, str], part: str | None, now: datetime) -> datetime:
+    """When a repeating reminder first goes off: the next matching day at its time."""
+    if "in" in when:
+        raise ReminderParseError("A repeating reminder needs a time of day, not 'in ...'.")
+    day_text = when.get("day", "").lower()
+    part = part or next((p for p in PART_OF_DAY if p in day_text), None)
+    if "at" in when:
+        hour, minute, ampm = _clock(when["at"])
+        if ampm == "pm" and hour != 12:
+            hour += 12
+        elif ampm == "am" and hour == 12:
+            hour = 0
+        elif ampm is None and 1 <= hour <= 12:
+            if part in ("afternoon", "evening", "night", "tonight"):
+                hour = hour % 12 + 12
+            elif part != "morning":
+                # "every day at 8" is 8 AM; "every day at 5" is 5 PM.
+                hour = hour % 12 if hour >= 7 else hour % 12 + 12
+    else:
+        hour, minute = PART_OF_DAY.get(part or "", DEFAULT_HOUR), 0
+    return next_occurrence(spec, hour, minute, now)
+
+
 def _split_when(rest: str) -> tuple[str, dict[str, str]]:
     """Takes the "when" phrases off both ends of rest; returns (what's left, the phrases)."""
     when: dict[str, str] = {}
@@ -334,11 +441,49 @@ def parse_command(text: str, now: datetime | None = None) -> dict[str, Any] | No
         }
 
     # Reminders: "remind me [when] to <what> [when]".
-    m = re.match(r"(?:set (?:a|an) reminder|remind me)\b[\s,:]*(.*)$", cleaned, re.IGNORECASE)
+    m = re.match(
+        r"(?:set (?:a|an) (?P<daily>daily |repeating |recurring )?reminder|remind me)\b"
+        r"[\s,:]*(?P<rest>.*)$",
+        cleaned,
+        re.IGNORECASE,
+    )
     if not m:
         return None
-    rest, when = _split_when(m.group(1))
+    rest, repeat, part = _split_repeat(m.group("rest"))
+    if not repeat and (m.group("daily") or "").strip().lower() == "daily":
+        repeat = "daily"
+    if not repeat and _EVERY_INTERVAL.search(rest):
+        return {
+            "action": "help",
+            "message": "I can repeat a reminder every day, on weekdays, at weekends or on "
+            "chosen days, such as 'remind me every weekday at 8am to stretch'. Not every few "
+            "hours or minutes yet.",
+        }
+    rest, when = _split_when(rest)
+    if not repeat:
+        rest, repeat, part = _split_repeat(rest)
     task = re.sub(r"^(?:to|that|about)\s+", "", rest, flags=re.IGNORECASE).strip(" ,.")
+    if repeat:
+        if not task:
+            return {
+                "action": "help",
+                "message": "What should I remind you about? Say 'remind me every day at 8 "
+                "to ...'.",
+            }
+        try:
+            first = _first_repeat(repeat, when, part, now)
+        except ReminderParseError as e:
+            return {
+                "action": "help",
+                "message": f"{e} Say, for example, 'remind me every day at 8am to {task}'.",
+            }
+        return {
+            "action": "add",
+            "kind": "reminder",
+            "text": task,
+            "due": first.timestamp(),
+            "repeat": repeat,
+        }
     if not when:
         # "remind me what we talked about" is a question for the model, not a reminder.
         if re.match(r"^(?:to|that|about)\b", rest, re.IGNORECASE) or not rest:
@@ -375,6 +520,9 @@ class Reminder:
     due: float  # epoch seconds
     created: float
     fired_at: float | None = None  # set when it came due; it is removed once a HUD has shown it
+    # "" for once; "daily", "weekdays", "weekends" or "days:0,3" for a repeating reminder.
+    # When one comes due it moves on to its next time, and a one-off copy is what goes off.
+    repeat: str = ""
 
 
 class ReminderStore:
@@ -416,9 +564,9 @@ class ReminderStore:
             tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, self.path)
 
-    def add(self, kind: str, text: str, due: float) -> Reminder:
+    def add(self, kind: str, text: str, due: float, repeat: str = "") -> Reminder:
         with self._lock:
-            r = Reminder(self.next_id, kind, text, due, time.time())
+            r = Reminder(self.next_id, kind, text, due, time.time(), repeat=repeat)
             self.next_id += 1
             self.items.append(r)
             self.save()
@@ -441,14 +589,27 @@ class ReminderStore:
             return sorted((r for r in self.items if r.fired_at is not None), key=lambda r: r.due)
 
     def take_due(self, now: float) -> list[Reminder]:
-        """Marks the reminders that are due as fired and returns them."""
+        """Marks the reminders that are due as fired and returns them. A repeating one stays,
+        moved on to its next time, and a one-off copy of it (with a new id) is what fires: one
+        copy however many times it came due while Vulcan was off."""
         with self._lock:
             due = [r for r in self.items if r.fired_at is None and r.due <= now]
+            fired = []
             for r in due:
-                r.fired_at = now
-            if due:
+                if not r.repeat:
+                    r.fired_at = now
+                    fired.append(r)
+                    continue
+                copy = Reminder(self.next_id, r.kind, r.text, r.due, now, fired_at=now)
+                self.next_id += 1
+                self.items.append(copy)
+                fired.append(copy)
+                at = datetime.fromtimestamp(r.due)
+                after = max(datetime.fromtimestamp(now), at)
+                r.due = next_occurrence(r.repeat, at.hour, at.minute, after).timestamp()
+            if fired:
                 self.save()
-            return due
+            return fired
 
 
 # ---------------------------------------------------------------- desktop notifications
@@ -517,6 +678,8 @@ class BriefSources:
     workflows: Callable[[], list[dict[str, Any]]] = lambda: []
     life_log: Callable[[int], list[dict[str, Any]]] = lambda _limit: []
     model_online: Callable[[], bool] | None = None
+    # One sentence about today's weather, or None (no location set, or it couldn't be fetched).
+    weather: Callable[[], str | None] = lambda: None
 
 
 def _greeting(now: datetime) -> str:
@@ -534,6 +697,12 @@ def build_brief(store: ReminderStore, sources: BriefSources, now: datetime | Non
     lines = [
         f"{_greeting(now)}. It's {now.strftime('%A')}, {now.day} {now.strftime('%B')}, {clock}."
     ]
+    try:
+        weather = sources.weather()
+        if weather:
+            lines.append(weather)
+    except Exception as e:
+        logger.warning(f"Brief: couldn't get the weather: {e}")
 
     end_of_day = datetime(now.year, now.month, now.day) + timedelta(days=1)
     today = [r for r in store.upcoming() if r.due < end_of_day.timestamp()]
@@ -646,8 +815,11 @@ class ReminderService:
         record: Callable[..., None] | None = None,
         desktop_notify: Callable[[str, str], bool] = notify_desktop,
         clock: Callable[[], datetime] = datetime.now,
+        weather: Callable[[int, str], str] | None = None,
     ):
         self.store = ReminderStore(Path(workspace_dir) / REMINDERS_FILE)
+        # Answers "what's the weather" (WeatherService.answer(day, place)); None: not set up.
+        self.weather = weather
         self.sources = sources or BriefSources()
         self.brief_time = brief_time
         self.record = record or _no_record
@@ -690,7 +862,13 @@ class ReminderService:
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [
-            {"reminder_id": r.id, "kind": r.kind, "text": r.text, "due": r.due}
+            {
+                "reminder_id": r.id,
+                "kind": r.kind,
+                "text": r.text,
+                "due": r.due,
+                "repeat": say_repeat(r.repeat, datetime.fromtimestamp(r.due)) if r.repeat else "",
+            }
             for r in self.store.upcoming()
         ]
 
@@ -759,6 +937,10 @@ class ReminderService:
         now = self.clock()
         if action == "help":
             return str(command.get("message", ""))
+        if action == "weather":
+            if self.weather is None:
+                return "Weather isn't available here."
+            return self.weather(int(command.get("day") or 0), str(command.get("place") or ""))
         if action == "brief":
             text = build_brief(self.store, self.sources, now)
             # Asked for today: the scheduled one isn't shown again.
@@ -766,12 +948,20 @@ class ReminderService:
             self.store.save()
             return text
         if action == "add":
-            r = self.store.add(command["kind"], command["text"], float(command["due"]))
+            repeat = str(command.get("repeat") or "")
+            r = self.store.add(command["kind"], command["text"], float(command["due"]), repeat)
             self._changed()
             when = datetime.fromtimestamp(r.due)
             self.record(
                 "reminders", f"Set {r.kind} {r.id}: {r.text}", "ok", f"Due {when.isoformat()}"
             )
+            if repeat:
+                days = (when.date() - now.date()).days
+                start = "today" if days == 0 else "tomorrow" if days == 1 else when.strftime("%A")
+                return (
+                    f"Okay, I'll remind you to {r.text} {say_repeat(repeat, when)}, starting "
+                    f"{start}. That's reminder {r.id}; say 'cancel reminder {r.id}' to stop it."
+                )
             if r.kind == "timer":
                 length = say_duration(command.get("seconds", r.due - now.timestamp()))
                 return f"Timer {r.id} set for {length}. It goes off {say_time(when, now)}."
@@ -785,7 +975,12 @@ class ReminderService:
                 return "You have no reminders or timers set."
             parts = [
                 f"{r.id}. {'Timer' if r.kind == 'timer' else 'Reminder'}: {r.text}, "
-                f"{say_time(datetime.fromtimestamp(r.due), now)}"
+                + (
+                    f"{say_repeat(r.repeat, datetime.fromtimestamp(r.due))} (next "
+                    f"{say_time(datetime.fromtimestamp(r.due), now)})"
+                    if r.repeat
+                    else say_time(datetime.fromtimestamp(r.due), now)
+                )
                 for r in items
             ]
             return f"You have {len(items)}:\n" + "\n".join(parts)

@@ -363,6 +363,13 @@ The bridge exposes a local model and personal memory, so it only talks to this m
 
 The idea of refusing non-local origins comes from adewaskar/jarvis; no code was copied.
 
+   **Phone access (opt-in).** With `bridge.phone_host` set (HUD Settings > System, or
+   `VULCAN_BRIDGE_PHONE_HOST`; must end in `.ts.net`), that one Tailscale name is also accepted
+   as a Host, and `https://<that name>` (any port) as an Origin, so `tailscale serve` on this
+   computer can pass a phone's requests through. The server still binds to 127.0.0.1 and the
+   access token below is still required. `GET /hud/phone` (token + allowed Origin) returns
+   `{"enabled", "host", "url", "qr_svg"}`: the phone's sign-in link and its QR code as SVG.
+
 4. **Access token.** The bridge keeps a random token (32 bytes, URL-safe) in
    `<workspace>/bridge_token`, created on first start and kept across restarts. `GET /`,
    `GET /status` and the WebSocket need the `vulcan_token` cookie with that token (compared in

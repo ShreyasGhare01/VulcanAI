@@ -118,10 +118,14 @@ class BridgeConfig:
     """Bridge server (browser HUD <-> cognitive loop) settings.
 
     The server always binds to 127.0.0.1; only the port is configurable (VULCAN_BRIDGE_PORT).
+    phone_host: this computer's Tailscale name, such as sgthinkpadt14.tail1234.ts.net
+    (VULCAN_BRIDGE_PHONE_HOST). When set, a page served by `tailscale serve` under that name (on
+    your own phone, signed in with the access token) is let in too. "" = this computer only.
     """
 
     def __init__(self) -> None:
         self.port: int = 8765
+        self.phone_host: str = ""
 
 
 class GitConfig:

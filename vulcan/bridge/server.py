@@ -95,6 +95,32 @@ def is_local_origin(origin: str | None) -> bool:
     return parts.scheme in ("http", "https") and (parts.hostname or "") in LOCAL_HOSTNAMES
 
 
+def phone_origin_ok(origin: str | None, phone_host: str) -> bool:
+    """True when origin is the HUD opened on the phone through `tailscale serve`: https and
+    exactly this computer's Tailscale name (bridge.phone_host). Any port: serve may use 8443."""
+    if not phone_host or not origin:
+        return False
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and (parts.hostname or "") == phone_host
+
+
+def phone_link(phone_host: str, token: str) -> str:
+    """The link that signs the phone in, through `tailscale serve` (https on port 443)."""
+    return f"https://{phone_host}/?token={token}"
+
+
+def qr_svg(text: str) -> str | None:
+    """text as a QR code (SVG markup), or None when segno isn't installed."""
+    try:
+        import segno
+    except ImportError:  # pragma: no cover - depends on the environment
+        return None
+    return str(segno.make(text, error="m").svg_inline(scale=5, dark="#000", light="#fff"))
+
+
 def load_or_create_token(path: Path) -> str:
     """The bridge's access token, created on first use and kept in the workspace."""
     try:
@@ -336,10 +362,19 @@ def create_app(
     app = FastAPI(
         title="Vulcan Bridge", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    # Phone access (bridge.phone_host): Vulcan still listens on 127.0.0.1 only. `tailscale serve`
+    # on this computer forwards the phone's requests here with the Tailscale name as their Host
+    # and Origin, so that one name is let in as well. The access token is still needed.
+    phone_host = (getattr(core.config.bridge, "phone_host", "") or "").strip().lower()
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS + ([phone_host] if phone_host else [])
+    )
     if token is None:
         token = load_or_create_token(Path(core.config.app.workspace_dir) / TOKEN_FILE)
     expected = token.encode()
+
+    def origin_ok(origin: str | None) -> bool:
+        return is_local_origin(origin) or phone_origin_ok(origin, phone_host)
 
     def signed_in(cookies: Any) -> bool:
         return secrets.compare_digest(cookies.get(COOKIE_NAME, "").encode(), expected)
@@ -405,7 +440,7 @@ def create_app(
         access token (sent as the cookie). Stopping changes nothing that can't be resumed."""
         if not signed_in(request.cookies):
             return Response(status_code=401)
-        if not is_local_origin(request.headers.get("origin")):
+        if not origin_ok(request.headers.get("origin")):
             return Response(status_code=403)
         source = request.query_params.get("source", "key")[:20]
         return await stop(source)
@@ -429,6 +464,19 @@ def create_app(
     # The HUD's CSS and JS. Same origin as the WebSocket, so the Origin check passes.
     app.mount("/static", _RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
 
+    @app.get("/hud/phone", response_model=None)
+    async def phone(request: Request) -> Any:
+        """Phone access: the sign-in link and its QR code, for Settings > System. Only to a
+        signed-in HUD, which already holds the token."""
+        if not signed_in(request.cookies):
+            return Response(status_code=401)
+        if not origin_ok(request.headers.get("origin")):
+            return Response(status_code=403)
+        if not phone_host:
+            return {"enabled": False, "host": ""}
+        link = phone_link(phone_host, token)
+        return {"enabled": True, "host": phone_host, "url": link, "qr_svg": qr_svg(link)}
+
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -441,16 +489,16 @@ def create_app(
 
     if voice is None:
         voice = VoiceService(core.config.voice, core.config.app.workspace_dir)
-    app.include_router(voice_router(voice, signed_in, is_local_origin))
+    app.include_router(voice_router(voice, signed_in, origin_ok))
     # Read-only data for the HUD's modules (Life Log, memories, conversations, agents, system).
-    app.include_router(hud_router(core, signed_in, is_local_origin))
+    app.include_router(hud_router(core, signed_in, origin_ok))
     # The Settings module: checked changes, start with Windows, restart.
-    app.include_router(settings_router(core, signed_in, is_local_origin, restart))
+    app.include_router(settings_router(core, signed_in, origin_ok, restart))
 
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
         origin = websocket.headers.get("origin")
-        if not is_local_origin(origin):
+        if not origin_ok(origin):
             logger.warning(f"Refused WebSocket connection from origin {origin!r}")
             await websocket.close(code=WS_POLICY_VIOLATION)
             return

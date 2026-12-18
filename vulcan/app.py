@@ -49,6 +49,7 @@ from vulcan.memory.workflow_store import WorkflowStore
 from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.folder_watch import FolderWatcher, parse_folders
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
+from vulcan.services.lists import ListService
 from vulcan.services.reminders import BriefSources, ReminderService
 from vulcan.services.weather import WeatherService
 from vulcan.utils.logging import get_logger
@@ -80,6 +81,7 @@ class Core:
     life_log_worker: ThreadPoolExecutor | None = None
     # Reminders, timers and the morning brief; the bridge shows them in the HUD.
     reminders: ReminderService | None = None
+    lists: ListService | None = None
 
     def wait_for_background_tasks(self, timeout: float | None = None) -> None:
         """Blocks until queued memory work, and the Life Log entries it made, are written."""
@@ -362,6 +364,9 @@ def build_core(
     )
     router.reminders = reminders
     reminders.start()
+    # Shopping, to-do and other lists: local, no model call.
+    lists = ListService(config.app.workspace_dir)
+    router.lists = lists
 
     return Core(
         container=container,
@@ -379,4 +384,5 @@ def build_core(
         knowledge_vault=knowledge_vault,
         folder_watch=folder_watch,
         reminders=reminders,
+        lists=lists,
     )

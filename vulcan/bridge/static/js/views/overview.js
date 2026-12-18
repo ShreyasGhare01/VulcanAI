@@ -1,7 +1,7 @@
 // 01 Overview: the AI core, the operating state, quick actions and the dashboard widgets.
 // Widgets only show what the bridge reported; each one redraws when its data changes.
 
-import { $, bus, button, clockTime, count, el, fmtBytes, fmtDuration, fmtMs, fmtWhen, prefs, store } from "../core.js";
+import { $, api, bus, button, clockTime, count, el, fmtBytes, fmtDuration, fmtMs, fmtWhen, prefs, store } from "../core.js";
 import { isOnline } from "../link.js";
 import { answer, isArmed, secondsLeft } from "../approvals.js";
 import { sendMessage } from "./assistant.js";
@@ -136,6 +136,25 @@ export const WIDGETS = {
       if (sendMessage("morning brief")) go("#assistant");
     } })];
   }],
+  lists: ["Lists", () => {
+    const names = Object.keys(lists).filter((n) => lists[n].length);
+    if (!names.length) return [el("p", "empty", 'No lists yet. Say "add milk to my shopping list".')];
+    const box = el("div");
+    for (const name of names.slice(0, 3)) {
+      const items = lists[name];
+      box.append(el("div", "approval-cap", `${name} (${items.length})`));
+      const list = el("ul", "mini-list");
+      for (const item of items.slice(0, 5)) {
+        const li = el("li");
+        li.append(el("span", "t", item));
+        list.append(li);
+      }
+      if (items.length > 5) list.append(el("li", "empty", `${items.length - 5} more: say "what's on my ${name} list".`));
+      box.append(list);
+    }
+    if (names.length > 3) box.append(el("p", "muted small", `${names.length - 3} more lists: say "what lists do I have".`));
+    return [box];
+  }],
   activity: ["Recent activity", () => {
     const entries = (store.status && store.status.life_log) || [];
     const list = el("ul", "mini-list");
@@ -150,7 +169,7 @@ export const WIDGETS = {
   }],
 };
 
-export const DEFAULT_WIDGETS = ["system", "performance", "approvals", "reminders", "memory", "workflows", "agents", "activity"];
+export const DEFAULT_WIDGETS = ["system", "performance", "approvals", "reminders", "lists", "memory", "workflows", "agents", "activity"];
 
 export function widgetOrder() {
   const saved = prefs.get("widgets");
@@ -183,6 +202,21 @@ export function layoutWidgets() {
     drawWidget(w.id);
   }
 }
+
+// Lists (GET /hud/lists), read again after each reply, since a reply may have changed one.
+let lists = {};
+async function loadLists() {
+  try {
+    lists = (await api("/hud/lists")).lists || {};
+  } catch {
+    return;
+  }
+  drawWidget("lists");
+}
+bus.on("reply_end", loadLists);
+bus.on("link", ({ kind }) => {
+  if (kind === "online") loadLists();
+});
 
 // Which widgets each event touches, so only those redraw.
 const WATCH = {

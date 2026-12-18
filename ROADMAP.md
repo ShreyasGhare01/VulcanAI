@@ -502,6 +502,17 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
   "lock the front door", "close the garage door" ask every time (`homesecurity`). Vulcan talks
   only to your own Home Assistant (`docs/home_assistant_setup.md`), never to a brand's cloud
   itself. Alarm panels are left out. Not yet tried against a real Home Assistant.
+- **Quick answers and lists:** maths, unit conversions and the time and date ("what's 15% of
+  240", "5 miles in km", "what time is it in Tokyo") are worked out exactly with no model call
+  (`vulcan/cognition/quick.py`); shopping, to-do and named lists ("add milk to my shopping
+  list") are kept in `<workspace>/lists.json` (`vulcan/services/lists.py`), with an Overview
+  widget.
+- **Clipboard:** "explain my clipboard[: question]", "summarize my clipboard", "translate my
+  clipboard to Hindi" (`clipboard` skill, read-only, secrets hidden first).
+- **Phone access:** the HUD on your phone through `tailscale serve` (your own private network,
+  free). Vulcan still binds to 127.0.0.1; only the Tailscale name set in Settings > System is
+  let in besides localhost, and the access token is still needed (QR code in Settings). Not yet
+  tried on a real phone.
 - **Tray icon:** with `pip install -e .[tray]` (pystray), background Vulcan shows a red ring in
   the notification area: a click opens the HUD, and its menu has "Quit Vulcan".
 

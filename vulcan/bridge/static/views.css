@@ -309,3 +309,19 @@ html[data-motion="reduced"] .transcript, html[data-motion="off"] .transcript { s
 
 /* System check details (System Monitor > System check) */
 .check-details { margin: 6px 0 0; padding-left: 16px; font-size: 0.74rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Settings > System > Phone access: the sign-in QR code on white, so phones can scan it. */
+.phone-qr { display: inline-block; background: #fff; padding: 8px; border-radius: 6px; margin: 8px 0; }
+.phone-qr svg { display: block; }
+#set-phone input { width: 100%; max-width: 560px; }
+
+/* Phone-sized screens (the HUD over Tailscale): the side bar takes less room. */
+@media (max-width: 560px) {
+  .app:not(.expanded) { grid-template-columns: 52px minmax(0, 1fr); }
+  .topbar { gap: 8px; padding: 0 10px; }
+  .pills, .palette-hint, .crumb-num { display: none; }
+  .top-actions { margin-left: auto; }
+  .chat-head { flex-wrap: wrap; gap: 8px; }
+  .chat-head > div:first-child p { display: none; }
+  .chat { height: 70vh; }
+}

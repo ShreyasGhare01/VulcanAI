@@ -362,7 +362,8 @@ async function restartNow() {
   }
   toast("Restarting Vulcan with the saved settings...", "ok");
   const port = res.data.port;
-  if (String(port) !== location.port) {
+  // Only on this computer: on the phone, tailscale serve keeps its own address.
+  if (String(port) !== location.port && location.protocol === "http:") {
     // The HUD moves to the new port once Vulcan answers there (the sign-in cookie still works).
     const target = `${location.protocol}//${location.hostname}:${port}/`;
     const started = Date.now();
@@ -485,10 +486,61 @@ async function loadHome() {
   }
 }
 
+// --- Phone access (GET /hud/phone): the sign-in link and QR code for tailscale serve ---
+
+let phoneShown = false; // the QR code stays hidden until asked for: it signs a phone in
+
+function drawPhone(state) {
+  const box = $("set-phone");
+  box.replaceChildren(
+    el("h2", "", "Phone access"),
+    el("p", "muted small", "Open the HUD on your phone over Tailscale (your own private network, free). Vulcan still listens on this computer only; tailscale serve passes your phone's requests to it, and approvals pop up on the phone too. Setup: MANUAL.md, Phone access."),
+  );
+  if (!state) {
+    box.append(el("p", "muted", "Couldn't load the phone settings."));
+    return;
+  }
+  if (!state.enabled) {
+    box.append(el("p", "muted", "Off. Set \"Phone access (Tailscale name)\" above, then restart Vulcan."));
+    return;
+  }
+  box.append(el("p", "", `Phone address: https://${state.host}/`));
+  const reveal = button(phoneShown ? "Hide sign-in code" : "Show sign-in code", {
+    className: "small",
+    onClick: () => {
+      phoneShown = !phoneShown;
+      drawPhone(state);
+    },
+  });
+  box.append(reveal);
+  if (!phoneShown) return;
+  box.append(el("p", "muted small", "Scan this with the phone's camera while Tailscale is on there. Anyone with this code or link can use Vulcan as you, so don't share it; to sign every device out, delete bridge_token in the workspace folder and restart Vulcan."));
+  if (state.qr_svg) {
+    const qr = el("div", "phone-qr");
+    qr.innerHTML = state.qr_svg; // made by the bridge (segno) from the link below
+    box.append(qr);
+  }
+  const link = el("input");
+  link.readOnly = true;
+  link.value = state.url;
+  link.setAttribute("aria-label", "Phone sign-in link");
+  link.addEventListener("focus", () => link.select());
+  box.append(link);
+}
+
+async function loadPhone() {
+  try {
+    drawPhone(await api("/hud/phone"));
+  } catch {
+    drawPhone(null);
+  }
+}
+
 function drawSettings() {
   for (const g of Object.keys(GROUPS)) drawGroup(g);
   drawRestart();
   loadHome(); // the Test button needs the address, which may just have been saved
+  loadPhone();
   let list = $("set-models");
   if (!list) {
     list = el("datalist");

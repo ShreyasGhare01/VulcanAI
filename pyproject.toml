@@ -35,6 +35,10 @@ dependencies = [
     # On Linux: the Wayland screenshot portal over D-Bus (pure Python). OCR there is Tesseract,
     # a system program: sudo apt install tesseract-ocr.
     "jeepney>=0.8; sys_platform == 'linux'",
+    # The sign-in QR code for phone access over Tailscale (pure Python, no dependencies).
+    "segno>=1.5.0",
+    # Time zones for "what time is it in Tokyo" (Windows has no time zone database of its own).
+    "tzdata; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

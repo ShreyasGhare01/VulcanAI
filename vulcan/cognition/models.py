@@ -90,6 +90,10 @@ class DecisionType(StrEnum):
     MODEL_UNAVAILABLE = "ModelUnavailable"
     # Reminders, timers and the morning brief (vulcan/services/reminders.py): no model call.
     REMINDERS = "Reminders"
+    # Maths, unit conversions, the time and date (vulcan/cognition/quick.py): no model call.
+    QUICK_ANSWER = "QuickAnswer"
+    # Shopping, to-do and other lists (vulcan/services/lists.py): no model call.
+    LISTS = "Lists"
 
     # Reserved for future evolution
     CONSULT_MEMORY = "ConsultMemory"

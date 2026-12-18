@@ -22,6 +22,7 @@ from vulcan.cognition.models import (
 )
 from vulcan.cognition.planner import Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
+from vulcan.cognition.quick import answer_quick
 from vulcan.cognition.session import SessionManager
 from vulcan.cognition.workflows import (
     PlanError,
@@ -124,6 +125,8 @@ class CognitiveRouter:
         self.personas = personas or {}
         # Reminders, timers and the morning brief (a ReminderService); set by build_core().
         self.reminders: Any = None
+        # ListService (vulcan/services/lists.py), set by build_core().
+        self.lists: Any = None
         # Clear while a chat turn is being worked on; agents wait for it before their own
         # model calls, so they never hold up a reply that hasn't started.
         self.idle = threading.Event()
@@ -372,6 +375,12 @@ class CognitiveRouter:
             if self.reminders is None:
                 return "Reminders aren't available here."
             return str(self.reminders.handle(decision.arguments))
+        if decision.decision_type == DecisionType.QUICK_ANSWER:
+            return answer_quick(decision.arguments)
+        if decision.decision_type == DecisionType.LISTS:
+            if self.lists is None:
+                return "Lists aren't available here."
+            return str(self.lists.handle(decision.arguments))
         if decision.decision_type == DecisionType.MODEL_UNAVAILABLE:
             return "Local model unavailable. Please verify Ollama is running."
         if decision.decision_type == DecisionType.REJECT_REQUEST:
@@ -636,6 +645,8 @@ class CognitiveRouter:
             DecisionType.EXECUTE_CAPABILITY,
             DecisionType.SCHEDULE_TASK,
             DecisionType.REMINDERS,
+            DecisionType.QUICK_ANSWER,
+            DecisionType.LISTS,
         )
         if self.memory_manager and not command:
             self._memory_tasks = [t for t in self._memory_tasks if not t.done()]

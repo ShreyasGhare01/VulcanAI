@@ -1,11 +1,14 @@
 """Rule-based planner deciding how the cognitive loop handles each message."""
 
+import re
 from typing import Any
 
 from vulcan.cognition.instant import parse_instant
 from vulcan.cognition.models import DecisionType, PlannerDecision
 from vulcan.cognition.pilot_phrases import pilot_request
+from vulcan.cognition.quick import parse_quick
 from vulcan.services.inference import IInferenceProvider
+from vulcan.services.lists import parse_command as parse_list
 from vulcan.services.reminders import parse_command as parse_reminder
 from vulcan.services.weather import parse_request as parse_weather
 
@@ -20,6 +23,38 @@ SCREEN_PHRASES = (
     "what is on my screen",
     "what am i looking at",
 )
+
+
+# "explain my clipboard[: question]", "summarize my clipboard", "translate my clipboard to Hindi".
+_CLIPBOARD = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:vulcan[,\s]+)?(?:please\s+)?"
+    r"(?:(read|explain|summari[sz]e|translate|check|look at)\s+(?:my|the)\s+clipboard"
+    r"|what(?:'s| is)\s+(?:on|in)\s+(?:my|the)\s+clipboard|what did i (?:just )?copy)"
+    r"(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def clipboard_request(text: str) -> str | None:
+    """The question if text asks about the clipboard ("" for the default), otherwise None."""
+    m = _CLIPBOARD.match(text.strip().replace("\u2019", "'"))
+    if not m:
+        return None
+    verb = (m[1] or "").lower()
+    rest = m[2].strip()
+    if rest and rest[0] in ":,":
+        rest = rest[1:].strip()
+    elif rest.strip("?.! "):
+        # "translate my clipboard to Hindi", "summarize my clipboard in 2 lines"
+        if not re.match(r"(?:to|into|in|for|as)\b", rest, re.IGNORECASE):
+            return None
+    else:
+        rest = ""
+    if verb.startswith("summar"):
+        return f"Summarize it {rest}".strip() if rest else "Summarize it briefly."
+    if verb == "translate":
+        return f"Translate it {rest}".strip() if rest else "Translate it to English."
+    return rest
 
 
 def _screen_request(text: str) -> str | None:
@@ -44,10 +79,26 @@ class Planner:
 
     @staticmethod
     def instant_decision(user_input: str) -> PlannerDecision | None:
-        """The decision for an instant command ("volume up", "open firefox"), or None. These
-        need no chat context and no model call (vulcan/cognition/instant.py)."""
+        """The decision for an instant command ("volume up", "open firefox"), a quick answer
+        ("what's 15% of 240", "5 miles in km", "what time is it") or a list command ("add milk
+        to my shopping list"), or None. These need no chat context and no model call
+        (vulcan/cognition/instant.py, quick.py, vulcan/services/lists.py)."""
         arguments = parse_instant(user_input)
         if arguments is None:
+            quick = parse_quick(user_input)
+            if quick is not None:
+                return PlannerDecision(
+                    decision_type=DecisionType.QUICK_ANSWER,
+                    arguments=quick,
+                    reasoning=f"Quick answer ({quick['action']}), worked out without the model.",
+                )
+            list_command = parse_list(user_input)
+            if list_command is not None:
+                return PlannerDecision(
+                    decision_type=DecisionType.LISTS,
+                    arguments=list_command,
+                    reasoning=f"List command ({list_command['action']}).",
+                )
             return None
         return PlannerDecision(
             decision_type=DecisionType.EXECUTE_CAPABILITY,
@@ -184,6 +235,17 @@ class Planner:
                 capability_name="ExecuteCapability",
                 arguments={"capability": "screen.read", "question": screen_question},
                 reasoning="Heuristic mapped user intent directly to screen.read.",
+            )
+
+        # Clipboard: "explain my clipboard[: question]" reads the copied text and the model
+        # explains it. Read-only, so an enabled clipboard skill runs it without a pop-up.
+        clipboard_question = clipboard_request(cleaned)
+        if clipboard_question is not None:
+            return PlannerDecision(
+                decision_type=DecisionType.EXECUTE_CAPABILITY,
+                capability_name="ExecuteCapability",
+                arguments={"capability": "clipboard.read", "question": clipboard_question},
+                reasoning="Heuristic mapped user intent directly to clipboard.read.",
             )
 
         # Reminders, timers and the morning brief: "remind me in 10 minutes to ...", "set a timer

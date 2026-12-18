@@ -282,6 +282,15 @@ def hud_router(
             return r
         return await asyncio.to_thread(get_system, core)
 
+    @router.get("/lists", response_model=None)
+    async def lists(request: Request) -> Any:
+        """Shopping, to-do and other lists (vulcan/services/lists.py), read-only."""
+        if (r := refused(request)) is not None:
+            return r
+        if core.lists is None:
+            return {"lists": {}}
+        return {"lists": await asyncio.to_thread(core.lists.snapshot)}
+
     @router.get("/system_check", response_model=None)
     async def system_check(request: Request) -> Any:
         """The system check (vulcan/services/system_check.py): read-only, a few seconds."""

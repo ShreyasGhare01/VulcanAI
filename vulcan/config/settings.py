@@ -431,6 +431,20 @@ SETTINGS: tuple[Setting, ...] = (
         maximum=65535,
     ),
     Setting(
+        "bridge.phone_host",
+        "system",
+        "Phone access (Tailscale name)",
+        "This computer's Tailscale name, such as sgthinkpadt14.tail1234.ts.net, to open the HUD "
+        "on your phone through `tailscale serve` (see MANUAL.md, Phone access). Vulcan still "
+        "listens on this computer only; your phone signs in with the QR code shown below. Empty "
+        "turns it off.",
+        "text",
+        optional=True,
+        pattern=r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.ts\.net",
+        pattern_help="a Tailscale name ending in .ts.net",
+        max_length=120,
+    ),
+    Setting(
         "logging.level",
         "system",
         "Log detail",
@@ -515,6 +529,10 @@ def coerce(setting: Setting, raw: Any) -> Any:
             if setting.optional:
                 return ""
             raise ValueError("Can't be empty.")
+        if setting.key == "bridge.phone_host":
+            # Pasted from the Tailscale app or the address bar: "https://Name.tail1.ts.net/".
+            text = re.sub(r"^https?://", "", text, flags=re.IGNORECASE).split("/")[0]
+            text = text.split(":")[0].lower().rstrip(".")
         if setting.pattern and not re.fullmatch(setting.pattern, text):
             raise ValueError(f"Must be {setting.pattern_help}.")
         if setting.key in ("model.ollama_url", "web.searxng_url"):

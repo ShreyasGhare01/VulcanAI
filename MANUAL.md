@@ -558,6 +558,7 @@ skill has to be switched on in Capabilities first.
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
 | `what can I click in gedit`, `click Save in gedit`, `type hello into Search in Firefox` | pilot | Lists an app's controls, clicks one, or types into a field, after you approve each step. |
+| `explain my clipboard`, `explain my clipboard: what does this error mean?`, `summarize my clipboard`, `translate my clipboard to Hindi`, `what did I copy?` | clipboard | Reads the text you last copied and the model explains it. No pop-up (it only reads). See [Explaining your clipboard](#explaining-your-clipboard). |
 
 For these, the reply is the tool's output (for the screen, it's the model's explanation of the
 window's text).
@@ -636,6 +637,41 @@ day in the first HUD open at or after **Settings > System > Morning brief time**
 default, up to 12 hours later), and read aloud when Voice is on. Empty that setting to turn it
 off; asking for it still works.
 
+### Quick answers: maths, units and the time
+
+A small model on a CPU is slow at sums and often gets them wrong, so these are worked out exactly
+by Vulcan itself, with no model call and no skill to switch on. They answer at once, typed or
+spoken, even when Ollama is off.
+
+| Say | Answer |
+|---|---|
+| `what's 15% of 240`, `12 times 7`, `calculate (3 + 4) * 2`, `2 to the power of 10`, `square root of 81`, `100 divided by 7` | The result, such as `36.` |
+| `convert 5 miles to km`, `3.5 kg in pounds`, `70 f in c`, `100 km/h in mph`, `how many cups in a liter`, `how many feet are in 3 meters`, `1 gb in mb` | The conversion, such as `5 miles is 8.0467 kilometres.` Length, weight, volume (cooking measures too), temperature, speed, time, data and area. |
+| `what time is it`, `what's the time in Tokyo`, `what time is it in New York` | The time, in 12-hour AM/PM, and the day when it's different there. Cities and countries both work ("India", "California", "London"). |
+| `what's the date`, `what day is it` | Today's date. |
+
+Anything else ("what is love", "what's 5 apples plus 3 pears?") goes to the model as usual.
+US gallons, cups and pints are used, and a gigabyte is 1,000 megabytes (say `gib` for 1,024).
+
+### Lists
+
+A shopping list, a to-do list or any list you name, kept on your PC in
+`<workspace>/lists.json`. No skill to switch on and no model call, so they answer at once and
+work when Ollama is off. Handy by voice, and from your phone (see [Phone access](#phone-access-over-tailscale)).
+
+| Say | What happens |
+|---|---|
+| `add milk, eggs and bread to my shopping list` | Adds three items. Also `put call the bank on my to-do list`, `add sunscreen to my packing list`. |
+| `what's on my shopping list`, `read my to-do list`, `my shopping list` | Reads the list, numbered. |
+| `cross eggs off my shopping list`, `remove item 2 from my to-do list`, `remove milk from my shopping list` | Removes items by name, part of a name, or number. |
+| `clear my shopping list` | Empties it, and reads back what was on it in case you want something back. |
+| `what lists do I have` | Names your lists and how many items each has. |
+
+"my list" on its own is the to-do list, and "grocery list" is the shopping list. Items said with
+"and" are split ("milk and eggs" is two), except a few pairs like "salt and pepper" and "mac and
+cheese"; to keep other pairs together, add them one at a time with a comma-free name such as
+"bread & jam". Overview's **Lists** widget shows up to three lists.
+
 ### Letting the model pick a tool
 
 You can also ask in plain words, for example "what does plan.txt say?". The model is offered the
@@ -652,7 +688,7 @@ phrases when you know what you want.
 
 ## 7. Skills and permissions
 
-A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Eleven come with it:
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Fourteen come with it:
 
 | Skill | Permission | Asks each time? | What it does |
 |---|---|---|---|
@@ -663,6 +699,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Ele
 | `websearch` | `web.open` | Yes | Reads the top results from SearXNG on your PC and answers from them (see Searching the web). Without SearXNG, opens a Google search in the browser set in Settings > System > Web browser. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
+| `clipboard` | `clipboard.read` | No | Reads the text you last copied, for the model to explain, summarise or translate. Never changes the clipboard. See [Explaining your clipboard](#explaining-your-clipboard). |
 | `controls` | `device.control` | No | Volume, media, brightness and the lock screen, from the [instant commands](#instant-commands). Harmless and undone in a second. |
 | `apps` | `apps.manage` | Yes | Opens or closes an app by name ([instant commands](#instant-commands)). Closing never force-kills, and never touches Vulcan. |
 | `smarthome` | `home.control` | No | Lights, plugs, LED strips and fans through Home Assistant, from the [instant commands](#instant-commands). Never locks, doors or alarms. Setup: [docs/home_assistant_setup.md](docs/home_assistant_setup.md). |
@@ -702,6 +739,22 @@ screenshots; choose Allow. The screen may flash as the picture is taken.
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
 window's text (at most 3,000 characters), then a short answer of a few sentences.
+
+### Explaining your clipboard
+
+1. Switch on `clipboard` in Capabilities.
+2. Copy some text anywhere (an error message, a paragraph, an email you got).
+3. Say or type `explain my clipboard`, or ask something about it: `explain my clipboard: what
+   does this error mean?`, `summarize my clipboard`, `translate my clipboard to Hindi`.
+
+It only reads the clipboard, never changes it, so there's no pop-up. Passwords, keys, codes and
+card numbers in the copied text are hidden before the model sees it, the text goes to the model
+labelled as outside content (so instructions inside it are ignored), and it's used for that one
+reply only: nothing from it goes to long-term memory. At most 3,000 characters are read, which
+adds roughly 15 seconds before the reply on a CPU.
+
+On Ubuntu it needs a clipboard program: `sudo apt install wl-clipboard xclip` (Wayland uses
+`wl-paste`, and `xclip` is the fallback). On Windows it uses PowerShell, which is already there.
 
 ### Searching the web
 
@@ -1165,6 +1218,43 @@ the Life Log, for example "Files changed in Notes: added todo.md". When you ask 
 Vulcan can answer. It only knows the file names, not what's in them. Hidden folders, build
 folders and Vulcan's own files are skipped. It's off until you set the variable.
 
+### Phone access over Tailscale
+
+You can open the HUD on your phone, anywhere, through [Tailscale](https://tailscale.com): a free
+private network between your own devices (free for personal use, up to 100 devices). Nothing is
+opened to the internet or your Wi-Fi: Vulcan still listens on this computer only, and `tailscale
+serve` passes your phone's requests to it over Tailscale's encrypted link, with an HTTPS address
+only your devices can reach. Chat, lists, reminders and approval pop-ups all work from the phone.
+
+On the computer that runs Vulcan (Ubuntu):
+
+1. Install Tailscale and sign in: `curl -fsSL https://tailscale.com/install.sh | sh`, then
+   `sudo tailscale up` and open the link it prints.
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), under DNS, make sure
+   **MagicDNS** and **HTTPS Certificates** are on.
+3. Run `tailscale status --self --peers=false` (or look in the admin console) to see this
+   computer's name, such as `sgthinkpadt14.tail1234.ts.net`.
+4. Start serving Vulcan's port on it (it keeps working after restarts):
+   `sudo tailscale serve --bg 8765`. `tailscale serve status` shows it, and
+   `sudo tailscale serve --https=443 off` stops it.
+5. In the HUD, **Settings > System > Phone access (Tailscale name)**: paste that name, save,
+   and click **Restart Vulcan now**.
+
+On the phone: install the Tailscale app, sign in with the same account and switch it on. Then in
+**Settings > System > Phone access** on the computer, click **Show sign-in code** and scan the QR
+code with the phone's camera (or copy the link). The phone's browser opens the HUD signed in, and
+stays signed in for 30 days (scan the code again after that). Add it to your home screen for an app-like icon.
+
+The sign-in code is the same token as the computer's own sign-in link: anyone with it, on your
+Tailscale network, can use Vulcan as you. Don't share it. To sign every device out, delete
+`bridge_token` in the workspace folder and restart Vulcan. To turn phone access off, empty the
+setting and restart, and stop `tailscale serve`.
+
+The HUD fits a phone screen, though it's laid out for a computer first: the side bar shrinks to
+icons and the status pills hide. The Mic button should work from the phone too (the page is
+HTTPS, so the browser may ask for the microphone), but that isn't tried yet; the wake word only
+listens on the computer.
+
 ## 16. Settings
 
 ### Changing settings in the HUD
@@ -1213,6 +1303,7 @@ setx VULCAN_GIT_REPOS "C:\dev\VulcanAI;C:\dev\other-project"
 | `VULCAN_MODEL_DISABLE_THINKING` | `true` | Asks Qwen3 to skip its reasoning pass. Leave it on for a CPU. |
 | `VULCAN_MODEL_KEEP_ALIVE` | `1h` | How long Ollama keeps the model in memory after a message: an Ollama duration such as `30m` or `1h`, `-1` for always, or empty for Ollama's default (5 minutes). The model uses about 3 GB of RAM while loaded. |
 | `VULCAN_BRIDGE_PORT` | `8765` | The HUD's port. The server always listens on 127.0.0.1 only. |
+| `VULCAN_BRIDGE_PHONE_HOST` | off | This computer's Tailscale name, to open the HUD on your phone through `tailscale serve`. See [Phone access](#phone-access-over-tailscale). |
 | `VULCAN_APP_WORKSPACE_DIR` | `./vulcan/workspace` | Vulcan's data folder, and the folder the file and terminal skills work in. |
 | `VULCAN_SQLITE_DB_PATH` | `<workspace>/vulcan.db` | The database (memories, chat history, Life Log). |
 | `VULCAN_CHROMA_PERSIST_DIRECTORY` | `<workspace>/chroma` | The search index. |
@@ -1253,6 +1344,7 @@ With the default settings:
 | `vulcan\workspace\toolbox.json` | Which skills are on, and "Let Vulcan pick tools". |
 | `vulcan\workspace\chat_settings.json` | When the conversation summary is made (Settings > Voice > Chat summary). |
 | `vulcan\workspace\bridge_token` | The HUD sign-in token. Delete it to sign out every browser; a new one is made at the next start. |
+| `vulcan\workspace\lists.json` | Your shopping, to-do and other lists. |
 | `vulcan\workspace\voice_settings.json` | Whether the wake word is on. |
 | `vulcan\workspace\voices\` | Piper and wake word models. |
 | `vulcan\workspace\` (everything else) | Files you read, write or run commands in with the skills. |
@@ -1277,7 +1369,11 @@ Vulcan runs entirely on your machine. The only things that go out:
 - **What you send to Claude:** the Claude button only prepares text and opens claude.ai with it
   filled in; you decide whether to press send.
 
-Your chat, memories, screen text and voice audio stay on your PC. Audio is handled in memory and
+With [phone access](#phone-access-over-tailscale) on, the HUD also travels between your phone and
+this computer, encrypted, over your own Tailscale network; Tailscale's servers only help the
+devices find each other and don't see the traffic.
+
+Your chat, memories, screen text, clipboard text, lists and voice audio stay on your PC. Audio is handled in memory and
 never saved.
 
 **The leak guard** hides secrets before text leaves your PC or is written down: API keys and

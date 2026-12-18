@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "name": "clipboard",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Explains the text you last copied. Say \"explain my clipboard\" (or \"explain my clipboard: <question>\", \"summarize my clipboard\", \"translate my clipboard to Hindi\"). Read-only: it never changes the clipboard, hides passwords and keys before the model sees the text, and nothing leaves your PC.",
+  "required_permissions": [
+    "clipboard.read"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "clipboard.read"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

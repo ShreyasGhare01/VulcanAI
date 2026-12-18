@@ -246,6 +246,19 @@ class BriefConfig:
         self.time: str = "07:30"
 
 
+class WeatherConfig:
+    """Weather from Open-Meteo, free and without a key (vulcan/services/weather.py).
+
+    location: a town ("Pune, India"), or "latitude, longitude" (VULCAN_WEATHER_LOCATION). It is
+    sent to Open-Meteo to find the place and its forecast. "" (the default) turns weather off.
+    units: "celsius" (°C, km/h) or "fahrenheit" (°F, mph) (VULCAN_WEATHER_UNITS).
+    """
+
+    def __init__(self) -> None:
+        self.location: str = ""
+        self.units: str = "celsius"
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -266,6 +279,7 @@ class VulcanConfig:
         self.approvals = ApprovalsConfig()
         self.web = WebConfig()
         self.brief = BriefConfig()
+        self.weather = WeatherConfig()
         # Settings saved from the HUD that were skipped at load, by key, with the reason.
         self.settings_problems: dict[str, str] = {}
 

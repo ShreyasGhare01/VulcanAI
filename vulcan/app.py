@@ -50,6 +50,7 @@ from vulcan.services.chroma import ChromaService, IChromaService
 from vulcan.services.folder_watch import FolderWatcher, parse_folders
 from vulcan.services.inference import IInferenceProvider, OllamaProvider
 from vulcan.services.reminders import BriefSources, ReminderService
+from vulcan.services.weather import WeatherService
 from vulcan.utils.logging import get_logger
 
 
@@ -345,15 +346,19 @@ def build_core(
 
     # Reminders, timers and the morning brief: local, no model call. Its clock thread starts
     # here; what it shows reaches the HUD once the bridge sets its listener.
+    # Weather (Open-Meteo, no key) is off until Settings > System > Weather location is set.
+    weather = WeatherService(lambda: config.weather.location, lambda: config.weather.units)
     reminders = ReminderService(
         config.app.workspace_dir,
         BriefSources(
             workflows=workflows.snapshot,
             life_log=lambda limit: memory_manager.sqlite_repo.get_life_log(limit=limit),
             model_online=inference_provider.is_online,
+            weather=weather.brief,
         ),
         brief_time=lambda: config.brief.time,
         record=life_log.record,
+        weather=weather.answer,
     )
     router.reminders = reminders
     reminders.start()

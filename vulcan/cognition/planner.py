@@ -7,6 +7,7 @@ from vulcan.cognition.models import DecisionType, PlannerDecision
 from vulcan.cognition.pilot_phrases import pilot_request
 from vulcan.services.inference import IInferenceProvider
 from vulcan.services.reminders import parse_command as parse_reminder
+from vulcan.services.weather import parse_request as parse_weather
 
 # Phrases that ask Vulcan to read the screen. A question can follow after ":" (or ",").
 SCREEN_PHRASES = (
@@ -187,7 +188,9 @@ class Planner:
 
         # Reminders, timers and the morning brief: "remind me in 10 minutes to ...", "set a timer
         # for 5 minutes", "list reminders", "morning brief". No model call, so they work offline.
-        reminder = parse_reminder(cleaned)
+        # Weather ("what's the weather", "will it rain tomorrow") goes the same way, answered by
+        # the WeatherService from Open-Meteo without a model call.
+        reminder = parse_weather(cleaned) or parse_reminder(cleaned)
         if reminder is not None:
             return PlannerDecision(
                 decision_type=DecisionType.REMINDERS,

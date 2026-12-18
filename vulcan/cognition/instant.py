@@ -1,7 +1,9 @@
 """Instant commands: fixed phrases for the computer itself ("volume up", "pause", "brightness
-50", "lock the screen", "open firefox") that run without a model call.
+50", "lock the screen", "open firefox") and the smart home ("lights off", "set the LEDs to
+red", "lock the front door") that run without a model call.
 
-parse_instant() only recognises the words; the controls and apps skills do the work, through
+parse_instant() only recognises the words; the controls, apps, smarthome and homesecurity
+skills do the work, through
 the command bus like every other tool, so the permission gate still decides. Anything that
 doesn't match exactly goes to the model as usual, so "play some jazz" or "open up about it"
 is never taken for a command.
@@ -9,6 +11,8 @@ is never taken for a command.
 
 import re
 from typing import Any
+
+from vulcan.services.home_assistant import COLORS
 
 # Said before or after a command, and dropped: "Vulcan, volume up please".
 _LEAD = re.compile(r"^(?:(?:hey|ok|okay)\s+)?(?:vulcan\s+)?(?:please\s+|can you\s+|could you\s+)?")
@@ -69,6 +73,105 @@ _APP_NAME = re.compile(r"^[\w][\w +&'-]*$")
 # "open a new tab", "close my eyes", "open it": not names of apps.
 _NOT_APPS = {"a", "an", "my", "your", "it", "this", "that", "these", "those", "up", "file"}
 
+# --- the smart home (Home Assistant: the smarthome and homesecurity skills) ---
+
+_PERCENT = r"(\d{1,3})\s*(?:%|percent|per cent)"
+_COLOR = "|".join(re.escape(c) for c in sorted(COLORS, key=len, reverse=True))
+_KIND = (
+    r"(?:lights?|lamps?|bulbs?|leds?|(?:led\s+)?strips?|plugs?|outlets?|sockets?"
+    r"|switch(?:es)?|fans?|tv)"
+)
+# "turn off the desk plug", "switch the fan on", "lights off", "toggle the lamp".
+_POWER_FRONT = re.compile(r"^(?:turn|switch|power)\s+(on|off)\s+(.+)$")
+_POWER_BACK = re.compile(r"^(?:turn|switch|power)\s+(.+?)\s+(on|off)$")
+_POWER_BARE = re.compile(rf"^((?:.+\s)?{_KIND})\s+(on|off)$")
+_TOGGLE = re.compile(r"^toggle\s+(.+)$")
+# "set the LEDs to red", "make the desk lamp blue at 50%", "turn the lights warm white".
+_LIGHT_COLOR = re.compile(
+    rf"^(?:set|make|turn|change)\s+(.+?)\s+(?:to\s+|colou?r\s+to\s+)?({_COLOR})"
+    rf"(?:\s+at\s+{_PERCENT})?$"
+)
+# "set the bedroom lights to 30%", "dim the lamp to 20 percent".
+_LIGHT_LEVEL = re.compile(rf"^(?:set|dim|turn)\s+(.+?)\s+(?:brightness\s+)?(?:to|at)\s+{_PERCENT}$")
+# "dim the lights", "brighten the desk lamp" (the screen is the controls skill's, above).
+_LIGHT_STEP = re.compile(r"^(dim|brighten)\s+(.+)$")
+LIGHT_STEP = 20
+_LOCK_DEVICE = re.compile(r"^(lock|unlock)\s+(.+)$")
+_LOCK_WORDS = re.compile(r"\b(?:door|lock|deadbolt|gate|garage)\b")
+_COVER = re.compile(
+    r"^(open|close|raise|lower)\s+(.*\b(?:garage|garage\s+doors?|doors?|blinds?|curtains?"
+    r"|shades?|shutters?|gates?|awnings?))$"
+)
+# Things that are switched on and off but aren't smart home devices: these go to the model.
+_NOT_DEVICES = re.compile(
+    r"\b(?:it|this|that|these|those|everything|screen|display|monitor|computer|pc|laptop"
+    r"|desktop|session|workstation|phone|volume|sound|audio|music|speakers?|mic|microphone"
+    r"|camera|webcam|wi-?fi|bluetooth|notifications?|alarms?|timers?|reminders?|voice"
+    r"|listening|wake word|dark mode|caps lock|vulcan|mode|setting|settings)\b"
+)
+MAX_DEVICE_WORDS = 6
+
+
+def _device(name: str) -> str | None:
+    """The device as said ("the lights in the bedroom" -> "bedroom lights"), or None when it
+    isn't one."""
+    name = re.sub(r"^(?:the|my|all(?:\s+the)?)\s+", "", name.strip())
+    if m := re.fullmatch(r"(.+?)\s+in\s+(?:the\s+|my\s+)?(.+)", name):
+        name = f"{m[2]} {m[1]}"
+    words = name.split()
+    if not words or len(words) > MAX_DEVICE_WORDS or words[0] in _NOT_APPS:
+        return None
+    if _NOT_DEVICES.search(name):
+        return None
+    return name
+
+
+def _home(said: str) -> dict[str, Any] | None:
+    for pattern, swap in ((_POWER_FRONT, False), (_POWER_BACK, True), (_POWER_BARE, True)):
+        if m := pattern.fullmatch(said):
+            action, name = (m[2], m[1]) if swap else (m[1], m[2])
+            device = _device(name)
+            return (
+                {"capability": "home.power", "action": action, "target": device} if device else None
+            )
+    if m := _TOGGLE.fullmatch(said):
+        device = _device(m[1])
+        return (
+            {"capability": "home.power", "action": "toggle", "target": device} if device else None
+        )
+    if m := _LIGHT_COLOR.fullmatch(said):
+        device = _device(m[1])
+        if device is None:
+            return None
+        command: dict[str, Any] = {"capability": "home.light", "target": device, "color": m[2]}
+        if m[3]:
+            command["brightness"] = min(int(m[3]), 100)
+        return command
+    if m := _LIGHT_LEVEL.fullmatch(said):
+        device = _device(m[1])
+        if device is None:
+            return None
+        return {"capability": "home.light", "target": device, "brightness": min(int(m[2]), 100)}
+    if m := _LIGHT_STEP.fullmatch(said):
+        device = _device(m[2])
+        if device is None:
+            return None
+        step = -LIGHT_STEP if m[1] == "dim" else LIGHT_STEP
+        return {"capability": "home.light", "target": device, "step": step}
+    if m := _LOCK_DEVICE.fullmatch(said):
+        device = _device(m[2])
+        if device is None or not _LOCK_WORDS.search(device):
+            return None
+        return {"capability": "home.lock", "action": m[1], "target": device}
+    if m := _COVER.fullmatch(said):
+        device = _device(m[2])
+        if device is None:
+            return None
+        action = "open" if m[1] in ("open", "raise") else "close"
+        return {"capability": "home.cover", "action": action, "target": device}
+    return None
+
+
 # Every capability parse_instant can return. The router skips building the chat context for
 # these: they never reach the model, and that work is most of an instant command's time.
 INSTANT_CAPABILITIES = frozenset(
@@ -79,6 +182,10 @@ INSTANT_CAPABILITIES = frozenset(
         "controls.lock",
         "apps.open",
         "apps.close",
+        "home.power",
+        "home.light",
+        "home.lock",
+        "home.cover",
     }
 )
 
@@ -137,6 +244,10 @@ def parse_instant(text: str) -> dict[str, Any] | None:
 
     if _LOCK.fullmatch(said):
         return {"capability": "controls.lock"}
+
+    # Before "open"/"close" an app: "close the garage door" is a door, not an app.
+    if (home := _home(said)) is not None:
+        return home
 
     for pattern, capability in ((_OPEN, "apps.open"), (_CLOSE, "apps.close")):
         if m := pattern.fullmatch(said):

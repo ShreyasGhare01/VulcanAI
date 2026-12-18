@@ -497,6 +497,11 @@ Allow Vulcan to learn from experience. Establish continuous optimization loops w
   brief time. Repeating reminders ("every weekday at 8", "every monday and thursday"), not
   every few hours. Weather from Open-Meteo (free, no key) for "what's the weather" and in the
   brief, off until Settings > System > Weather location is set.
+- **Smart home through Home Assistant:** "lights off", "set the LEDs to red", "bedroom lights
+  off" switch lights, plugs, LED strips and fans with no model call and no pop-up (`smarthome`);
+  "lock the front door", "close the garage door" ask every time (`homesecurity`). Vulcan talks
+  only to your own Home Assistant (`docs/home_assistant_setup.md`), never to a brand's cloud
+  itself. Alarm panels are left out. Not yet tried against a real Home Assistant.
 - **Tray icon:** with `pip install -e .[tray]` (pystray), background Vulcan shows a red ring in
   the notification area: a click opens the HUD, and its menu has "Quit Vulcan".
 

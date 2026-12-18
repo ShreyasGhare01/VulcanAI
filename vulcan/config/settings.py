@@ -410,6 +410,18 @@ SETTINGS: tuple[Setting, ...] = (
         choices=WEATHER_UNITS,
     ),
     Setting(
+        "home.url",
+        "system",
+        "Home Assistant address",
+        "Where your Home Assistant runs, for the smarthome and homesecurity skills, such as "
+        "http://localhost:8123 (on this computer) or http://homeassistant.local:8123. Its "
+        "access token is set in the Home Assistant box below. Empty turns it off.",
+        "text",
+        live=True,
+        optional=True,
+        max_length=120,
+    ),
+    Setting(
         "bridge.port",
         "system",
         "HUD port",
@@ -512,6 +524,8 @@ def coerce(setting: Setting, raw: Any) -> Any:
                 raise ValueError(
                     f"Must be http://127.0.0.1:<port> or localhost: {what} on this computer."
                 )
+        if setting.key == "home.url" and text:
+            return _home_url(text)
         return text
     if kind == "file":
         path = _path(setting, raw)
@@ -540,6 +554,22 @@ def coerce(setting: Setting, raw: Any) -> Any:
             raise ValueError("At most 50 folders.")
         return os.pathsep.join(folders)
     raise ValueError(f"Unknown kind {kind}")  # pragma: no cover
+
+
+def _home_url(text: str) -> str:
+    """Home Assistant's address: http(s), a host and maybe a port, nothing else. Plain http
+    is normal for it on a home network; the token is only ever sent here."""
+    text = text.rstrip("/")
+    try:
+        parts = urlsplit(text)
+        parts.port  # noqa: B018 (raises ValueError for a bad port)
+    except ValueError:
+        raise ValueError("That isn't a web address.") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("Must start with http:// or https://, such as http://localhost:8123.")
+    if parts.username or parts.password or parts.path or parts.query or parts.fragment:
+        raise ValueError("Just the address and port, such as http://homeassistant.local:8123.")
+    return text
 
 
 # --- the two vaults ---

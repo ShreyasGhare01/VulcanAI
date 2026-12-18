@@ -259,6 +259,18 @@ class WeatherConfig:
         self.units: str = "celsius"
 
 
+class HomeConfig:
+    """Home Assistant, for the smarthome and homesecurity skills (vulcan/services/home_assistant.py).
+
+    url: its address, such as http://localhost:8123 or http://homeassistant.local:8123
+    (VULCAN_HOME_URL, HUD Settings > System). "" = not set up. The access token is not a
+    setting: it is kept in <workspace>/home_assistant_token or VULCAN_HOME_TOKEN.
+    """
+
+    def __init__(self) -> None:
+        self.url: str = ""
+
+
 class VulcanConfig:
     """Main layered configuration container for Vulcan AI OS."""
 
@@ -280,6 +292,7 @@ class VulcanConfig:
         self.web = WebConfig()
         self.brief = BriefConfig()
         self.weather = WeatherConfig()
+        self.home = HomeConfig()
         # Settings saved from the HUD that were skipped at load, by key, with the reason.
         self.settings_problems: dict[str, str] = {}
 

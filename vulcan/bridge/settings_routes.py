@@ -30,6 +30,7 @@ from vulcan.config.settings import (
     validate,
     write_saved,
 )
+from vulcan.services import home_assistant
 from vulcan.utils.logging import get_logger
 
 logger = get_logger("settings")
@@ -129,6 +130,59 @@ def save_changes(core: Core, changes: dict[str, Any], dry_run: bool) -> dict[str
         metadata={"keys": sorted(changes)},
     )
     return {}
+
+
+# --- Home Assistant (vulcan/services/home_assistant.py) ---
+# The token never comes back out: GET only says whether one is set and where from.
+
+
+def home_state(core: Core) -> dict[str, Any]:
+    _token, source = home_assistant.load_token(core.config.app.workspace_dir)
+    return {"url": core.config.home.url, "token_set": bool(source), "token_source": source}
+
+
+def set_home_token(core: Core, token: str | None) -> dict[str, Any]:
+    home_assistant.save_token(core.config.app.workspace_dir, token)
+    what = "Saved" if token is not None else "Removed"
+    logger.info(f"{what} the Home Assistant token from the HUD")
+    core.life_log.record(
+        "settings",
+        f"{what} the Home Assistant token",
+        "ok",
+        f"You {what.lower()} the Home Assistant access token in the HUD.",
+    )
+    return home_state(core)
+
+
+def test_home(core: Core) -> dict[str, Any]:
+    """Connects and lists what Vulcan can switch (read only, nothing is changed)."""
+    try:
+        home = home_assistant.connect(core.config)
+    except home_assistant.HomeAssistantError as e:
+        return {"ok": False, "error": str(e)}
+    try:
+        info = home.info()
+        entities = home.entities()
+        areas = home.areas()
+    except home_assistant.HomeAssistantError as e:
+        return {"ok": False, "error": str(e)}
+    finally:
+        home.close()
+    return {
+        "ok": True,
+        **info,
+        "areas": [a.name for a in areas],
+        "devices": [
+            {
+                "name": e.name,
+                "entity_id": e.entity_id,
+                "domain": e.domain,
+                "state": e.state,
+                "secure": e.domain in home_assistant.SECURE_DOMAINS,
+            }
+            for e in sorted(entities, key=lambda e: (e.domain, e.name.lower()))
+        ][:300],
+    }
 
 
 # --- start with Windows (vulcan/startup.py) ---
@@ -245,6 +299,35 @@ def settings_router(
         if not (await asyncio.to_thread(startup_state))["supported"]:
             return JSONResponse({"error": "Only on Windows."}, status_code=409)
         return await asyncio.to_thread(set_startup, core, enabled)
+
+    @router.get("/home", response_model=None)
+    async def get_home(request: Request) -> Any:
+        if (r := refused(request)) is not None:
+            return r
+        return home_state(core)
+
+    @router.post("/home/token", response_model=None)
+    async def post_home_token(request: Request) -> Any:
+        if (r := refused(request, change=True)) is not None:
+            return r
+        data = await body(request)
+        if data is None or "token" not in data:
+            return JSONResponse({"error": "Send {'token': text or null}."}, status_code=400)
+        token = data["token"]
+        if token is not None:
+            if not isinstance(token, str):
+                return JSONResponse({"error": "The token must be text."}, status_code=400)
+            try:
+                token = home_assistant.check_token(token)
+            except ValueError as e:
+                return JSONResponse({"errors": {"token": str(e)}}, status_code=422)
+        return await asyncio.to_thread(set_home_token, core, token)
+
+    @router.post("/home/test", response_model=None)
+    async def post_home_test(request: Request) -> Any:
+        if (r := refused(request, change=True)) is not None:
+            return r
+        return await asyncio.to_thread(test_home, core)
 
     @router.post("/restart", response_model=None)
     async def post_restart(request: Request) -> Any:

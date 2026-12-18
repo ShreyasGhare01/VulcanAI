@@ -199,7 +199,7 @@ const GROUPS = {
   wake: ["Wake word", "How Vulcan hears its name."],
   safety: ["Safety", "Approvals stay on for every consequential action; only how long a pop-up waits can change."],
   folders: ["Folders", "Folders Vulcan may look at. It only lists files here; it never opens or changes them."],
-  system: ["System", "Where and how Vulcan runs, and how web searches are done."],
+  system: ["System", "Where and how Vulcan runs, how web searches are done, and your Home Assistant."],
 };
 
 let settings = null; // GET /hud/settings
@@ -399,9 +399,96 @@ function drawStartup(state) {
   box.append(setting("Start in the background at sign-in", "Puts Vulcan.cmd in your Startup folder (the same as python -m vulcan.startup install). Off removes it again. The tray icon opens the HUD.", onOff));
 }
 
+// --- Home Assistant (GET /hud/home, POST /hud/home/token, POST /hud/home/test) ---
+// The token is pasted here and saved in its own file; the backend never sends it back.
+
+let homeTest = null; // the last connection test's result
+
+function drawHome(state) {
+  const box = $("set-home");
+  box.replaceChildren(
+    el("h2", "", "Home Assistant"),
+    el("p", "muted small", "Lights, plugs and LED strips through your own Home Assistant (the smarthome skill runs without asking; homesecurity asks before every lock or door). Set its address above, paste a long-lived access token here (Home Assistant: your profile, Security tab), then switch the skills on in Capabilities. See docs/home_assistant_setup.md."),
+  );
+  if (!state) {
+    box.append(el("p", "muted", "Couldn't load the Home Assistant settings."));
+    return;
+  }
+  const input = el("input");
+  input.type = "password";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.id = "set-home-token";
+  input.placeholder = state.token_set ? "Saved (paste a new one to replace it)" : "Paste the token";
+  input.setAttribute("aria-label", "Home Assistant access token");
+  const errorLine = el("div", "field-error");
+  errorLine.hidden = true;
+  const saveToken = async (token) => {
+    const res = await apiSend("/hud/home/token", { token });
+    if (!res.ok) {
+      errorLine.textContent = (res.data && ((res.data.errors && res.data.errors.token) || res.data.error)) || `Not saved (HTTP ${res.status}).`;
+      errorLine.hidden = false;
+      return;
+    }
+    homeTest = null;
+    toast(token === null ? "Home Assistant token removed." : "Home Assistant token saved.", "ok");
+    drawHome(res.data);
+  };
+  const actions = el("div", "setting-actions");
+  actions.append(button("Save", { className: "small", onClick: () => saveToken(input.value) }));
+  if (state.token_source === "file") actions.append(button("Remove", { className: "ghost small", onClick: () => saveToken(null) }));
+  const side = el("div", "setting-control");
+  side.append(input, actions, errorLine);
+  const text = el("div");
+  const where = state.token_source === "env" ? "Set by VULCAN_HOME_TOKEN (that wins over one saved here)." : state.token_set ? "Saved on this computer, readable only by you." : "Not set.";
+  text.append(el("label", "", "Access token"), el("div", "muted", `Sent only to the address above. ${where}`));
+  text.firstChild.htmlFor = input.id;
+  const row = el("div", "setting setting-edit");
+  row.dataset.key = "home.token";
+  row.append(text, side);
+  box.append(row);
+
+  const testRow = el("div", "setting");
+  const result = el("div", "muted small");
+  if (homeTest && !homeTest.ok) result.replaceChildren(el("span", "field-error", homeTest.error));
+  if (homeTest && homeTest.ok) {
+    const plain = homeTest.devices.filter((d) => !d.secure).length;
+    const secure = homeTest.devices.length - plain;
+    result.textContent = `Connected to ${homeTest.name} (Home Assistant ${homeTest.version}): ${plain} lights, plugs and fans${secure ? `, ${secure} locks or doors` : ""}${homeTest.areas.length ? `, areas ${homeTest.areas.join(", ")}` : ""}.`;
+  }
+  const testBtn = button("Test connection", {
+    className: "small",
+    disabled: !state.url || !state.token_set,
+    onClick: async () => {
+      testBtn.disabled = true;
+      const res = await apiSend("/hud/home/test", {});
+      homeTest = res.ok ? res.data : { ok: false, error: `Couldn't test (HTTP ${res.status}).` };
+      drawHome(state);
+    },
+  });
+  const t = el("div");
+  t.append(el("div", "", "Test"), el("div", "muted", "Connects and counts the devices Vulcan can reach. Nothing is switched."), result);
+  testRow.append(t, testBtn);
+  box.append(testRow);
+  if (homeTest && homeTest.ok && homeTest.devices.length) {
+    const list = el("dl", "kv");
+    fillKv(list, homeTest.devices.slice(0, 60).map((d) => [d.name, `${d.entity_id} (${d.state})${d.secure ? ", asks first" : ""}`]));
+    box.append(list);
+  }
+}
+
+async function loadHome() {
+  try {
+    drawHome(await api("/hud/home"));
+  } catch {
+    drawHome(null);
+  }
+}
+
 function drawSettings() {
   for (const g of Object.keys(GROUPS)) drawGroup(g);
   drawRestart();
+  loadHome(); // the Test button needs the address, which may just have been saved
   let list = $("set-models");
   if (!list) {
     list = el("datalist");

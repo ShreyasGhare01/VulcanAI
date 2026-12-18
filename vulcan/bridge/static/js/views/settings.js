@@ -199,7 +199,7 @@ const GROUPS = {
   wake: ["Wake word", "How Vulcan hears its name."],
   safety: ["Safety", "Approvals stay on for every consequential action; only how long a pop-up waits can change."],
   folders: ["Folders", "Folders Vulcan may look at. It only lists files here; it never opens or changes them."],
-  system: ["System", "Where and how Vulcan runs, and which browser web searches open in."],
+  system: ["System", "Where and how Vulcan runs, and how web searches are done."],
 };
 
 let settings = null; // GET /hud/settings

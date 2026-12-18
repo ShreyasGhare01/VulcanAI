@@ -59,7 +59,7 @@ A few things to expect:
 | [Python](https://www.python.org/downloads/) 3.12 or newer | Tested with 3.14. On Windows, the `py` launcher that comes with Python is the easiest way to run it. |
 | [Ollama](https://ollama.com/download) | Runs the language model. |
 | [Git](https://git-scm.com/download/win) | To clone the repository. The `git` skill also uses it. |
-| A Chromium-based browser (Chrome or Edge) | For the HUD. The `websearch` skill opens your default browser, or the one picked in Settings > System > Web browser. |
+| A Chromium-based browser (Chrome or Edge) | For the HUD. Without SearXNG, the `websearch` skill opens your default browser, or the one picked in Settings > System > Web browser. |
 | Optional: a microphone and headphones | For voice. Headphones stop Vulcan from hearing itself. |
 
 ## 3. Install from a fresh clone
@@ -553,7 +553,7 @@ skill has to be switched on in Capabilities first.
 | `append to file notes/todo.md: call the bank` | filewriter | Adds a line at the end, after you approve. |
 | `git status`, `git log`, `git branches` (plus a repo's folder name if you listed several) | git | Shows the repository's state. |
 | `run command: dir` | terminal | Runs the command in the workspace folder, after you approve. |
-| `search the web for cast iron kilns` | websearch | Opens a Google search in your web browser, after you approve. |
+| `search the web for cast iron kilns` | websearch | After you approve: reads the top results from SearXNG on your PC and answers with the links, or opens a Google search in your browser when SearXNG isn't running. |
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
 | `what can I click in gedit`, `click Save in gedit`, `type hello into Search in Firefox` | pilot | Lists an app's controls, clicks one, or types into a field, after you approve each step. |
@@ -643,7 +643,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Ele
 | `git` | `git.read` | No | `status`, `log` (last 15 commits) and `branches` of repositories you list in `VULCAN_GIT_REPOS`. |
 | `filewriter` | `filesystem.write` | Yes | Creates or appends to text files in the workspace folder. Never overwrites or deletes. Up to 20,000 characters. |
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
-| `websearch` | `web.open` | Yes | Opens a Google search in the browser set in Settings > System > Web browser (your default browser unless you pick one). Vulcan doesn't read the results. |
+| `websearch` | `web.open` | Yes | Reads the top results from SearXNG on your PC and answers from them (see Searching the web). Without SearXNG, opens a Google search in the browser set in Settings > System > Web browser. |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `controls` | `device.control` | No | Volume, media, brightness and the lock screen, from the [instant commands](#instant-commands). Harmless and undone in a second. |
@@ -682,6 +682,32 @@ screenshots; choose Allow. The screen may flash as the picture is taken.
 The screenshot is never saved, and nothing from the screen goes into long-term memory. Expect
 about 45 seconds in all: the 3-second countdown, up to 20 seconds while the model reads the
 window's text (at most 3,000 characters), then a short answer of a few sentences.
+
+### Searching the web
+
+1. Set up SearXNG once (below), and switch on `websearch` in Capabilities.
+2. Say `search the web for <words>` and click **Approve**.
+3. Vulcan asks SearXNG for the top results and answers from their titles and short snippets in
+   a few sentences, with the links under the answer.
+
+SearXNG is a free search engine that runs on your PC: it asks Google, DuckDuckGo, Brave and
+others for you, with no account or API key. On the ThinkPad (Ubuntu), with Docker:
+
+```bash
+sudo apt install docker.io
+sudo usermod -aG docker "$USER"   # then log out and back in
+bash scripts/searxng_setup.sh     # stop / remove: bash scripts/searxng_setup.sh stop|remove
+```
+
+It starts again with the computer and only listens on `127.0.0.1:8888`. Its settings are in
+`~/.vulcan/searxng/settings.yml`. The address is Settings > System > **SearXNG address**;
+empty turns it off. When SearXNG isn't running (or finds nothing within 6 seconds), the search
+opens in your browser as before, and the reply says why.
+
+Vulcan reads only the snippets, not whole pages, to keep the answer quick on a CPU: at most 4
+results of about 220 characters each, labelled as outside text, and an answer of a few
+sentences. The answer and the results aren't kept in long-term memory. When the model picks
+the search itself, there's no call left to answer from it, so you get the list of results.
 
 ### Operating apps
 
@@ -1226,8 +1252,8 @@ Vulcan runs entirely on your machine. The only things that go out:
 
 - **One-time downloads:** the language model (through Ollama), the search index's text model,
   and the voice models (from Hugging Face and GitHub).
-- **Web searches you approve:** the `websearch` skill opens Google with your search words in the
-  address. Don't search for anything private.
+- **Web searches you approve:** your search words go to the search engines SearXNG asks (or to
+  Google in your browser when SearXNG isn't running). Don't search for anything private.
 - **What you send to Claude:** the Claude button only prepares text and opens claude.ai with it
   filled in; you decide whether to press send.
 

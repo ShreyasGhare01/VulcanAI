@@ -24,3 +24,10 @@ def no_scheduled_brief(monkeypatch: pytest.MonkeyPatch) -> None:
     """The morning brief isn't pushed into the tests' HUD connections by the clock. Tests of
     the brief set the time themselves."""
     monkeypatch.setenv("VULCAN_BRIEF_TIME", "")
+
+
+@pytest.fixture(autouse=True)
+def no_searxng(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A SearXNG running on this machine never answers the tests' web searches: they open the
+    (fake) browser. Tests of SearXNG point the setting at their own server."""
+    monkeypatch.setenv("VULCAN_WEB_SEARXNG_URL", "")

@@ -179,8 +179,9 @@ and at shutdown); four first-party skills, triggered by fixed phrases: `filesyst
 …"), `filewriter` ("write file …: …", "append to file …: …", workspace only, asks each time),
 `git` (read-only "git status/log/branches" for repositories listed in `VULCAN_GIT_REPOS`) and
 `terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit) and `websearch`
-("search the web for …" opens a Google search in the chosen web browser, asks each time; no search API, so
-Vulcan doesn't read the results), and `screen` ("read my screen[: question]" or the HUD's
+("search the web for …", asks each time: with a local SearXNG the model answers from the top
+results' snippets in that message's one call, with the links below; otherwise it opens a Google
+search in the chosen web browser), and `screen` ("read my screen[: question]" or the HUD's
 Screen button: after you approve, captures the window in front a few seconds later, reads its
 text with Windows' built-in OCR (Tesseract on Linux, where Wayland reads the whole screen), and the model explains it in that message's single call; never
 offered to the model, never in the background, logged in the Life Log, and nothing from the

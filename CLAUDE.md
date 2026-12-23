@@ -67,8 +67,10 @@ Run the tests and ruff before saying a change is done.
 
 ## Vault
 
-Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, backlog, session logs):
-`C:\Users\Shreyas Ghare\Vault\10 Projects\VulcanAI`. Its own `CLAUDE.md` has the folder rules.
+Shreyas's Obsidian vault holds VulcanAI's working memory (state, decisions, backlog, session logs). Its own `CLAUDE.md` has the folder rules. Use the path for the computer you are on:
+
+- ThinkPad (Ubuntu, `sgThinkPadT14`): `/home/shreyas-ghare/MyVaults/Vault/10 Projects/VulcanAI`
+- MiniCube (Windows, `SG-MiniCube`): `C:\Users\Shreyas Ghare\Vault\10 Projects\VulcanAI`
 
 - **Start of a session:** read every file in `Memory/` (`context.md`, `decisions.md`, `preferences.md`, and the README) and `Tasks.md`.
 - **End of a session:** write a log in `Logs/` named `YYYY-MM-DD <topic>.md` (append if it exists), and update `Tasks.md` (tick what's done, add new tasks, never delete).

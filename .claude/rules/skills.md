@@ -34,6 +34,7 @@ paths:
 - `screen`: OCR of the window in front, on request only. Windows OCR, or Tesseract and the Wayland portal on Linux.
 - `pilot`: AT-SPI over jeepney / UI Automation. Controls' own actions only, never synthesized input; never password fields.
 - `smarthome`, `homesecurity`: Home Assistant's REST API (`services/home_assistant.py`). Address in `home.url`; token in `<workspace>/home_assistant_token` or `VULCAN_HOME_TOKEN`, never returned by the HUD.
+- `claude`: `claude -p` on the user's own plan, only from his own words ("ask claude: …"); the model and plans are never offered it. Keep what stops billing and leaks: `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` removed, the `claude auth status` check, no tools, `--restricted` and `CLAUDE_CODE_DISABLE_ATTACHMENTS` (without them an "@/path" in the text attaches that file), never `--bare`. Vulcan never handles the sign-in.
 - `vaultwriter`: append-only, approval for each write, checked by reading back. The only writer to the user's vault.
 
 ## Workflows and agents

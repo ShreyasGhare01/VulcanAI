@@ -1,0 +1,16 @@
+{
+  "manifest_version": 1,
+  "name": "claude",
+  "version": "0.1.0",
+  "author": "Vulcan Core",
+  "description": "Asks Claude, through Claude Code signed in on this computer with your own Claude plan, after you approve the exact text. Say \"ask claude: <question>\", or \"ask claude about this chat: <question>\" to include the chat. Uses your plan's limits.",
+  "required_permissions": [
+    "claude.ask"
+  ],
+  "dependencies": [],
+  "exposed_capabilities": [
+    "claude.ask"
+  ],
+  "minimum_vulcan_version": "0.1.0",
+  "entry_point": "skill:create_skill"
+}

@@ -287,14 +287,17 @@ bus.on("msg:conversation_started", () => {
 });
 
 // ---------- send to Claude ----------
-// Vulcan can't call Claude on the user's plan, so it prepares the prompt and the user pastes it
-// into claude.ai themselves. Nothing leaves this machine until they do.
+// Vulcan prepares the prompt, and the user sends it in claude.ai themselves or, with the claude
+// skill on, has Vulcan ask Claude and show the answer here (after the approval pop-up). Nothing
+// leaves this machine until they do one of those.
 
 export const CLAUDE_URL = "https://claude.ai/new";
 // claude.ai fills its message box from ?q= (it cuts the text at about 14,000 characters), so
 // longer prompts are only copied.
 const PREFILL_MAX = 12000;
 const PICK_UP = "Please pick up this conversation and help me with my last question.";
+
+const handoffs = new Map(); // id -> the question
 
 function requestHandoff() {
   const typed = ui.input.value.trim();
@@ -304,7 +307,9 @@ function requestHandoff() {
     ui.input.focus();
     return;
   }
-  send({ type: "claude_handoff", id: newId("h"), text, include_chat: true });
+  const id = newId("h");
+  handoffs.set(id, text);
+  send({ type: "claude_handoff", id, text, include_chat: true });
   if (typed) {
     ui.input.value = "";
     autoGrow();
@@ -320,7 +325,7 @@ bus.on("msg:claude_handoff", (m) => {
   const added = parts.length ? `adds ${parts.join(", ")}` : "no extra context found";
   // The leak guard hid keys, codes or card numbers before this left Vulcan.
   const hidden = m.hidden ? ` - ${m.hidden}` : "";
-  setMeta(line, `${added}${hidden} - nothing is sent until you send it in Claude`);
+  setMeta(line, `${added}${hidden} - nothing is sent yet`);
   const prefill = m.prompt.length <= PREFILL_MAX;
   const b = button("Send to Claude", {
     className: "handoff primary",
@@ -339,6 +344,17 @@ bus.on("msg:claude_handoff", (m) => {
     },
   });
   line.append(b);
+  const question = handoffs.get(m.id);
+  handoffs.delete(m.id);
+  if (question && store.skills.some((s) => s.name === "claude" && s.enabled)) {
+    line.append(
+      button("Ask Claude here", {
+        className: "handoff",
+        title: "Vulcan asks Claude on your plan and shows the answer here, after you approve the text",
+        onClick: () => sendMessage(`ask claude about this chat: ${question}`),
+      }),
+    );
+  }
 });
 
 ui.claude.addEventListener("click", requestHandoff);

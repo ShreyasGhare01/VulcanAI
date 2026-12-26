@@ -44,6 +44,10 @@ class ITool(ABC):
         """Synchronously execute the tool logic."""
         pass
 
+    def stop(self) -> None:  # noqa: B027
+        """Ends work in progress early (the stop key, shutdown), from another thread. Only
+        needed by a tool that can run long; the default does nothing."""
+
 
 class ISkill(ABC):
     """Abstract interface for high-level grouped capabilities/tools."""

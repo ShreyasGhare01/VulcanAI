@@ -317,10 +317,12 @@ class StopSwitch:
 
 def stop_everything(core: Core, switch: StopSwitch) -> dict[str, Any]:
     """The stop key: ends the reply being made, denies every action waiting for approval and
-    pauses running workflows (a step already running finishes; resume them in Workflows).
+    pauses running workflows (a step already running finishes; resume them in Workflows). A
+    question on its way to Claude is cut off.
     The HUDs stop speaking when they get the "stopped" message. Runs no tool, calls no model,
     and is safe to press any number of times."""
     switch.press()
+    core.stop_tools()
     return {
         "reply_stopped": core.inference_provider.stop_reply(),
         "approvals_denied": core.approvals.deny_all("stopped"),
@@ -400,6 +402,8 @@ def create_app(
         return True
 
     core.approvals.set_listener(deliver)
+    # "ask claude about this chat" sends what the Claude button prepares.
+    core.router.claude_prompt = lambda text: build_claude_handoff(core, text, True)["prompt"]
     # A tool starting and finishing (in chat or a workflow) drives the HUD core's tool state.
     events = core.container.resolve(IEventBus)
 

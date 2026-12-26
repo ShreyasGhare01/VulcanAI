@@ -75,6 +75,13 @@ export function answer(requestId, approved) {
   return send({ type: "approval_response", id: newId("a-"), request_id: requestId, approved });
 }
 
+// What the user is asked to approve. Text going to Claude is shown as it will read, not as JSON.
+export function argumentsText(request) {
+  const args = request.arguments || {};
+  if (request.capability === "claude.ask") return `Sent to Claude, on your plan:\n\n${args.prompt}`;
+  return Object.keys(args).length ? JSON.stringify(args, null, 2) : "(no arguments)";
+}
+
 export function secondsLeft(request) {
   return Math.max(0, Math.ceil(request.expires_at - Date.now() / 1000));
 }
@@ -90,8 +97,7 @@ export function showDialog() {
   ui.cap.textContent = request.capability;
   ui.why.hidden = request.chosen_by_model !== true;
   ui.perms.replaceChildren(...request.permissions.map((p) => el("li", "perm consequential", p)));
-  const args = request.arguments || {};
-  ui.args.textContent = Object.keys(args).length ? JSON.stringify(args, null, 2) : "(no arguments)";
+  ui.args.textContent = argumentsText(request);
   ui.queue.textContent = store.approvals.length > 1 ? `(1 of ${store.approvals.length})` : "";
   const countdown = () => {
     ui.timer.textContent = `Denied automatically in ${secondsLeft(request)}s`;

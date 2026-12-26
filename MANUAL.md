@@ -46,8 +46,9 @@ A few things to expect:
   minute. Every message costs exactly one model call.
 - It is careful by default. Every tool starts switched off, and anything that writes, runs a
   command, opens a web page or reads your screen asks you first, every time.
-- For hard questions it doesn't call a bigger model. The **Claude** button hands your question
-  and the recent chat to claude.ai on your own plan, and you press send there yourself.
+- For hard questions, the **Claude** button hands your question and the recent chat to claude.ai
+  on your own plan, and you press send there yourself. If you switch on the `claude` skill, Vulcan
+  can also ask Claude for you, after you approve each question.
 
 ## 2. What you need
 
@@ -555,6 +556,7 @@ skill has to be switched on in Capabilities first.
 | `git status`, `git log`, `git branches` (plus a repo's folder name if you listed several) | git | Shows the repository's state. |
 | `run command: dir` | terminal | Runs the command in the workspace folder, after you approve. |
 | `search the web for cast iron kilns` | websearch | After you approve: reads the top results from SearXNG on your PC and answers with the links, or opens a Google search in your browser when SearXNG isn't running. |
+| `ask claude: why is steel hard?`, `ask claude about this chat: what next?` | claude | Asks Claude on your own plan, after you approve the exact text. See [Asking Claude](#10-asking-claude). |
 | `add to note Inbox.md: call the smith` | vaultwriter | Adds the text to a note in your vault, after you approve. |
 | `read my screen` or `read my screen: what does this error mean?` | screen | Reads the window in front of you and explains it, after you approve. |
 | `what can I click in gedit`, `click Save in gedit`, `type hello into Search in Firefox` | pilot | Lists an app's controls, clicks one, or types into a field, after you approve each step. |
@@ -688,7 +690,7 @@ phrases when you know what you want.
 
 ## 7. Skills and permissions
 
-A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Fourteen come with it:
+A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Fifteen come with it:
 
 | Skill | Permission | Asks each time? | What it does |
 |---|---|---|---|
@@ -697,6 +699,7 @@ A **skill** is a small package in `vulcan/skills/` that gives Vulcan a tool. Fou
 | `filewriter` | `filesystem.write` | Yes | Creates or appends to text files in the workspace folder. Never overwrites or deletes. Up to 20,000 characters. |
 | `terminal` | `shell.exec` | Yes | Runs one command in the workspace folder (cmd.exe), stopped after 60 seconds. |
 | `websearch` | `web.open` | Yes | Reads the top results from SearXNG on your PC and answers from them (see Searching the web). Without SearXNG, opens a Google search in the browser set in Settings > System > Web browser. |
+| `claude` | `claude.ask` | Yes | Asks Claude through Claude Code on your own plan and shows the answer. Text only: Claude gets no tools and no files. See [Asking Claude](#10-asking-claude). |
 | `vaultwriter` | `vault.write` | Yes | Appends to, or creates, a note in your Obsidian vault. Never changes or deletes existing text, and reads each write back to check it. |
 | `screen` | `screen.capture` | Yes | Reads the text of the window in front of you (Windows' built-in OCR, or Tesseract on Linux; the whole screen on Wayland), and explains it. |
 | `clipboard` | `clipboard.read` | No | Reads the text you last copied, for the model to explain, summarise or translate. Never changes the clipboard. See [Explaining your clipboard](#explaining-your-clipboard). |
@@ -875,8 +878,11 @@ workspace or search index sits inside the vault you name.
 
 ## 10. Asking Claude
 
-For questions too hard for the local model, Vulcan can prepare a prompt for Claude. It never
-calls Claude itself.
+For questions too hard for the local model, there are two ways: send the prompt yourself in
+claude.ai, or let Vulcan ask Claude and show the answer in the chat. The second is off until you
+switch it on.
+
+### Send it yourself
 
 1. Type the question and click **Claude**. To hand over the chat as it is, leave the box empty:
    the question becomes "Please pick up this conversation and help me with my last question."
@@ -894,6 +900,32 @@ on your clipboard.
 
 Nothing leaves your PC until you press send in Claude. Preparing the prompt makes no model call
 and isn't saved to the chat history.
+
+### Let Vulcan ask
+
+Set it up once:
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup) on this computer.
+2. Run `claude` in a terminal and sign in with your Claude plan (not an API account). Vulcan never
+   sees that sign-in.
+3. Switch on `claude` in Capabilities.
+
+Then say `ask claude: <question>` to send just the question, or `ask claude about this chat:
+<question>` to add what the Claude button adds. The button's `FOR CLAUDE` block also gets an
+**Ask Claude here** button. Every time, a pop-up shows the text that will be sent, with secrets
+hidden, and nothing goes out unless you click **Approve** within the time shown. The answer comes
+all at once, can take a minute or more, and other messages wait for it. **Stop** (or Ctrl+Alt+S)
+cuts it off; after 5 minutes Vulcan gives up.
+
+- **Cost:** each question uses your plan's normal limits. Vulcan removes API keys from the call
+  and sends nothing unless Claude Code reports a Claude plan. When the limit is reached, Vulcan
+  says so and you can use the first way. If you have turned on paid usage beyond the limit in
+  your Claude account, Claude's own rules for that apply, and Vulcan can't see it.
+- **What Claude gets:** the text in the pop-up, Vulcan's fixed instructions, and what Claude Code
+  adds itself (the date, your system version, the name of an empty temporary folder). It gets no
+  tools, and "@file" mentions in the text attach nothing.
+- **Afterwards:** the chat keeps the whole answer. Vulcan's own model sees only its first 600
+  characters, so later replies stay quick, and nothing from it goes into long-term memory.
 
 ## 11. Voice
 
@@ -1126,7 +1158,7 @@ run code an agent wrote.
    - `LGTM` (or nothing) if Claude found nothing to change;
    - otherwise the fixed files, which are written and checked again.
 
-   Then click **USE ANSWER**. Vulcan never calls Claude itself.
+   Then click **USE ANSWER**. Vulcan doesn't ask Claude by itself in this step.
 7. **Commit** on the sandbox branch. It's refused if any of Vulcan's existing files changed.
 8. **The Tech Writer** writes the pull request text. You review it, and it's saved as
    `<workspace>\agents\<id>\PULL_REQUEST.md` with the commands to fetch the branch.
@@ -1367,7 +1399,8 @@ Vulcan runs entirely on your machine. The only things that go out:
 - **Web searches you approve:** your search words go to the search engines SearXNG asks (or to
   Google in your browser when SearXNG isn't running). Don't search for anything private.
 - **What you send to Claude:** the Claude button only prepares text and opens claude.ai with it
-  filled in; you decide whether to press send.
+  filled in; you decide whether to press send. With the `claude` skill on, Vulcan sends the text
+  you approve in the pop-up to Claude through Claude Code, each time you ask.
 
 With [phone access](#phone-access-over-tailscale) on, the HUD also travels between your phone and
 this computer, encrypted, over your own Tailscale network; Tailscale's servers only help the
@@ -1384,6 +1417,7 @@ your PC (names with KEY, TOKEN, SECRET, PASSWORD). They become `[hidden key]`, `
 `[hidden card number]` or `[hidden]` in:
 
 - the Claude hand-off prompt (the HUD says how many it hid) and `claude.handoff` workflow steps;
+- questions for Claude (the pop-up shows the text after hiding);
 - web searches (the reply says what was hidden from the search);
 - the Life Log, saved memories, and the console and log file.
 

@@ -5,7 +5,7 @@
 
 import { $, bus, button, el, fmtWhen, store } from "../core.js";
 import { isOnline, newId, send } from "../link.js";
-import { answer, answered, isArmed, secondsLeft } from "../approvals.js";
+import { answer, answered, argumentsText, isArmed, secondsLeft } from "../approvals.js";
 
 // What a permission is about, from its name (<area>.<action>). Only the server's
 // "consequential" flag decides whether it asks; the kind just makes it easier to read.
@@ -137,8 +137,7 @@ function drawApprovals() {
         head.append(t, timer);
         const perms = el("ul", "perms");
         for (const p of r.permissions) perms.append(permChip({ name: p, consequential: true }));
-        const args = r.arguments || {};
-        const pre = el("pre", "approval-args", Object.keys(args).length ? JSON.stringify(args, null, 2) : "(no arguments)");
+        const pre = el("pre", "approval-args", argumentsText(r));
         const row = el("div", "row end");
         row.append(
           button("Deny", { onClick: () => answer(r.request_id, false) }),

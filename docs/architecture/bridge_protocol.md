@@ -406,7 +406,9 @@ Fixed phrases run a skill without a model call: "read file plan.txt", "write fil
 "search the web for kilns" (`websearch` opens a Google search in the chosen web browser; Vulcan doesn't read the
 results) and "add to note Inbox.md: text" (`vaultwriter` appends to a note in the personal vault,
 or creates it; it never changes or deletes existing text, and reads each write back to check
-it). The reply is the tool's output, except for "read my screen" (optionally ": question"):
+it) and "ask claude: why is steel hard" (`claude` asks Claude Code on the user's own plan; the
+approval's `prompt` argument is exactly the text sent, and "ask claude about this chat: …" adds
+what `claude_handoff` would). The reply is the tool's output, except for "read my screen" (optionally ": question"):
 `screen` returns the window's text as an `AskModel` result, and the reply is the model's
 explanation of it, streamed as usual from that message's single model call. The HUD's Screen
 button sends that phrase as an ordinary `user_message`.

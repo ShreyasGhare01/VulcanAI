@@ -20,7 +20,7 @@ from vulcan.cognition.models import (
     PlannerDecision,
     UserMessage,
 )
-from vulcan.cognition.planner import Planner
+from vulcan.cognition.planner import CLAUDE_CAPABILITY, Planner
 from vulcan.cognition.prompt_builder import PromptBuilder
 from vulcan.cognition.quick import answer_quick
 from vulcan.cognition.session import SessionManager
@@ -40,6 +40,7 @@ from vulcan.core.models import AskModel
 from vulcan.events import Event
 from vulcan.services.inference import IInferenceProvider, InferenceRequest, ToolCall
 from vulcan.utils.logging import get_logger
+from vulcan.utils.privacy import mask
 
 # Memory extraction only keeps what users say about themselves, so a message without any of
 # these words ("What's the capital of Australia?") gets no extraction call. On a CPU that call
@@ -51,6 +52,9 @@ SELF_WORDS = re.compile(
 )
 # How many times background model work gives way to a chat reply before it's dropped.
 MAX_INTERRUPTIONS = 20
+# How much of Claude's answer the local model sees in later messages: on a CPU, every 1,000
+# characters add about 5 s to each reply. The user and the saved chat keep the whole answer.
+CLAUDE_HISTORY_CHARS = 600
 # With summary_when_idle, the conversation summary waits for a pause this long after a reply.
 SUMMARY_QUIET_SECONDS = 60.0
 # Shown in the HUD when a reply has to wait for background work to stop.
@@ -127,6 +131,8 @@ class CognitiveRouter:
         self.reminders: Any = None
         # ListService (vulcan/services/lists.py), set by build_core().
         self.lists: Any = None
+        # Adds the chat and what Vulcan knows to a question for Claude; set by the bridge.
+        self.claude_prompt: Callable[[str], str] | None = None
         # Clear while a chat turn is being worked on; agents wait for it before their own
         # model calls, so they never hold up a reply that hasn't started.
         self.idle = threading.Event()
@@ -395,6 +401,12 @@ class CognitiveRouter:
             cmd_name = decision.capability_name or "ExecuteCapability"
             cmd_payload = decision.arguments
             cmd_payload["session_id"] = turn.session_id
+            if cmd_payload.get("capability") == CLAUDE_CAPABILITY:
+                # The final text, secrets hidden, so the approval shows exactly what is sent.
+                text = str(cmd_payload["prompt"])
+                if cmd_payload.pop("with_chat", False) and self.claude_prompt is not None:
+                    text = self.claude_prompt(text)
+                cmd_payload["prompt"] = mask(text)
 
             try:
                 cmd = Command(name=cmd_name, payload=cmd_payload)
@@ -587,7 +599,13 @@ class CognitiveRouter:
         start_time = turn.start_time
 
         # Complete turn tracking
-        assistant_msg = AssistantMessage(content=final_assistant_text)
+        kept = final_assistant_text
+        if (
+            turn.decision.arguments.get("capability") == CLAUDE_CAPABILITY
+            and len(kept) > CLAUDE_HISTORY_CHARS
+        ):
+            kept = kept[:CLAUDE_HISTORY_CHARS].rstrip() + " [...]"
+        assistant_msg = AssistantMessage(content=kept)
         session.add_message(assistant_msg)
 
         conv_turn = ConversationTurn(

@@ -11,7 +11,7 @@ Two different models are involved, and the rules differ:
 - **You (Claude)** plan, write and review Vulcan's code.
 - **The local model inside Vulcan** (Qwen3 4B, CPU) answers the user. Limits below such as "one model call per message" are about it, not about you.
 
-For harder questions the HUD's "Claude" button prepares a prompt for the user to paste into claude.ai. Vulcan makes no Claude API calls (Shreyas doesn't want API charges), and doesn't call Claude any other way without his decision.
+For harder questions the HUD's "Claude" button prepares a prompt for the user to paste into claude.ai. The `claude` skill (off by default) can also ask through `claude -p` on his own plan, with approval for each question (ADR-0021). Vulcan never uses the Claude API (Shreyas doesn't want API charges), and calls Claude no other way without his decision.
 
 ## Setup and checks
 

@@ -3,11 +3,11 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from vulcan.agents.framework import SkillContext
+from vulcan.agents.framework import ITool, SkillContext
 from vulcan.agents.personas import load_personas
 from vulcan.agents.plugins import build_skills
 from vulcan.cognition.context import (
@@ -82,6 +82,12 @@ class Core:
     # Reminders, timers and the morning brief; the bridge shows them in the HUD.
     reminders: ReminderService | None = None
     lists: ListService | None = None
+    # Every skill's tools, enabled or not, so the stop key can end one that is running.
+    tools: list[ITool] = field(default_factory=list)
+
+    def stop_tools(self) -> None:
+        for tool in self.tools:
+            tool.stop()
 
     def wait_for_background_tasks(self, timeout: float | None = None) -> None:
         """Blocks until queued memory work, and the Life Log entries it made, are written."""
@@ -93,6 +99,7 @@ class Core:
         """Lets in-flight memory extraction finish, then stops the background workers."""
         self.workflows.stop()  # No new workflow step starts.
         self.approvals.close()  # Anything still waiting for approval is denied.
+        self.stop_tools()
         self.workflows.close()
         if self.knowledge_vault is not None:
             self.knowledge_vault.stop()
@@ -385,4 +392,5 @@ def build_core(
         folder_watch=folder_watch,
         reminders=reminders,
         lists=lists,
+        tools=tool_list,
     )

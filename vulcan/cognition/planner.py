@@ -12,6 +12,7 @@ from vulcan.services.lists import parse_command as parse_list
 from vulcan.services.reminders import parse_command as parse_reminder
 from vulcan.services.weather import parse_request as parse_weather
 
+CLAUDE_CAPABILITY = "claude.ask"
 # Phrases that ask Vulcan to read the screen. A question can follow after ":" (or ",").
 SCREEN_PHRASES = (
     "read my screen",
@@ -57,6 +58,41 @@ def clipboard_request(text: str) -> str | None:
     return rest
 
 
+# "ask claude: <question>", or "ask claude about this chat[: question]" to include the chat.
+_CLAUDE = re.compile(
+    r"^(?:(?:hey|ok|okay)\s+)?(?:vulcan[,\s]+)?(?:please\s+)?ask claude(?=[\s:,.?!]|$)"
+    r"(\s+(?:with|about)\s+(?:this|the|our|my)\s+(?:chat|conversation)(?=\s*(?:[:,]|[.?!]*$)))?"
+    r"[\s:,]*(.*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+PICK_UP = "Please pick up this conversation and help me with my last question."
+
+
+def claude_decision(text: str) -> PlannerDecision | None:
+    """The decision if text asks Vulcan to ask Claude, otherwise None."""
+    m = _CLAUDE.match(text.strip())
+    if not m:
+        return None
+    question = m[2].strip()
+    if not question.strip(".?! "):
+        if not m[1]:
+            return PlannerDecision(
+                decision_type=DecisionType.REJECT_REQUEST,
+                reasoning="Say it as 'ask claude: <question>'.",
+            )
+        question = PICK_UP
+    return PlannerDecision(
+        decision_type=DecisionType.EXECUTE_CAPABILITY,
+        capability_name="ExecuteCapability",
+        arguments={
+            "capability": CLAUDE_CAPABILITY,
+            "prompt": question,
+            "with_chat": m[1] is not None,
+        },
+        reasoning="Heuristic mapped user intent directly to claude.ask.",
+    )
+
+
 def _screen_request(text: str) -> str | None:
     """The question if text asks to read the screen ("" for none), otherwise None."""
     lowered = text.lower().replace("\u2019", "'")
@@ -81,8 +117,11 @@ class Planner:
     def instant_decision(user_input: str) -> PlannerDecision | None:
         """The decision for an instant command ("volume up", "open firefox"), a quick answer
         ("what's 15% of 240", "5 miles in km", "what time is it") or a list command ("add milk
-        to my shopping list"), or None. These need no chat context and no model call
+        to my shopping list") or a question for Claude ("ask claude: ..."), or None. These need no chat context and no model call
         (vulcan/cognition/instant.py, quick.py, vulcan/services/lists.py)."""
+        claude = claude_decision(user_input)
+        if claude is not None:
+            return claude
         arguments = parse_instant(user_input)
         if arguments is None:
             quick = parse_quick(user_input)

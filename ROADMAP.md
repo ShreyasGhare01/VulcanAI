@@ -185,7 +185,8 @@ and at shutdown); four first-party skills, triggered by fixed phrases: `filesyst
 `terminal` ("run command: …" in the workspace folder, asks each time, 60 s limit) and `websearch`
 ("search the web for …", asks each time: with a local SearXNG the model answers from the top
 results' snippets in that message's one call, with the links below; otherwise it opens a Google
-search in the chosen web browser), and `screen` ("read my screen[: question]" or the HUD's
+search in the chosen web browser), `claude` ("ask claude: …", asks each time: through Claude Code
+on the user's own Claude plan, text only, no API; not yet tried with a real plan sign-in), and `screen` ("read my screen[: question]" or the HUD's
 Screen button: after you approve, captures the window in front a few seconds later, reads its
 text with Windows' built-in OCR (Tesseract on Linux, where Wayland reads the whole screen), and the model explains it in that message's single call; never
 offered to the model, never in the background, logged in the Life Log, and nothing from the
@@ -379,7 +380,7 @@ planning call, that has the agents build a new first-party skill:
    the rules, the files, the check results and the Tester's review. You paste it into claude.ai
    ("Copy & open Claude"), then paste Claude's answer back: "LGTM", or fixed files, which are
    written and checked again. This happens every time, even when the first try passes. Vulcan
-   never calls Claude itself (no API).
+   doesn't ask Claude by itself here.
 8. Commit on the sandbox branch, refusing if any of Vulcan's own files changed.
 9. The Tech Writer writes the pull request, saved as `<workspace>/agents/<id>/PULL_REQUEST.md`
    with the commands to fetch the branch.

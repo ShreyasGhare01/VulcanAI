@@ -1,7 +1,7 @@
 # ADR-0015: Modular UI with Dockable Panels
 
 ### Status
-Accepted
+Superseded by [ADR-0020](ADR-0020-Browser-HUD.md)
 
 ### Date
 2025-02-15

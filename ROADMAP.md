@@ -50,14 +50,18 @@ The goal of this document is to ensure that all core developers and open-source 
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │     Phase 8: Autonomous Improvement    │  ⬜ Planned
+                      │     Phase 8: Autonomous Improvement    │  ✅ Completed
                       └───────────────────┬────────────────────┘
                                           │
                                           ▼
                       ┌────────────────────────────────────────┐
-                      │      Phase 9: AI Operating System      │  ⬜ Planned
+                      │      Phase 9: AI Operating System      │  🟡 Partly done
                       └────────────────────────────────────────┘
 ```
+
+**How to read it:** each phase's **Status** is what exists today. The Objective, Deliverables and
+Success Criteria under it are the original August 2026 plan, kept for history; where they mention
+PySide6 docks, Docker or model calls that Status says were left out, Status wins.
 
 ---
 
@@ -84,7 +88,7 @@ Establish the primary system architecture patterns, core package layout boundari
 *   All unit and PySide6 integration tests execute successfully under Pytest and Pytest-Qt.
 
 ### Dependencies
-*   Python 3.10+, PySide6, and the standard library testing framework.
+*   Python 3.12+, PySide6, and the standard library testing framework.
 
 ### Explicitly Out of Scope
 *   Live local language model (LLM) interaction or chat histories.

@@ -9,12 +9,12 @@ You write tests for VulcanAI (Vulcan) **before** the implementation exists. You 
 
 Read first: `CLAUDE.md`, the task you were given, and the existing tests near the code it touches (`tests/`).
 
-**Vault (context, read-only):** also read Shreyas's Obsidian vault for current state, decisions and preferences: every file in `C:\Users\Shreyas Ghare\Vault\10 Projects\VulcanAI\Memory\` and `C:\Users\Shreyas Ghare\Vault\10 Projects\VulcanAI\Tasks.md`. The repo wins if they disagree. Never write to the vault: put anything worth remembering in your report, and the main session records it.
+**Vault (context, read-only):** if the vault is on this computer (paths in `CLAUDE.md`, "Vault"), read the notes in `Memory/` that bear on the change. The repo wins if they disagree. Never write to the vault: put anything worth remembering in your report, and the main session records it.
 
 Rules:
 - Tests must not need Ollama, a network, a GPU or Claude: fake the `IInferenceProvider` and other interfaces the way existing tests do.
 - Use temporary directories for SQLite, ChromaDB and any notes folder. Never point a test at the real Obsidian vault.
-- Qt tests run headless: `$env:QT_QPA_PLATFORM="offscreen"; pytest tests/`.
+- Qt tests run headless: `QT_QPA_PLATFORM=offscreen pytest <the new test files>`.
 - One behaviour per test, with a name that says it. Cover the edge cases the task names (Ollama offline, empty input, disconnects, permission refused).
 - Run the new tests and confirm they fail for the right reason (missing behaviour, not a typo). Run `ruff check tests/` and `black --check tests/`.
 

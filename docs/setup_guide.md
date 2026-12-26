@@ -28,15 +28,14 @@ Vulcan asks Qwen3 to answer without its "thinking" pass; set `VULCAN_MODEL_DISAB
 to turn that off.
 
 ### Run the bridge
-The bridge is a local FastAPI + WebSocket server that browser front ends (the coming HUD) use to
-talk to Vulcan. It uses the same memory and model as the desktop app.
+The bridge is a local FastAPI + WebSocket server that the browser HUD and the desktop app use
+to talk to Vulcan.
 
 ```bash
 python -m vulcan.server
 ```
 
-Then open http://127.0.0.1:8765 for a minimal test page that streams replies and shows the time to
-first token. Set `VULCAN_BRIDGE_PORT` to change the port. The server only listens on 127.0.0.1 and
+It opens a sign-in link for the HUD in your browser. Set `VULCAN_BRIDGE_PORT` to change the port. The server only listens on 127.0.0.1 and
 refuses WebSocket connections from pages that aren't served from localhost. Message format and
 security rules: [docs/architecture/bridge_protocol.md](architecture/bridge_protocol.md).
 

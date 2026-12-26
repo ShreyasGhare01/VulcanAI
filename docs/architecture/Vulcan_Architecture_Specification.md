@@ -6,6 +6,15 @@
 **Authors:** Vulcan Core Team & Jules
 **Last Updated:** February 2025
 
+> **Partly historical.** This describes the design as of Phase 1. The layers, interfaces, buses,
+> registry and injection rules (sections 3, 4 and 7) still apply. Where it differs from the code,
+> the code and [ROADMAP.md](../../ROADMAP.md) are right. In particular: the interface is the
+> browser HUD ([ADR-0020](adr/ADR-0020-Browser-HUD.md), [bridge_protocol.md](bridge_protocol.md)),
+> not PySide6 docks (5.11); there is no LLM planner call before a reply (5.10); memory, the Life
+> Log, agents and workflows marked "planned" or "interfaces only" are built (5.7, 5.8, 5.14);
+> the plugin system (5.6) was never built, because skills cover it; and the context models in
+> 5.13 are not used by the running app.
+
 ---
 
 ## 1. Document Overview & Governance
